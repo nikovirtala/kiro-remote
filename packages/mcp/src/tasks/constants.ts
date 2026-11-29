@@ -23,3 +23,22 @@ export const TASK_POLL_INTERVAL_MS = 5_000;
  * unattended turn plus a client that polls after being offline overnight.
  */
 export const TASK_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Retention and polling per kind of task (task-id.ts), in milliseconds. A
+ * client may poll less often than this.
+ *
+ * - `turn`: {@link TASK_TTL_MS} and {@link TASK_POLL_INTERVAL_MS}, as above.
+ * - `delete`: a delete waits at most behind the turn in front of it on the
+ *   command queue and then takes seconds, so an hour covers it with room; 5 s,
+ *   the same as a turn, since it settles about as fast.
+ * - `wait`: a wait lasts as long as the pull request stays open, which is days
+ *   rather than hours, so 7 days (the queue row's own retention,
+ *   QUEUED_PROMPT_TTL_MS in core). Nothing changes within a minute of a wait, so
+ *   polling every 60 s is plenty and keeps a week of polling cheap.
+ */
+export const TASK_KIND_DEFAULTS = {
+  turn: { ttlMs: TASK_TTL_MS, pollIntervalMs: TASK_POLL_INTERVAL_MS },
+  delete: { ttlMs: 60 * 60 * 1000, pollIntervalMs: 5_000 },
+  wait: { ttlMs: 7 * 24 * 60 * 60 * 1000, pollIntervalMs: 60_000 },
+} as const satisfies Record<string, { ttlMs: number; pollIntervalMs: number }>;

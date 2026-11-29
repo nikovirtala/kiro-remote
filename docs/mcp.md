@@ -457,9 +457,14 @@ over the session limit or outside `allowedRepos`) is a tool error, with no task.
 GitHub wake turn has no task, since no tool call starts it. The other 17 tools, and
 every tool schema, are unchanged.
 
-**The task id** is opaque: it encodes the session id, the turn id, the creation
-time and the TTL, so `tasks/get` needs no lookup table (the API Lambda keeps no
-state between requests). A malformed id is `-32602 Task not found`.
+**The task id** is opaque: it encodes the kind of work the task follows, the
+records it reads, the creation time and the TTL, so `tasks/get` needs no lookup
+table (the API Lambda keeps no state between requests). Every task today follows
+a turn, and its id names the session and the turn. Ids of the other kinds (a
+session delete, a pull request wait) are reserved for the tools that will answer
+with them, and each kind has its own TTL and poll interval
+([`constants.ts`](../packages/mcp/src/tasks/constants.ts)). A malformed id, or
+one of a kind no tool answers with yet, is `-32602 Task not found`.
 
 **Status.** A task reads the same records as `GET /sessions/{id}/turns/{turnId}`
 (the turn row, or the queued prompt while it waits):
