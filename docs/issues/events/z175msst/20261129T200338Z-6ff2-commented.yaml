@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8MEFVT15P1C8ZPT68WJ6FF2
+subject: z175msst
+type: commented
+at: 2026-11-29T20:03:38Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  text: "Decided in ADR j1mv4n4a (proposed): every accepted prompt goes on the session's prompt queue (`QPROMPT#`), the record that already has one terminal state on every path, instead of a provisional `TURN#` row. `steer` and `reject` to an idle session and a launch's first turn are stored `delivered` and started from there by the bridge. A GitHub wake keeps its inbox claim as its record, since no caller holds its id and a released wake runs later under a new id (?6 follows the inbox items), so the goal and Done when now say that. Implemented in this branch; two existing tests changed because they asserted the old behaviour: the steer test in `packages/core/test/queue.test.ts` (a steer now leaves a claimed row) and the manual-prompt case in `drain-inbox.test.ts` (the drain now answers busy before it reaches the version lock; the lock has its own case). Waiting on the ADR to be accepted before closing."
