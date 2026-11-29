@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8MMMMT817V06GSH1MKHTH3K
+subject: 6fa3n303
+type: closed
+at: 2026-11-29T21:51:06Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: 'Every child is closed: ?1 (a turn exists from acceptance, PR #30), ?5 (kiro_send_prompt for every whenBusy, #30), ?3 (task ids with a kind, #33), ?4 (kiro_launch_session, #32), ?7 (kiro_delete_session, #34) and ?6 (kiro_wait_for_pull_request, this change). docs/mcp.md "Which calls return a task" lists kiro_send_prompt, kiro_launch_session, kiro_delete_session and kiro_wait_for_pull_request and what each task does, and no tool is described as returning no task yet. The core e2e run after #32 passed 19 of 19 on the deployed stack.'
+data:
+  resolution: done
