@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8MGGZYZC119HRM7CM8EWT4V
+subject: srebc3jk
+type: closed
+at: 2026-11-29T20:39:12Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: 'PR #30 (no change to the Tasks module). (1) packages/mcp/test/tasks.test.ts: a steer and a reject to an idle session answer with a task on /mcp, and a steer the bridge puts back on the queue is followed to its completed turn; tasks-store.test.ts backs a task for a steer to an idle session. (2) A steer refused in the call is a tool error with no task (tasks.test.ts), and the live e2e step mcp-tasks-steer checks the refusal against the deployed stack. (3) docs/mcp.md "Which calls return a task" and the kiro-remote-sessions skill say a Tasks client gets a task whatever its whenBusy. Live on the deployed stack, 2026-11-29: a default steer came back as a task and completed with the turn''s text.'
+data:
+  resolution: done
