@@ -26,7 +26,7 @@ delete needs `sessions:delete`. A session is visible only to its creator's sub.
 | GET    | `/v1/capabilities`                           | Advertised capabilities, `kiro-cli` version (`kiroCliVersion`, `null` until the caps publisher has run; see below), active session count.                                                                                                                                                                                                                                                        |
 | GET    | `/v1/models`                                 | Model ids the agent advertises.                                                                                                                                                                                                                                                                                                                                                                  |
 | GET    | `/v1/sessions`                               | List your sessions. Query: `status`, `limit` (default 20, max 100), `cursor`.                                                                                                                                                                                                                                                                                                                    |
-| POST   | `/v1/sessions`                               | Launch a session. Returns **202** `{ sessionId, turnId }`; `turnId` is `null` until the bridge starts the first turn.                                                                                                                                                                                                                                                                            |
+| POST   | `/v1/sessions`                               | Launch a session. Returns **202** `{ sessionId, turnId }`; `turnId` is the id the first turn runs under.                                                                                                                                                                                                                                                                                         |
 | POST   | `/v1/sessions/adopt`                         | Adopt an existing Kiro session. Body `{ kiroSessionId }`.                                                                                                                                                                                                                                                                                                                                        |
 | GET    | `/v1/sessions/{id}`                          | Fetch one session, with `links`, `waits` and its prompt `queue`.                                                                                                                                                                                                                                                                                                                                 |
 | DELETE | `/v1/sessions/{id}`                          | Delete a session (needs `sessions:delete`).                                                                                                                                                                                                                                                                                                                                                      |
@@ -102,7 +102,9 @@ run and the latest that started or failed, each
 | `failed`    | It will not run; `reason` is `session_deleted`, `session_failed`, `not_sent` or `session_busy`. |
 
 `GET /v1/sessions/{id}/turns/{turnId}` answers for a prompt that has no turn yet:
-`status: "queued"`, or `"failed"` with the reason in `stopReason`. A failed prompt
+`status: "queued"`, or `"failed"` with the reason in `stopReason`, and `sentAs`
+says how it was sent (`queue`, `steer`, `reject`, or `launch` for a session's first
+turn). A turn that has started has no `sentAs`. A failed prompt
 is also a `turn.failed` event on the session's event log (`turnId` = the prompt's
 id, `rawType: "queued_prompt_failed"`, payload `{ source, whenBusy, reason }`, or
 `{ source, launch: true, reason }` for a session's first turn) and a
@@ -244,7 +246,7 @@ TOKEN=<token>
 # 1. Confirm the token works and see capabilities.
 curl -sS -H "Authorization: Bearer $TOKEN" "$HOST/v1/capabilities"
 
-# 2. Launch a session (202 with { sessionId, turnId: null }). Idempotency-Key is optional.
+# 2. Launch a session (202 with { sessionId, turnId }). Idempotency-Key is optional.
 curl -sS -X POST "$HOST/v1/sessions" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \

@@ -118,6 +118,7 @@ export type MarkerKind =
   | "MCP_FOLLOWUP"
   | "MCP_TASK"
   | "MCP_TASK_STEER"
+  | "MCP_TASK_LAUNCH"
   | "MCP_TASK_STEER_SECOND"
   | "MCP_NO_TASK"
   | "REST_LAUNCH"
@@ -531,6 +532,8 @@ const mcpLaunch: Step<HarnessContext> = {
     const sessionId = str(launched, "sessionId", "kiro_launch_session");
     ctx.state.created.add(sessionId);
     ctx.state.mcpSession = { id: sessionId, cursor: 0 };
+    // The launch answers with the id its first turn runs under, before the sandbox starts.
+    str(launched, "turnId", "kiro_launch_session");
     const got = await callOk(mcp, "kiro_get_session", { sessionId });
     const session = obj(got, "session", "kiro_get_session");
     if (session.id !== sessionId) {
@@ -729,6 +732,88 @@ const mcpTasksSteer: Step<HarnessContext> = {
         throw new Error("the task result is not the text kiro_get_transcript gives for that turn");
       }
       return { turnId, taskMs: ctx.deps.now() - start, textLength: outcome.text.length };
+    } finally {
+      await tasks.close();
+    }
+  },
+};
+
+/** kiro_get_session for a session that should be gone: true when it is, else what it reads. */
+async function mcpGone(mcp: McpSession, sessionId: string): Promise<true | string> {
+  const res = await mcp.callTool("kiro_get_session", { sessionId });
+  if (res.isError && /not found/i.test(res.text)) {
+    return true;
+  }
+  if (res.isError) {
+    return res.text;
+  }
+  const session = res.structured?.session;
+  return `status ${isObj(session) ? String(session.status) : "unknown"}`;
+}
+
+const mcpTasksLaunch: Step<HarnessContext> = {
+  id: "mcp-tasks-launch",
+  name: "MCP Tasks: kiro_launch_session returns a task for the first turn, polled to completed, text equals kiro_get_transcript",
+  requires: ["baseUrl", "repo"],
+  needs: ["mcp-tools"],
+  async run(ctx) {
+    const mcp = mcpOf(ctx);
+    const marker = markerFor(ctx.deps.runId, "MCP_TASK_LAUNCH");
+    const tasks = ctx.deps.connectTasks(baseOf(ctx), tokensOf(ctx));
+    let sessionId: string | undefined;
+    try {
+      const call = await tasks.callTool("kiro_launch_session", {
+        prompt: promptFor(marker),
+        repos: [repoOf(ctx)],
+        title: titleFor(ctx.deps.runId, "mcp"),
+      });
+      if (call.kind !== "task") {
+        // The launch happened all the same: remember its session so cleanup deletes it.
+        const plain = await call.settle({ timeoutMs: ctx.deps.turnTimeoutMs });
+        if (plain.structured && typeof plain.structured.sessionId === "string") {
+          ctx.state.created.add(plain.structured.sessionId);
+        }
+        throw new Error(
+          "kiro_launch_session did not return a task for a request that declares the Tasks extension",
+        );
+      }
+      const start = ctx.deps.now();
+      const outcome = await call.settle({
+        timeoutMs: ctx.deps.turnTimeoutMs,
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      });
+      const structured = outcome.structured;
+      if (structured && typeof structured.sessionId === "string") {
+        sessionId = structured.sessionId;
+        ctx.state.created.add(sessionId);
+      }
+      if (outcome.status !== "completed") {
+        throw new Error(
+          `the task ended ${outcome.status}${outcome.error ? `: ${outcome.error}` : ""}`,
+        );
+      }
+      if (!structured || !sessionId || structured.status !== "completed") {
+        throw new Error(
+          "the task result's structuredContent is not { sessionId, turnId, status, text }",
+        );
+      }
+      const turnId = str(structured, "turnId", "the task result structuredContent");
+      if (!outcome.text.includes(marker)) {
+        throw new Error("the task result does not contain the launch prompt's marker");
+      }
+      const turns = await mcpTranscriptTurns(mcp, sessionId);
+      const turn = turns.find((t) => t.turnId === turnId);
+      if (!turn || turn.text !== outcome.text || structured.text !== turn.text) {
+        throw new Error(
+          "the task result is not the text kiro_get_transcript gives for the first turn",
+        );
+      }
+      const taskMs = ctx.deps.now() - start;
+      await callOk(mcp, "kiro_delete_session", { sessionId });
+      const id = sessionId;
+      await waitUntilGone(ctx, id, () => mcpGone(mcp, id), { honorAbort: true });
+      ctx.state.created.delete(id);
+      return { sessionId: id, turnId, taskMs, textLength: outcome.text.length };
     } finally {
       await tasks.close();
     }
@@ -2187,6 +2272,7 @@ export const STEPS: readonly Step<HarnessContext>[] = [
   mcpFollowup,
   mcpTasks,
   mcpTasksSteer,
+  mcpTasksLaunch,
   mcpNoTasks,
   mcpDelete,
   restRead,

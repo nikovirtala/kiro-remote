@@ -442,14 +442,19 @@ the SDK's own `ext/tasks`
 ([typescript-sdk#2782](https://github.com/modelcontextprotocol/typescript-sdk/pull/2782),
 not released) so that the swap is mechanical.
 
-**Which calls return a task.** `kiro_send_prompt`, when the request declares the
-extension in its `_meta` client capabilities, with any `whenBusy`: every prompt
-the call accepts is on the session's queue under its turn id before the call
-answers ([the prompt queue](#the-prompt-queue-kiro_send_prompt-with-whenbusy)). A
-prompt refused in the call (`steer_unsupported`, or `reject` on a busy session)
-is a tool error, with no task. `kiro_launch_session` returns no task yet (its
-first turn is on the queue under an id its answer does not carry yet), and a
-GitHub wake turn has none, since no tool call starts it. The other 17 tools, and
+**Which calls return a task.** Two tools, when the request declares the extension
+in its `_meta` client capabilities:
+
+- `kiro_send_prompt`, with any `whenBusy`: every prompt the call accepts is on the
+  session's queue under its turn id before the call answers
+  ([the prompt queue](#the-prompt-queue-kiro_send_prompt-with-whenbusy)).
+- `kiro_launch_session`: the task follows the session's first turn, from while
+  the sandbox starts to the turn's end. Without Tasks, the answer is
+  `{ sessionId, turnId }` with the first turn's id.
+
+A call refused outright (`steer_unsupported`, `reject` on a busy session, a launch
+over the session limit or outside `allowedRepos`) is a tool error, with no task. A
+GitHub wake turn has no task, since no tool call starts it. The other 17 tools, and
 every tool schema, are unchanged.
 
 **The task id** is opaque: it encodes the session id, the turn id, the creation
@@ -461,7 +466,7 @@ state between requests). A malformed id is `-32602 Task not found`.
 
 | Turn                 | Task        | Detail                                                                                                                                                                                        |
 | -------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `queued`, `running`  | `working`   | `statusMessage` says which.                                                                                                                                                                   |
+| `queued`, `running`  | `working`   | `statusMessage` says which (for a launch's first turn on the queue: the sandbox is starting).                                                                                                 |
 | `completed`          | `completed` | `result` is a tool result: the turn's final text (what `kiro_get_transcript` gives for that turn) as a text block and as `structuredContent { sessionId, turnId, status, text }`.             |
 | `failed`, `refused`  | `failed`    | `error` is `-32603` with `data { sessionId, turnId, status, reason }`. A prompt that failed on the queue gives `session_deleted`, `session_failed`, `not_sent` or `session_busy` as `reason`. |
 | `cancelled`          | `cancelled` |                                                                                                                                                                                               |
