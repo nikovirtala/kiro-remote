@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8MH9S5JNZVAJJ37D7DQE97F
+subject: 46z7kx8z
+type: closed
+at: 2026-11-29T20:52:44Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: (1) kiro_launch_session answers with a task handle for a request that declares the extension (packages/mcp/test/tasks-launch.test.ts, over /mcp and stdio, with the ext-tasks requester); a request that does not declare it, and the 2025 era, get { sessionId, turnId } with no task. The tools-list.json fixture and the existing tests are unchanged; the one deliberate difference is that turnId is now the first turn's id instead of null, for every client (REST too), since the API mints it before the call answers. (2) tasks/get reports working with "The session's sandbox is starting." while provisioning, working while the turn runs, completed with the first turn's text, and failed with session_failed ("The session's sandbox could not be started."), in tasks-launch.test.ts on both transports. (3) The live e2e harness launches with Tasks (mcp-tasks-launch, with harness unit tests for pass, no task and a failed task); the smoke checks cannot sign in, so they cannot create a task, which packages/pipeline/src/smoke/checks.ts already says, and the launch task is covered by the e2e step instead. (4) docs/mcp.md, docs/rest-api.md, docs/testing.md and the kiro-remote-sessions skill say a Tasks client can skip the wait loop after a launch.
+data:
+  resolution: done
