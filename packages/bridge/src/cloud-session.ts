@@ -427,6 +427,8 @@ export class CloudSession {
 
 /** The launch arguments a cloud launch turn carries. */
 export interface CloudLaunchArgs {
+  /** The first turn's id the API minted and stored on the queue; absent on older commands. */
+  turnId?: string;
   prompt: string;
   repos: string[];
   mode?: string;

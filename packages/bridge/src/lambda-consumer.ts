@@ -548,6 +548,7 @@ export class LambdaConsumer {
         await this.launch(
           command.sessionId,
           {
+            ...(command.turnId ? { turnId: command.turnId } : {}),
             prompt: command.prompt,
             repos: command.repos,
             ...(command.mode ? { mode: command.mode } : {}),
@@ -628,7 +629,9 @@ export class LambdaConsumer {
     rt.launched = true;
     rt.launchStartedAt = this.now();
     rt.turnStartedAt = this.now();
-    const turnId = ulid();
+    // The API minted the first turn's id and keeps the prompt on the queue under it; a command
+    // from before that has none, and the turn gets one here.
+    const turnId = args.turnId ?? ulid();
     const afterSeq = item?.eventSeq ?? 0;
     this.logger.info("launch_path_decision", {
       sessionId: id,
@@ -679,6 +682,10 @@ export class LambdaConsumer {
 
       // The launch turn is the session's first turn.
       await this.cloud.recordTurnStart(rt, turnId, args.prompt, USER_TRIGGER);
+      if (args.turnId) {
+        // The turn row is the record from here on; the queue entry says it started.
+        await this.repo.startQueuedPrompt(id, turnId);
+      }
       await this.runTurn(rt, engine, turnId, args.prompt, { afterSeq, turnOrdinal: 1 }, opts);
     });
   }
@@ -752,7 +759,7 @@ export class LambdaConsumer {
         return;
       }
       this.logger.info("steer_queued_race", { sessionId: id, turnId });
-      await this.queuePrompt(id, content, turnId);
+      await this.queuePrompt(id, content, turnId, "steer");
       return;
     }
     const decision = this.cloud.classifySteer(rt, id, whenBusy, turnId, queueOpen);
@@ -770,8 +777,13 @@ export class LambdaConsumer {
    * that is gone fails it (the drain says why). Throws when the next prompt cannot be sent, so
    * the command is retried (storing the prompt again is a no-op).
    */
-  private async queuePrompt(id: string, prompt: string, turnId: string): Promise<void> {
-    await this.repo.putQueuedPrompt({ sessionId: id, id: turnId, prompt });
+  private async queuePrompt(
+    id: string,
+    prompt: string,
+    turnId: string,
+    sentAs: "queue" | "steer" = "queue",
+  ): Promise<void> {
+    await this.repo.putQueuedPrompt({ sessionId: id, id: turnId, prompt, sentAs });
     this.logger.info("queued_prompt_received", { sessionId: id, turnId });
     if (!this.settler.canDrainQueue) {
       // Nothing here can start it later, so say so now instead of leaving it queued for ever.
@@ -783,10 +795,11 @@ export class LambdaConsumer {
   }
 
   /**
-   * A drain claimed a queued prompt and sent it as a command. Start it when it is still
-   * `delivered` (a redelivery finds it started, or failed) and the session is idle; give it back
-   * to the queue when the session is busy (the settle of the running turn drains again); fail it
-   * when the session is gone.
+   * A drain (or the API, for a `steer` or `reject` to an idle session) claimed a queued prompt and
+   * sent it as a command. Start it when it is still `delivered` (a redelivery finds it started, or
+   * failed) and the session is idle. When the session is busy, give it back to the queue (the
+   * settle of the running turn drains again), or fail it with `session_busy` when it was sent with
+   * `reject`. Fail it when the session is gone.
    */
   private async startQueuedPrompt(
     rt: SessionRuntime,
@@ -810,6 +823,13 @@ export class LambdaConsumer {
     }
     if (item.status !== "idle") {
       this.logger.info("queued_prompt_not_started", { sessionId: id, turnId, status: item.status });
+      if (queued.sentAs === "reject") {
+        await failQueuedPrompt(this.queueDeps, id, turnId, {
+          reason: "session_busy",
+          source: "bridge",
+        });
+        return;
+      }
       await this.repo.releaseQueuedPrompt(id, turnId);
       return;
     }
