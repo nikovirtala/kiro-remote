@@ -231,6 +231,12 @@ export const FeedQuerySchema = z.object({
 });
 export type FeedQuery = z.infer<typeof FeedQuerySchema>;
 
+/**
+ * The query of GET /v1/sessions/{id}/waits/{owner}/{repo}/{n}/state: when the wait was registered
+ * (its createdAt), so a wake of an earlier wait for the same PR is not read as this one's.
+ */
+export const WaitStateQuerySchema = z.object({ since: z.iso.datetime() });
+
 /** The JSON Schemas checked in under packages/core/schemas/feed, by file name. */
 export function feedJsonSchemas(): Record<string, Record<string, unknown>> {
   const gen = (s: z.ZodType) =>

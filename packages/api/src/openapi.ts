@@ -34,6 +34,7 @@ import {
   UnmatchedQuerySchema,
   WaitForPullRequestSchema,
   WaitSchema,
+  WaitStateQuerySchema,
 } from "@nikovirtala/kiro-remote-core";
 
 /** The resource-server scope identifier prefix advertised in the scheme. */
@@ -359,6 +360,22 @@ export function buildOpenApiDocument(config: FacadeConfig): Record<string, unkno
           optionalIdempotencyHeader,
         ],
         responses: { "204": jsonResponseSpec("Stopped"), ...errorResponses },
+      },
+    },
+    "/sessions/{id}/waits/{owner}/{repo}/{n}/state": {
+      get: {
+        operationId: "getWaitState",
+        summary:
+          "Where the caller's session's wait for a pull request stands: registered, fired, and its wake (404 for a missing or another user's session).",
+        security: securityFor(ri, "read"),
+        parameters: [
+          pathParam("id"),
+          pathParam("owner"),
+          pathParam("repo"),
+          pathParam("n"),
+          ...queryParams(toOpenApiSchema(WaitStateQuerySchema)),
+        ],
+        responses: { "200": jsonResponseSpec("Wait state"), ...errorResponses },
       },
     },
     "/events": {

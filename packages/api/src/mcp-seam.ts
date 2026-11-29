@@ -90,6 +90,22 @@ export interface ClientSessionState {
   updatedAt: string;
 }
 
+/** Where a session's wait for a pull request stands, as its owner sees it (getWaitState). */
+export interface ClientWaitState {
+  sessionId: string;
+  pr: string;
+  sessionStatus: string;
+  waiting: boolean;
+  wake: {
+    id: string;
+    outcome: "merged" | "closed" | "gone";
+    status: "pending" | "delivered" | "dropped";
+    turnId: string | null;
+    dropReason: string | null;
+    createdAt: string;
+  } | null;
+}
+
 /** A single normalized event row. */
 export interface ClientEvent {
   seq: number;
@@ -214,6 +230,17 @@ export interface KiroRemoteClient {
    */
   /** The caller's own session's status, deleted included; null when it is missing or another user's. */
   getSessionState(principal: Principal, sessionId: string): Promise<ClientSessionState | null>;
+
+  /**
+   * Where the caller's session's wait for `pr` stands: registered, fired, and its wake. `since` is
+   * when the wait was registered. Null when the session is missing or another user's.
+   */
+  getWaitState(
+    principal: Principal,
+    sessionId: string,
+    pr: string,
+    since: string,
+  ): Promise<ClientWaitState | null>;
   getTurn(principal: Principal, sessionId: string, turnId: string): Promise<ClientTurn | null>;
 
   getEvents(
