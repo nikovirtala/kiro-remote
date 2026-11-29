@@ -15,6 +15,7 @@ import type {
   ClientLink,
   ClientPermission,
   ClientSession,
+  ClientSessionState,
   ClientTurn,
   ClientWait,
   KiroRemoteClient,
@@ -226,6 +227,24 @@ export class HttpClient implements KiroRemoteClient {
       idempotent: true,
       ...key(write),
     })) as ClientTurn;
+  }
+
+  async getSessionState(
+    _principal: Principal,
+    sessionId: string,
+  ): Promise<ClientSessionState | null> {
+    try {
+      return (await this.request(
+        "GET",
+        `/sessions/${encodeURIComponent(sessionId)}/state`,
+      )) as ClientSessionState;
+    } catch (err) {
+      // 404: missing, or not the caller's.
+      if (err instanceof HttpClientError && err.status === 404) {
+        return null;
+      }
+      throw err;
+    }
   }
 
   async getTurn(

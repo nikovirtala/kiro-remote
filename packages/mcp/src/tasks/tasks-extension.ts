@@ -63,31 +63,33 @@ export const TASKS_EXTENSION_ID = TASKS_EXTENSION_ID_V2;
 /** The first protocol revision with the per-request envelope; the extension is served from it on. */
 const FIRST_MODERN_REVISION = "2026-07-28";
 
-/** The turn a successful tool call started: the session, and the id the turn runs under. */
-export interface StartedTurn {
-  sessionId: string;
-  turnId: string;
-}
+/**
+ * What a successful tool call started, as the task store's create context: a turn (the session
+ * and the id the turn runs under; no `kind`, a turn is the default) or a session's deletion.
+ */
+export type StartedWork =
+  | { sessionId: string; turnId: string }
+  | { kind: "delete"; sessionId: string };
 
 /**
- * Reads the turn a tool call started from the call and its result, or `undefined` when the result
- * names none (then the call answers without a task).
+ * Reads what a tool call started from the call and its result, or `undefined` when it names
+ * nothing (then the call answers without a task).
  */
-export type StartedTurnReader = (
+export type StartedWorkReader = (
   args: Record<string, unknown>,
   structured: Record<string, unknown> | undefined,
-) => StartedTurn | undefined;
+) => StartedWork | undefined;
 
-const turnOf = (sessionId: unknown, turnId: unknown): StartedTurn | undefined =>
+const turnOf = (sessionId: unknown, turnId: unknown): StartedWork | undefined =>
   typeof sessionId === "string" && typeof turnId === "string" ? { sessionId, turnId } : undefined;
 
 /**
  * The tools whose call starts work a task can follow, each with how to read what it started. A
  * tool that is not here never answers with a task.
  */
-export const TASK_TOOLS: ReadonlyMap<string, StartedTurnReader> = new Map<
+export const TASK_TOOLS: ReadonlyMap<string, StartedWorkReader> = new Map<
   string,
-  StartedTurnReader
+  StartedWorkReader
 >([
   // { turn: { id } }, for the session the call named.
   [
@@ -97,6 +99,14 @@ export const TASK_TOOLS: ReadonlyMap<string, StartedTurnReader> = new Map<
   ],
   // { sessionId, turnId }: the new session and its first turn.
   ["kiro_launch_session", (_args, structured) => turnOf(structured?.sessionId, structured?.turnId)],
+  // The session the call named, until it is deleted.
+  [
+    "kiro_delete_session",
+    (args) =>
+      typeof args.sessionId === "string"
+        ? { kind: "delete", sessionId: args.sessionId }
+        : undefined,
+  ],
 ]);
 
 export interface TasksExtensionOptions {
@@ -267,9 +277,8 @@ export class TasksExtension implements McpExtension {
     if (!started) {
       return undefined;
     }
-    const { sessionId, turnId } = started;
     try {
-      const handle = await this.create(ctx, { context: { sessionId, turnId } });
+      const handle = await this.create(ctx, { context: { ...started } });
       // A tool result carries `content`; the handle has none to give.
       return { content: [], ...handle };
     } catch (err) {

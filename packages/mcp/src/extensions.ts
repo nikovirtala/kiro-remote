@@ -12,6 +12,7 @@ import type { Logger } from "./logger.ts";
 import type { CallToolOutcome } from "./server.ts";
 import { loadSkillCatalog } from "./skills.ts";
 import {
+  DeleteTaskStore,
   KindTaskStore,
   TasksExtension,
   type TasksExtensionOptions,
@@ -51,7 +52,7 @@ export interface CallerExtensionDeps {
 export function callerExtensions(deps: CallerExtensionDeps): readonly McpExtension[] {
   return [
     new TasksExtension(
-      // One store per kind of task; ?6 and ?7 add the wait and delete stores here.
+      // One store per kind of task; ?6 adds the wait store here.
       new KindTaskStore({
         turn: new TurnTaskStore({
           client: deps.client,
@@ -60,6 +61,7 @@ export function callerExtensions(deps: CallerExtensionDeps): readonly McpExtensi
             ? { pollIntervalMs: deps.tasks.defaultPollIntervalMs }
             : {}),
         }),
+        delete: new DeleteTaskStore({ client: deps.client, principal: deps.principal }),
       }),
       { ...(deps.logger ? { logger: deps.logger } : {}), ...deps.tasks },
     ),

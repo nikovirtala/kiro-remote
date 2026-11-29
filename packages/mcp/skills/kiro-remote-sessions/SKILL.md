@@ -77,7 +77,8 @@ status and failure reason.
 If your client supports the MCP Tasks extension, `kiro_launch_session` answers with
 a task for the session's first turn instead of `{ sessionId, turnId }`, and
 `kiro_send_prompt` with a task for the turn instead of `{ turn }`, whatever its
-`whenBusy`. The client
+`whenBusy`. `kiro_delete_session` answers with a task that completes once the
+session is deleted, so you know when you can launch again. The client
 polls the task on its own, and the tool result you receive is the turn's final text
 plus `structuredContent { sessionId, turnId, status, text }` (the text is in both):
 the same text `kiro_get_transcript` gives for that turn. You then skip `kiro_wait_for_events` and
