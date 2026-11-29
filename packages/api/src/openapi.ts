@@ -222,6 +222,27 @@ export function buildOpenApiDocument(config: FacadeConfig): Record<string, unkno
         responses: { "200": jsonResponseSpec("Turn", turnSchema), ...errorResponses },
       },
     },
+    "/sessions/{id}/state": {
+      get: {
+        operationId: "getSessionState",
+        summary:
+          "The caller's own session's status, deleted included (404 for a missing or another user's session).",
+        security: securityFor(ri, "read"),
+        parameters: [pathParam("id")],
+        responses: {
+          "200": jsonResponseSpec("Session state", {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              status: { type: "string" },
+              updatedAt: { type: "string" },
+            },
+            required: ["id", "status", "updatedAt"],
+          }),
+          ...errorResponses,
+        },
+      },
+    },
     "/sessions/{id}/events": {
       get: {
         operationId: "getEvents",

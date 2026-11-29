@@ -52,6 +52,7 @@ describe("operation scopes match authorize()'s action->scope mapping", () => {
     deleteSession: "delete",
     createTurn: "prompt",
     getTurn: "read",
+    getSessionState: "read",
     getEvents: "read",
     cancelTurn: "cancel",
     listPermissions: "read",
