@@ -21,6 +21,7 @@ import type {
   ClientLink,
   ClientPermission,
   ClientSession,
+  ClientSessionState,
   ClientTurn,
   ClientWait,
   KiroRemoteClient,
@@ -40,6 +41,7 @@ import {
   deleteSession as svcDelete,
   listFeedEvents as svcFeed,
   getSession as svcGetSession,
+  getSessionState as svcGetSessionState,
   getTurnState as svcGetTurnState,
   launchSession as svcLaunch,
   linkPullRequest as svcLink,
@@ -202,6 +204,13 @@ export class InProcessClient implements KiroRemoteClient {
           source: "mcp",
         })) as ClientTurn,
     );
+  }
+
+  async getSessionState(
+    principal: Principal,
+    sessionId: string,
+  ): Promise<ClientSessionState | null> {
+    return svcGetSessionState(this.service, principal, sessionId);
   }
 
   async getTurn(

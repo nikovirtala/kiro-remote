@@ -1,7 +1,7 @@
 /**
  * Task ids that name the kind of work a task follows (?3): the id format, the store that
- * dispatches on the kind, and each kind's retention and polling. Only turn tasks have a store
- * today; a delete or wait id answers like an unknown one.
+ * dispatches on the kind, and each kind's retention and polling. A kind without a store (wait,
+ * until ?6) answers like an unknown id.
  */
 
 import type { TaskV2 } from "@modelcontextprotocol/ext-tasks/core/v2";
@@ -155,12 +155,21 @@ describe("the store dispatches on the kind", () => {
     }
   });
 
-  it("over /mcp, a delete or wait id answers Task not found, like an id that never existed", async () => {
+  it("over /mcp, a wait id (no store serves waits yet) answers Task not found, like an id that never existed", async () => {
     const h = buildInProcess();
     h.seedSession({ id: "s1", status: "idle" });
     const handler = createHttpTransportHandler({ client: h.client });
     for (const method of ["tasks/get", "tasks/update", "tasks/cancel"]) {
-      for (const taskId of [deleteId, waitId]) {
+      // A live TTL, so the answer comes from the missing store and not from an expired id.
+      for (const taskId of [
+        encodeTaskId({
+          kind: "wait",
+          sessionId: "s1",
+          pr: "octo/repo#7",
+          createdAtMs: Date.now(),
+          ttlMs: null,
+        }),
+      ]) {
         const { json } = await modernCall(handler, P, method, {
           taskId,
           ...(method === "tasks/update" ? { inputResponses: {} } : {}),

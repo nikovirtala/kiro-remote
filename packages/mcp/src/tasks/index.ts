@@ -6,6 +6,7 @@
  */
 
 export { TASK_KIND_DEFAULTS, TASK_POLL_INTERVAL_MS, TASK_TTL_MS } from "./constants.ts";
+export { DeleteTaskStore, type DeleteTaskStoreDeps, taskForDelete } from "./delete-store.ts";
 export { KindTaskStore, kindOfContext } from "./kind-store.ts";
 export type { CreateTaskParams, TaskAccess, TaskStore } from "./store.ts";
 export { TaskNotDurableError } from "./store.ts";
