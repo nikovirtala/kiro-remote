@@ -28,7 +28,7 @@ import type { ToolClient } from "../client.ts";
 import { finalTranscript } from "../events.ts";
 import { TASK_POLL_INTERVAL_MS } from "./constants.ts";
 import { type CreateTaskParams, TaskNotDurableError, type TaskStore } from "./store.ts";
-import { decodeTaskId, encodeTaskId, type TaskRef } from "./task-id.ts";
+import { decodeTaskId, encodeTaskId, type TurnTaskRef } from "./task-id.ts";
 
 /** JSON-RPC internal error: the code a failed task carries. */
 const INTERNAL_ERROR = -32603;
@@ -97,7 +97,7 @@ export class TurnTaskStore implements TaskStore {
       ttlMs: params.ttlMs,
     });
     const ref = decodeTaskId(taskId);
-    const snapshot = ref ? await this.#snapshot(ref) : undefined;
+    const snapshot = ref && ref.kind === undefined ? await this.#snapshot(ref) : undefined;
     if (!snapshot) {
       throw new TaskNotDurableError("the turn cannot be read yet, so it cannot back a task");
     }
@@ -173,15 +173,16 @@ export class TurnTaskStore implements TaskStore {
   }
 
   /** The task a string names, unless it is not one of ours or its TTL has passed. */
-  #resolve(taskId: string): TaskRef | undefined {
+  #resolve(taskId: string): TurnTaskRef | undefined {
     const ref = decodeTaskId(taskId);
-    if (!ref) {
+    // Only turn tasks are this store's; another kind is not found here.
+    if (!ref || ref.kind !== undefined) {
       return undefined;
     }
     return ref.ttlMs !== null && this.#now() - ref.createdAtMs > ref.ttlMs ? undefined : ref;
   }
 
-  async #snapshot(ref: TaskRef): Promise<Snapshot | undefined> {
+  async #snapshot(ref: TurnTaskRef): Promise<Snapshot | undefined> {
     const turn = await this.#client.getTurn(this.#principal(), ref.sessionId, ref.turnId);
     if (!turn) {
       return undefined;
@@ -196,7 +197,7 @@ export class TurnTaskStore implements TaskStore {
  * `structuredContent` for older clients, and hosts such as claude.ai show the
  * model only `structuredContent`. Both read the one `text`, so they cannot drift.
  */
-export function completedResult(ref: TaskRef, text: string) {
+export function completedResult(ref: TurnTaskRef, text: string) {
   return {
     resultType: "complete" as const,
     content: [{ type: "text" as const, text }],
@@ -215,7 +216,7 @@ function later(a: string, b: string | null): string {
 }
 
 /** What went wrong with a failed or refused turn, as the task's JSON-RPC error. */
-function failureOf(ref: TaskRef, turn: ClientTurn): ErrorV2 {
+function failureOf(ref: TurnTaskRef, turn: ClientTurn): ErrorV2 {
   const reason = turn.stopReason;
   const known =
     reason === null
@@ -243,7 +244,7 @@ function failureOf(ref: TaskRef, turn: ClientTurn): ErrorV2 {
  * same; refused is failed. A completed task here has no result yet.
  */
 export function taskForTurn(
-  ref: TaskRef,
+  ref: TurnTaskRef,
   turn: ClientTurn,
 ): DetailedTaskV2 | (TaskV2 & { status: "completed" }) {
   const createdAt = new Date(ref.createdAtMs).toISOString();

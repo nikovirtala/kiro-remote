@@ -11,7 +11,12 @@ import type { ToolClient } from "./client.ts";
 import type { Logger } from "./logger.ts";
 import type { CallToolOutcome } from "./server.ts";
 import { loadSkillCatalog } from "./skills.ts";
-import { TasksExtension, type TasksExtensionOptions, TurnTaskStore } from "./tasks/index.ts";
+import {
+  KindTaskStore,
+  TasksExtension,
+  type TasksExtensionOptions,
+  TurnTaskStore,
+} from "./tasks/index.ts";
 
 /** What the factory needs of an extension: attach it to a server before it connects. */
 export interface McpExtension {
@@ -46,12 +51,15 @@ export interface CallerExtensionDeps {
 export function callerExtensions(deps: CallerExtensionDeps): readonly McpExtension[] {
   return [
     new TasksExtension(
-      new TurnTaskStore({
-        client: deps.client,
-        principal: deps.principal,
-        ...(deps.tasks?.defaultPollIntervalMs !== undefined
-          ? { pollIntervalMs: deps.tasks.defaultPollIntervalMs }
-          : {}),
+      // One store per kind of task; ?6 and ?7 add the wait and delete stores here.
+      new KindTaskStore({
+        turn: new TurnTaskStore({
+          client: deps.client,
+          principal: deps.principal,
+          ...(deps.tasks?.defaultPollIntervalMs !== undefined
+            ? { pollIntervalMs: deps.tasks.defaultPollIntervalMs }
+            : {}),
+        }),
       }),
       { ...(deps.logger ? { logger: deps.logger } : {}), ...deps.tasks },
     ),

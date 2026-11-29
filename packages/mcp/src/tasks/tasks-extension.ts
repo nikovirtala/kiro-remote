@@ -54,7 +54,8 @@ import { InsufficientScopeError } from "../errors.ts";
 import type { McpExtension } from "../extensions.ts";
 import { type Logger, silentLogger } from "../logger.ts";
 import type { CallToolOutcome } from "../server.ts";
-import { TASK_POLL_INTERVAL_MS, TASK_TTL_MS } from "./constants.ts";
+import { TASK_KIND_DEFAULTS } from "./constants.ts";
+import { kindOfContext } from "./kind-store.ts";
 import { type CreateTaskParams, TaskNotDurableError, type TaskStore } from "./store.ts";
 
 export const TASKS_EXTENSION_ID = TASKS_EXTENSION_ID_V2;
@@ -99,9 +100,9 @@ export const TASK_TOOLS: ReadonlyMap<string, StartedTurnReader> = new Map<
 ]);
 
 export interface TasksExtensionOptions {
-  /** Default retention for `create`, ms; `null` = unlimited. Default {@link TASK_TTL_MS}. */
+  /** Retention for `create`, ms, for every kind; `null` = unlimited. Default: the kind's ({@link TASK_KIND_DEFAULTS}). */
   defaultTtlMs?: number | null;
-  /** Default polling hint for `create`, ms. Default {@link TASK_POLL_INTERVAL_MS}. */
+  /** Polling hint for `create`, ms, for every kind. Default: the kind's ({@link TASK_KIND_DEFAULTS}). */
   defaultPollIntervalMs?: number;
   logger?: Logger;
 }
@@ -206,14 +207,14 @@ const updateParams = {
 export class TasksExtension implements McpExtension {
   readonly id = TASKS_EXTENSION_ID;
   readonly store: TaskStore;
-  readonly #defaultTtlMs: number | null;
-  readonly #defaultPollIntervalMs: number;
+  readonly #defaultTtlMs: number | null | undefined;
+  readonly #defaultPollIntervalMs: number | undefined;
   readonly #logger: Logger;
 
   constructor(store: TaskStore, options: TasksExtensionOptions = {}) {
     this.store = store;
-    this.#defaultTtlMs = options.defaultTtlMs === undefined ? TASK_TTL_MS : options.defaultTtlMs;
-    this.#defaultPollIntervalMs = options.defaultPollIntervalMs ?? TASK_POLL_INTERVAL_MS;
+    this.#defaultTtlMs = options.defaultTtlMs;
+    this.#defaultPollIntervalMs = options.defaultPollIntervalMs;
     this.#logger = options.logger ?? silentLogger;
   }
 
@@ -224,9 +225,17 @@ export class TasksExtension implements McpExtension {
    */
   async create(ctx: ServerContext, options: CreateTaskOptions = {}): Promise<CreateTaskResultV2> {
     requireTasksExtension(ctx, "This tool call executes as a task and");
+    // The kind's own retention and polling, unless the call or the options set them.
+    const kind = TASK_KIND_DEFAULTS[kindOfContext(options.context) ?? "turn"];
+    const ttlMs =
+      options.ttlMs !== undefined
+        ? options.ttlMs
+        : this.#defaultTtlMs !== undefined
+          ? this.#defaultTtlMs
+          : kind.ttlMs;
     const task = await this.store.create({
-      ttlMs: options.ttlMs === undefined ? this.#defaultTtlMs : options.ttlMs,
-      pollIntervalMs: options.pollIntervalMs ?? this.#defaultPollIntervalMs,
+      ttlMs,
+      pollIntervalMs: options.pollIntervalMs ?? this.#defaultPollIntervalMs ?? kind.pollIntervalMs,
       ...(options.context !== undefined ? { context: options.context } : {}),
     });
     return { resultType: "task", ...task };

@@ -5,10 +5,20 @@
  * and is meant to be replaced by it.
  */
 
-export { TASK_POLL_INTERVAL_MS, TASK_TTL_MS } from "./constants.ts";
+export { TASK_KIND_DEFAULTS, TASK_POLL_INTERVAL_MS, TASK_TTL_MS } from "./constants.ts";
+export { KindTaskStore, kindOfContext } from "./kind-store.ts";
 export type { CreateTaskParams, TaskAccess, TaskStore } from "./store.ts";
 export { TaskNotDurableError } from "./store.ts";
-export { decodeTaskId, encodeTaskId, type TaskRef } from "./task-id.ts";
+export {
+  type DeleteTaskRef,
+  decodeTaskId,
+  encodeTaskId,
+  kindOf,
+  type TaskKind,
+  type TaskRef,
+  type TurnTaskRef,
+  type WaitTaskRef,
+} from "./task-id.ts";
 export {
   declaresTasksExtension,
   TASK_TOOLS,
