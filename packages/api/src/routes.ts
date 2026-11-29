@@ -163,6 +163,7 @@ export async function getTurn(
         endedAt: queued.failedAt,
         metering: null,
         trigger: { source: "user", deliveryIds: [] },
+        sentAs: queued.sentAs ?? "queue",
         prompt: await ctx.repo.queuedPromptText(queued),
       });
     }
@@ -243,7 +244,7 @@ export async function postLaunchSession(
       // Launch enqueues a turn as part of its command; expose the launch path.
       ctx.obs.sessionLaunched("launch");
       ctx.obs.info("session launched", { sessionId: view.id });
-      return acceptedResponse({ sessionId: view.id, turnId: view.activeTurnId });
+      return acceptedResponse({ sessionId: view.id, turnId: view.firstTurnId });
     },
   );
 }

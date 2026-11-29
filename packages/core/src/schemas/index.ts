@@ -260,6 +260,11 @@ export const TurnSchema = z.object({
   /** Why the turn started. Absent for turns recorded before triggers existed. */
   trigger: TurnTriggerSchema.optional(),
   /**
+   * How the prompt was sent, while the turn is read from the session's queue (it has not started):
+   * with whenBusy `queue`, `steer` or `reject`, or as a session's first turn (`launch`).
+   */
+  sentAs: z.enum(["queue", "steer", "reject", "launch"]).optional(),
+  /**
    * The prompt the turn ran with (GET only): what the user sent, or for a
    * GitHub wake the prompt kiro-remote rendered from the events.
    */

@@ -78,7 +78,7 @@ describe("a prompt to an idle session is readable under its turn id before its c
       };
       const turn = await sendPrompt(w.deps, P, "S1", { prompt: "go", whenBusy });
 
-      expect(readAtSend).toMatchObject({ id: turn.id, status: "queued" });
+      expect(readAtSend).toMatchObject({ id: turn.id, status: "queued", sentAs: whenBusy });
       expect(await getTurnState(w.deps, P, "S1", turn.id)).toMatchObject({ status: "queued" });
       expect(await w.repo.getQueuedPrompt("S1", turn.id)).toMatchObject({
         status: "delivered",
@@ -171,7 +171,9 @@ describe("a launch's first turn is readable under its turn id before the launch 
     expect(launch).toMatchObject({ kind: "launch", sessionId: session.id, prompt: "build it" });
     const turnId = launch?.kind === "launch" ? launch.turnId : undefined;
     expect(typeof turnId).toBe("string");
-    expect(readAtSend).toMatchObject({ id: turnId, status: "queued" });
+    // The launch answers with the id its first turn runs under.
+    expect(session.firstTurnId).toBe(turnId);
+    expect(readAtSend).toMatchObject({ id: turnId, status: "queued", sentAs: "launch" });
     expect(await w.repo.getQueuedPrompt(session.id, turnId ?? "")).toMatchObject({
       status: "delivered",
       sentAs: "launch",
