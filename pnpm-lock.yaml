@@ -169,6 +169,12 @@ importers:
       '@biomejs/biome':
         specifier: ^2.6.6
         version: 2.6.6
+      '@nikovirtala/adr':
+        specifier: 0.10.0
+        version: 0.10.0(zod@4.6.7)
+      '@nikovirtala/issues':
+        specifier: 0.10.0
+        version: 0.10.0(zod@4.6.7)
       '@types/node':
         specifier: ^26.0.0
         version: 26.6.6
@@ -177,7 +183,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@types/node@26.6.6)(vite@8.3.6(@types/node@26.6.6))
+        version: 5.1.0(@types/node@26.6.6)(vite@8.3.6(@types/node@26.6.6)(yaml@2.9.1))
 
   e2e:
     dependencies:
@@ -1053,10 +1059,29 @@ packages:
     resolution: {integrity: sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q==}
     engines: {node: '>=20'}
 
+  '@nikovirtala/adr@0.10.0':
+    resolution: {integrity: sha512-jTB1phnHWzbmtOSZPA+5tuE4qMccD6ouAxUsOvjmE8lvaZrWCmhbeN+1Jt9P9BbyBn1ErEB5drzuyONjwJK7Bw==}
+    engines: {node: '>=24'}
+    hasBin: true
+
   '@nikovirtala/deployment@0.1.0':
     resolution: {integrity: sha512-vP+vmVe69DGVpBDpmaaJTOWqYSONfhhoNvEHgb/jlYFWGcFyq4WVqtP9BKTRKG/29/zKazpez/o/VplofhkS3Q==}
     engines: {node: '>=24'}
     hasBin: true
+
+  '@nikovirtala/issues@0.10.0':
+    resolution: {integrity: sha512-LsqLNYHy1CGYlfYSymCGaAreRDrBzJEgNKXlGOsjXFipgIM1eDZSTSX/+x188UZKZdLBonXd5o17kQhz/OYhgQ==}
+    engines: {node: '>=24'}
+    hasBin: true
+
+  '@nikovirtala/ledger@0.19.0':
+    resolution: {integrity: sha512-U+CZzllL+GtMEQlDL7vflc4PiB205yABrVTk5UZnRmfFimWKg6QyC5SWv4r31JS8gjX0QFfJQkN79ZKi8uc0XA==}
+    engines: {node: '>=24'}
+    peerDependencies:
+      fast-check: ^4.0.0
+    peerDependenciesMeta:
+      fast-check:
+        optional: true
 
   '@octokit/auth-app@8.3.1':
     resolution: {integrity: sha512-XHWxZsF4mvGTQCv7AOxgby9t9OjVO19FBuKq+QmyBxFrf+B2hR/P5j/MTF8g95bITf8cRtR17KIXThpFNqiKbg==}
@@ -2141,6 +2166,11 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
+  yaml@2.9.1:
+    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
+
   zod-to-json-schema@3.25.2:
     resolution: {integrity: sha512-O/PgfnpT1xKSDeQYSCfRI5Gy3hPf91mKVDuYLUHZJMiDFptvP41MSnWofm8dnCm0256ZNfZIM7DSzuSMAFnjHA==}
     peerDependencies:
@@ -2944,6 +2974,15 @@ snapshots:
       '@modelcontextprotocol/core': 2.4.0
       zod: 4.6.7
 
+  '@nikovirtala/adr@0.10.0(zod@4.6.7)':
+    dependencies:
+      '@nikovirtala/ledger': 0.19.0(zod@4.6.7)
+    transitivePeerDependencies:
+      - '@cfworker/json-schema'
+      - fast-check
+      - supports-color
+      - zod
+
   '@nikovirtala/deployment@0.1.0':
     dependencies:
       '@aws-sdk/client-dynamodb': 3.1173.0
@@ -2951,6 +2990,27 @@ snapshots:
       '@aws-sdk/lib-dynamodb': 3.1173.0(@aws-sdk/client-dynamodb@3.1173.0)
       smol-toml: 1.9.1
       zod: 4.6.7
+
+  '@nikovirtala/issues@0.10.0(zod@4.6.7)':
+    dependencies:
+      '@nikovirtala/adr': 0.10.0(zod@4.6.7)
+      '@nikovirtala/ledger': 0.19.0(zod@4.6.7)
+    transitivePeerDependencies:
+      - '@cfworker/json-schema'
+      - fast-check
+      - supports-color
+      - zod
+
+  '@nikovirtala/ledger@0.19.0(zod@4.6.7)':
+    dependencies:
+      '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
+      ajv: 8.20.0
+      smol-toml: 1.9.1
+      yaml: 2.9.1
+    transitivePeerDependencies:
+      - '@cfworker/json-schema'
+      - supports-color
+      - zod
 
   '@octokit/auth-app@8.3.1':
     dependencies:
@@ -3201,14 +3261,14 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@vitest/mocker@5.1.0(vite@8.3.6(@types/node@26.6.6))':
+  '@vitest/mocker@5.1.0(vite@8.3.6(@types/node@26.6.6)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.0
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      vite: 8.3.6(@types/node@26.6.6)
+      vite: 8.3.6(@types/node@26.6.6)(yaml@2.9.1)
 
   '@vitest/spy@5.1.0': {}
 
@@ -3837,7 +3897,7 @@ snapshots:
 
   vary@1.1.2: {}
 
-  vite@8.3.6(@types/node@26.6.6):
+  vite@8.3.6(@types/node@26.6.6)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -3847,11 +3907,12 @@ snapshots:
     optionalDependencies:
       '@types/node': 26.6.6
       fsevents: 2.3.3
+      yaml: 2.9.1
 
-  vitest@5.1.0(@types/node@26.6.6)(vite@8.3.6(@types/node@26.6.6)):
+  vitest@5.1.0(@types/node@26.6.6)(vite@8.3.6(@types/node@26.6.6)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.0(vite@8.3.6(@types/node@26.6.6))
+      '@vitest/mocker': 5.1.0(vite@8.3.6(@types/node@26.6.6)(yaml@2.9.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -3862,7 +3923,7 @@ snapshots:
       tinybench: 6.2.3
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
-      vite: 8.3.6(@types/node@26.6.6)
+      vite: 8.3.6(@types/node@26.6.6)(yaml@2.9.1)
       why-is-node-running: 3.2.1
     optionalDependencies:
       '@types/node': 26.6.6
@@ -3876,6 +3937,8 @@ snapshots:
   why-is-node-running@3.2.1: {}
 
   wrappy@1.0.2: {}
+
+  yaml@2.9.1: {}
 
   zod-to-json-schema@3.25.2(zod@4.6.7):
     dependencies:

@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "ark protect logs",
+      "description": "Refuse a direct edit to the decisions and issues logs; they change through the tools.",
+      "trigger": "PreToolUse",
+      "matcher": "write",
+      "action": {
+        "type": "command",
+        "command": "sh .kiro/hooks/protect-logs.sh"
+      }
+    }
+  ]
+}

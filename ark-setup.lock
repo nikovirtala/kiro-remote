@@ -1,0 +1,47 @@
+{
+  "claude.hook.before-edit": {
+    "hash": "81da852d8259633530a11693c70c82197f3188fb627cdf5927a130a99724d5be"
+  },
+  "claude.hook.session-start": {
+    "hash": "9e55df920bc39fb1c4a47a3e9e5037b556046a6e79b4a5ae1db90322d6170d05"
+  },
+  "claude.mcp.adr": {
+    "hash": "3a63f3ec8a90b8320a5049a73c815df12715c1c2bbf445e8d8c453f9a8b250b6"
+  },
+  "claude.mcp.issues": {
+    "hash": "3abf6f957f043467efa60af93df04de94727395527b07eb0cb22a0820d0c2bc3"
+  },
+  "claude.settings": {
+    "hash": "c18674f3ade342c72c2087db25e1863989e74d1f994de5049f71d685976bbb16"
+  },
+  "gitattributes.adr": {
+    "hash": "dcd6ff4b73d6b981071afee972d339e0fe7badc23364cd4182ecc43eebe5b580"
+  },
+  "gitattributes.issues": {
+    "hash": "968ae66a0c88d387eb9ebdd4752db654558f132999dd7e878d7ab8701ea57155"
+  },
+  "kiro.hook.before-edit": {
+    "hash": "284df8e5425ac1a1874d184c0feddc2b95be164e6e7126ce874a35553c6388a1"
+  },
+  "kiro.hook.before-edit.def": {
+    "hash": "08dd5a67b8a42633cd1d800fab4b9ef1c7430554ae0bf61dd57a1333fd2c84ec"
+  },
+  "kiro.hook.protect-logs": {
+    "hash": "77b232606c3ae8ee171bd6a1654c6fe6a6a5818d9b7312bbd5fa4165a8422eb0"
+  },
+  "kiro.hook.protect-logs.def": {
+    "hash": "a8fc30b1a3bfb97d25ea47fbc3f65cbf8094572b46cde9e9e3ea245c93cbf798"
+  },
+  "kiro.hook.session-start": {
+    "hash": "c6a1c474bca4a4f6d16195022b19ef00ea8321872fd57d58120444ff17d4bce8"
+  },
+  "kiro.hook.session-start.def": {
+    "hash": "4bfa9febbc9b8c7e7c46253f5d750fe4d56afd07091b0b4d00b4472cf13f652d"
+  },
+  "kiro.mcp.adr": {
+    "hash": "c13862328c75e5e973bd673100272bb7affeabe495b03c5f0f556dd186a97046"
+  },
+  "kiro.mcp.issues": {
+    "hash": "395083019468a9a59900506f2904b1b45ef9d8465f2489b6e0031e6a403f1a6e"
+  }
+}

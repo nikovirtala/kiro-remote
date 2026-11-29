@@ -13,7 +13,8 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "lint": "biome check .",
-    "check": "pnpm lint && pnpm build && pnpm test",
+    "check": "pnpm lint && pnpm build && pnpm test && pnpm verify",
+    "verify": "adr verify && issues verify",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
     "synth": "./scripts/deploy.sh --synth",
@@ -24,6 +25,8 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.6",
+    "@nikovirtala/adr": "0.10.0",
+    "@nikovirtala/issues": "0.10.0",
     "@types/node": "^26.0.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"

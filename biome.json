@@ -18,7 +18,9 @@
       "!.mise-cache",
       "!.extralib",
       "!docs/adr",
+      "!docs/issues",
       "!.claude/skills",
+      "!.kiro/skills",
       "!packages/mcp/skills/*/SKILL.md"
     ]
   },
