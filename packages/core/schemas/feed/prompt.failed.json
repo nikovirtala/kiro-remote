@@ -55,14 +55,18 @@
         },
         "whenBusy": {
           "type": "string",
-          "const": "queue"
+          "enum": ["queue", "steer", "reject"]
+        },
+        "launch": {
+          "type": "boolean",
+          "const": true
         },
         "reason": {
           "type": "string",
-          "enum": ["session_deleted", "session_failed", "not_sent"]
+          "enum": ["session_deleted", "session_failed", "not_sent", "session_busy"]
         }
       },
-      "required": ["turnId", "whenBusy", "reason"],
+      "required": ["turnId", "reason"],
       "additionalProperties": false
     }
   },

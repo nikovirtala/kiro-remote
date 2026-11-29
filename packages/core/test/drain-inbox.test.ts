@@ -155,13 +155,13 @@ describe("drainInbox", () => {
     expect(await statuses()).toEqual({ "01A": "pending", "01B": "delivered" });
   });
 
-  it("a manual prompt wins: it bumps META's version so a drain that read the session before it loses the lock", async () => {
-    const { repo, ddb, deps, queue, put, statuses } = await setup();
+  it("a manual prompt wins: a drain that read the inbox before it finds the prompt on the queue and waits", async () => {
+    const { repo, deps, queue, put, statuses } = await setup();
     await put(item("01A"));
 
-    // The drain reads META (version 0) and then, before it claims, a manual
-    // prompt lands. Simulate the interleaving by running the manual prompt from
-    // inside the drain's own read of the inbox.
+    // The drain reads the inbox and then, before it claims, a manual prompt
+    // lands. Simulate the interleaving by running the manual prompt from inside
+    // the drain's own read of the inbox.
     const realQuery = repo.queryInbox.bind(repo);
     let interleaved = false;
     repo.queryInbox = async (...a: Parameters<Repository["queryInbox"]>) => {
@@ -179,12 +179,40 @@ describe("drainInbox", () => {
       return out;
     };
 
+    // The prompt is on the session's queue from the moment it was accepted, and prompts go first.
+    const res = await drainInbox(deps, "S1");
+    expect(res).toEqual({ status: "busy" });
+    expect(queue.commands).toEqual([]);
+    expect(await statuses()).toEqual({ "01A": "pending" });
+
+    // Once the manual turn has started (and settled, the session idle again), the drain goes through.
+    repo.queryInbox = realQuery;
+    expect(await repo.startQueuedPrompt("S1", "manual")).toBe(true);
+    expect((await drainInbox(deps, "S1")).status).toBe("delivered");
+  });
+
+  it("a drain that read the session before another writer bumped META's version loses the lock", async () => {
+    const { repo, ddb, deps, queue, put, statuses } = await setup();
+    await put(item("01A"));
+
+    // Something changes the session (a turn starting) between the drain's read and its claim.
+    const realQuery = repo.queryInbox.bind(repo);
+    let interleaved = false;
+    repo.queryInbox = async (...a: Parameters<Repository["queryInbox"]>) => {
+      const out = await realQuery(...a);
+      if (!interleaved) {
+        interleaved = true;
+        const session = await repo.getSession("S1");
+        await repo.updateSession("S1", session?.version ?? 0, {});
+      }
+      return out;
+    };
+
     const res = await drainInbox(deps, "S1");
     expect(res).toEqual({ status: "contended" });
     expect(queue.commands).toEqual([]);
     expect(await statuses()).toEqual({ "01A": "pending" });
 
-    // After the manual turn settles and the session is idle again, the drain goes through.
     repo.queryInbox = realQuery;
     expect((await drainInbox(deps, "S1")).status).toBe("delivered");
     expect((ddb.get("SESSION#S1", "META") as { version: number }).version).toBeGreaterThan(0);

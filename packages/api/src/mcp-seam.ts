@@ -51,7 +51,7 @@ export interface ClientSession {
   links?: ClientLink[];
   /** Pull requests the session waits for (present when the session is fetched by id). */
   waits?: ClientWait[];
-  /** Prompts sent with whenBusy "queue", oldest first (present when the session is fetched by id). */
+  /** The session's prompt queue, oldest first (present when the session is fetched by id). */
   queue?: ClientQueuedPrompt[];
 }
 

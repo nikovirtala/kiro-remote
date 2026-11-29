@@ -292,12 +292,16 @@ describe("a steer and a queue together", () => {
     expect((await w.repo.listQueuedPrompts("S1")).map((q) => q.id)).toEqual([a.id, b.id]);
   });
 
-  it("an idle session with an empty queue takes a steer as an ordinary prompt", async () => {
+  it("an idle session with an empty queue takes a steer as an ordinary prompt, kept on the queue claimed for its command", async () => {
     const w = await setup("idle");
     const turn = await w.send("steer");
     expect(turn.status).toBe("running");
-    expect(w.queue.of("prompt")).toMatchObject([{ turnId: turn.id, whenBusy: "steer" }]);
-    expect(await w.repo.listQueuedPrompts("S1")).toEqual([]);
+    expect(w.queue.of("prompt")).toMatchObject([
+      { turnId: turn.id, whenBusy: "steer", queued: true },
+    ]);
+    expect(await w.repo.listQueuedPrompts("S1")).toMatchObject([
+      { id: turn.id, status: "delivered", sentAs: "steer" },
+    ]);
   });
 });
 
