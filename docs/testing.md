@@ -344,7 +344,8 @@ other than that token file.
 - `mcp-tools`: The MCP SDK client connects over Streamable HTTP with that token.
   `tools/list` returns the 19 tools, and `kiro_capabilities` and
   `kiro_list_models` return their result shapes.
-- `mcp-launch`: `kiro_launch_session` on the repo returns a session id.
+- `mcp-launch`: `kiro_launch_session` on the repo returns a session id and the
+  first turn's id.
   `kiro_get_session` returns it and `kiro_list_sessions` lists it.
 - `mcp-launch-turn`: `kiro_wait_for_events` until the launch turn settles `idle`
   with no `turn.failed`. `kiro_get_transcript` contains the launch marker.
@@ -364,6 +365,11 @@ other than that token file.
   prompt is on the session's queue from the moment it was accepted, even before
   its turn starts. The task must then complete with the same result checks as
   `mcp-tasks`.
+- `mcp-tasks-launch`: The Tasks request calls `kiro_launch_session` on the repo.
+  The answer must be a task for the first turn, polled until `completed`, with
+  the same result checks as `mcp-tasks` (the launch prompt's marker, the text
+  `kiro_get_transcript` gives for the first turn). The step then deletes its
+  session and waits until it is gone.
 - `mcp-no-tasks`: The same call from the 2025-era SDK client, which does not
   declare the extension, must answer as it always did (`{ turn }`, no task). The
   step then waits for the turn with `kiro_wait_for_events` and finds its marker

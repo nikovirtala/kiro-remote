@@ -319,49 +319,55 @@ export class FakeKiro {
    * tools are not used through it.
    */
   tasks(): TasksSession {
+    /** A task for `turnId` that settles once the session's script has run out. */
+    const taskFor = (sessionId: string, turnId: string): TasksCall => ({
+      kind: "task",
+      taskId: `task-${turnId}`,
+      settle: async (): Promise<TasksOutcome> => {
+        const s = this.find(sessionId);
+        while (s.script.length > 0) {
+          this.read(sessionId, 0);
+        }
+        if (this.opts.taskFails) {
+          return {
+            status: "failed",
+            text: "",
+            structured: { sessionId, turnId },
+            error: "turn failed",
+          };
+        }
+        const text = this.transcript(sessionId).turns.find((t) => t.turnId === turnId)?.text;
+        return {
+          status: "completed",
+          text: this.opts.taskTextDiffers ? `${text ?? ""} (edited)` : (text ?? ""),
+          structured: {
+            sessionId,
+            turnId,
+            status: "completed",
+            text: this.opts.structuredTextDiffers ? `${text ?? ""} (edited)` : (text ?? ""),
+          },
+        };
+      },
+    });
+    const immediate = (structured: Record<string, unknown>): TasksCall => ({
+      kind: "immediate",
+      settle: async () => ({ status: "completed", text: JSON.stringify(structured), structured }),
+    });
     return {
       callTool: async (name, args): Promise<TasksCall> => {
         this.calls.push(`tasks:${name}`);
+        if (name === "kiro_launch_session") {
+          const launched = this.launch(args as { prompt: string; repos: string[]; title?: string });
+          return this.opts.noTasks
+            ? immediate(launched)
+            : taskFor(launched.sessionId, launched.turnId);
+        }
         if (name !== "kiro_send_prompt") {
           throw new Error(`the fake Tasks client does not serve ${name}`);
         }
         const sessionId = String(args.sessionId);
         const turn = this.createTurn(sessionId, String(args.prompt));
-        if (this.opts.noTasks) {
-          const structured = { turn };
-          return {
-            kind: "immediate",
-            settle: async () => ({
-              status: "completed",
-              text: JSON.stringify(structured),
-              structured,
-            }),
-          };
-        }
-        return {
-          kind: "task",
-          taskId: `task-${turn.id}`,
-          settle: async (): Promise<TasksOutcome> => {
-            const s = this.find(sessionId);
-            while (s.script.length > 0) {
-              this.read(sessionId, 0);
-            }
-            if (this.opts.taskFails) {
-              return { status: "failed", text: "", structured: undefined, error: "turn failed" };
-            }
-            const text = this.transcript(sessionId).turns.find((t) => t.turnId === turn.id)?.text;
-            return {
-              status: "completed",
-              text: this.opts.taskTextDiffers ? `${text ?? ""} (edited)` : (text ?? ""),
-              structured: {
-                sessionId,
-                turnId: turn.id,
-                status: "completed",
-                text: this.opts.structuredTextDiffers ? `${text ?? ""} (edited)` : (text ?? ""),
-              },
-            };
-          },
-        };
+        return this.opts.noTasks ? immediate({ turn }) : taskFor(sessionId, turn.id);
       },
       close: async () => {},
     };
