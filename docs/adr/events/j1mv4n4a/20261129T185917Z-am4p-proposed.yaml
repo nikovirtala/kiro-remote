@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01M8MAT0X59QAX2A1K8VERAM4P
+subject: j1mv4n4a
+type: proposed
+at: 2026-11-29T18:59:17Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  title: Keep every prompt the API accepts on the session's prompt queue
+  template: nygard
+  template_version: 1
