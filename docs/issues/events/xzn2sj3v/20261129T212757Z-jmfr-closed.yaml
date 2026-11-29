@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8MKA7Z3GW07HQF5ZQCPJMFR
+subject: xzn2sj3v
+type: closed
+at: 2026-11-29T21:27:57Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: '(1) kiro_delete_session answers with a task handle for a request that declares the extension, and { sessionId, status: "deleting" } with no task otherwise, on /mcp and in process (packages/mcp/test/tasks-delete.test.ts); the tools-list.json fixture is unchanged. (2) The task completes after the delete, on /mcp and over stdio, with the ext-tasks requester; a session already deleted completes at once; another user gets Task not found, also after the delete; cancel changes nothing. A tool''s delete is never held (the bridge holds only a webhook''s auto-close, queueAllowsDelete), so there is no held path to fail; a lost delete command leaves the task working until its 1-hour TTL, listed under Next in the PR. (3) A launch at the session cap is refused while the delete waits and goes through once the task completed (tasks-delete.test.ts). (4) docs/mcp.md says what the delete task does and that a cancel changes nothing; docs/rest-api.md lists GET /v1/sessions/{id}/state; the skill and docs/testing.md are updated. The live e2e step mcp-tasks-launch now deletes through the Tasks client.'
+data:
+  resolution: done
