@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8MMMKX4168Y8EN2Q96FKJ8S
+subject: vdhm1az3
+type: closed
+at: 2026-11-29T21:51:05Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: (1) kiro_wait_for_pull_request answers with a task handle for a request that declares the extension and with { sessionId, wait } otherwise (packages/mcp/test/tasks-wait.test.ts); the tools-list.json fixture is unchanged. (2) The task follows the wait through every state to completed with the PR outcome and the wake turn's text, on /mcp and over stdio (ext-tasks requester); a merge, a close (closed) and an unreadable PR (gone) each name their outcome; an already merged PR fires at once on registration and is the live e2e step gh-wait-task; a dropped wake and a failed wake turn fail it with the reason, and a deleted session fails it with session_deleted. (3) Removing the wait reads cancelled; tasks/cancel while waiting removes the wait, as kiro_stop_waiting_for_pull_request does; after the wait fired it changes nothing (tests for each). The wake is followed through its inbox item, so a released wake that runs later under a new turn id is still the same task; the wait id carries when the wait was registered, so an earlier wait's wake for the same PR is ignored (packages/core/test/wait-state.test.ts). (4) docs/mcp.md and docs/github.md describe the task; docs/rest-api.md lists the state route.
+data:
+  resolution: done
