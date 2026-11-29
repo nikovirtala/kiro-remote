@@ -451,20 +451,28 @@ in its `_meta` client capabilities:
 - `kiro_launch_session`: the task follows the session's first turn, from while
   the sandbox starts to the turn's end. Without Tasks, the answer is
   `{ sessionId, turnId }` with the first turn's id.
+- `kiro_delete_session`: the task is `working` while the delete waits behind any
+  running turn, and `completed` with `{ sessionId, status: "deleted" }` once the
+  session is deleted, so the caller knows its cloud-session slot is free.
+  `tasks/cancel` is acknowledged and changes nothing: a delete cannot be taken
+  back. Without Tasks, the answer is `{ sessionId, status: "deleting" }`.
 
 A call refused outright (`steer_unsupported`, `reject` on a busy session, a launch
-over the session limit or outside `allowedRepos`) is a tool error, with no task. A
-GitHub wake turn has no task, since no tool call starts it. The other 17 tools, and
+over the session limit or outside `allowedRepos`, a delete of a session that is
+not found) is a tool error, with no task. A
+GitHub wake turn has no task, since no tool call starts it. The other 16 tools, and
 every tool schema, are unchanged.
 
 **The task id** is opaque: it encodes the kind of work the task follows, the
 records it reads, the creation time and the TTL, so `tasks/get` needs no lookup
-table (the API Lambda keeps no state between requests). Every task today follows
-a turn, and its id names the session and the turn. Ids of the other kinds (a
-session delete, a pull request wait) are reserved for the tools that will answer
-with them, and each kind has its own TTL and poll interval
-([`constants.ts`](../packages/mcp/src/tasks/constants.ts)). A malformed id, or
-one of a kind no tool answers with yet, is `-32602 Task not found`.
+table (the API Lambda keeps no state between requests). A turn task's id names
+the session and the turn, and a delete task's the session (it reads
+`GET /v1/sessions/{id}/state`, which still answers for the owner's deleted
+session). The id of a pull request wait is reserved for the tool that will
+answer with it. Each kind has its own TTL and poll interval
+([`constants.ts`](../packages/mcp/src/tasks/constants.ts)): a turn 24 hours and
+5 s, a delete 1 hour and 5 s. A malformed id, or one of a kind no tool answers
+with yet, is `-32602 Task not found`.
 
 **Status.** A task reads the same records as `GET /sessions/{id}/turns/{turnId}`
 (the turn row, or the queued prompt while it waits):
