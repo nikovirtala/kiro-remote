@@ -1,7 +1,7 @@
 /**
  * Task ids that name the kind of work a task follows (?3): the id format, the store that
- * dispatches on the kind, and each kind's retention and polling. A kind without a store (wait,
- * until ?6) answers like an unknown id.
+ * dispatches on the kind, and each kind's retention and polling. A kind without a store answers
+ * like an unknown id.
  */
 
 import type { TaskV2 } from "@modelcontextprotocol/ext-tasks/core/v2";
@@ -46,7 +46,17 @@ describe("the task id names a kind", () => {
   it.each<[string, TaskRef]>([
     ["turn", { sessionId: "s1", turnId: "t1", createdAtMs: 5, ttlMs: 1000 }],
     ["delete", { kind: "delete", sessionId: "s1", createdAtMs: 5, ttlMs: 1000 }],
-    ["wait", { kind: "wait", sessionId: "s1", pr: "octo/repo#12", createdAtMs: 5, ttlMs: null }],
+    [
+      "wait",
+      {
+        kind: "wait",
+        sessionId: "s1",
+        pr: "octo/repo#12",
+        sinceMs: 4,
+        createdAtMs: 5,
+        ttlMs: null,
+      },
+    ],
   ])("a %s ref round-trips", (kind, ref) => {
     const id = encodeTaskId(ref);
     expect(decodeTaskId(id)).toEqual(ref);
@@ -70,9 +80,12 @@ describe("the task id names a kind", () => {
     ["an unknown version", [3, "delete", "s1", 5, 10]],
     ["an unknown kind", [2, "merge", "s1", 5, 10]],
     ["version 2 with the turn form", [2, "s1", "t1", 5, 10]],
-    ["a wait without its pr", [2, "wait", "s1", 5, 10]],
-    ["a wait with a pr that is not owner/repo#n", [2, "wait", "s1", "octo/repo", 5, 10]],
-    ["a wait with pr #0", [2, "wait", "s1", "octo/repo#0", 5, 10]],
+    ["a wait without its pr", [2, "wait", "s1", 4, 5, 10]],
+    ["a wait in the form before since existed", [2, "wait", "s1", "octo/repo#1", 5, 10]],
+    ["a wait with a pr that is not owner/repo#n", [2, "wait", "s1", "octo/repo", 4, 5, 10]],
+    ["a wait with pr #0", [2, "wait", "s1", "octo/repo#0", 4, 5, 10]],
+    ["a wait with a negative since", [2, "wait", "s1", "octo/repo#1", -1, 5, 10]],
+    ["a wait with a since that is not a number", [2, "wait", "s1", "octo/repo#1", "x", 5, 10]],
     ["a delete with a bad session id", [2, "delete", "../s1", 5, 10]],
     ["a delete with a negative time", [2, "delete", "s1", -1, 10]],
     ["a delete with a zero TTL", [2, "delete", "s1", 5, 0]],
@@ -86,6 +99,7 @@ describe("the task id names a kind", () => {
       kind: "wait",
       sessionId: "s1",
       pr: "o/r#1",
+      sinceMs: 1,
       createdAtMs: 1,
       ttlMs: 9,
     });
@@ -121,6 +135,7 @@ describe("the store dispatches on the kind", () => {
     kind: "wait",
     sessionId: "s1",
     pr: "octo/repo#7",
+    sinceMs: 5,
     createdAtMs: 5,
     ttlMs: 10,
   });
@@ -155,28 +170,26 @@ describe("the store dispatches on the kind", () => {
     }
   });
 
-  it("over /mcp, a wait id (no store serves waits yet) answers Task not found, like an id that never existed", async () => {
+  it("over /mcp, a well-formed wait id for a session the caller does not own answers Task not found", async () => {
     const h = buildInProcess();
-    h.seedSession({ id: "s1", status: "idle" });
+    h.seedSession({ id: "s1", status: "idle", createdBy: "someone-else" });
     const handler = createHttpTransportHandler({ client: h.client });
+    // A live TTL, so the answer comes from the ownership check and not from an expired id.
+    const taskId = encodeTaskId({
+      kind: "wait",
+      sessionId: "s1",
+      pr: "octo/repo#7",
+      sinceMs: Date.now(),
+      createdAtMs: Date.now(),
+      ttlMs: null,
+    });
     for (const method of ["tasks/get", "tasks/update", "tasks/cancel"]) {
-      // A live TTL, so the answer comes from the missing store and not from an expired id.
-      for (const taskId of [
-        encodeTaskId({
-          kind: "wait",
-          sessionId: "s1",
-          pr: "octo/repo#7",
-          createdAtMs: Date.now(),
-          ttlMs: null,
-        }),
-      ]) {
-        const { json } = await modernCall(handler, P, method, {
-          taskId,
-          ...(method === "tasks/update" ? { inputResponses: {} } : {}),
-          _meta: TASKS_CAPABILITY,
-        });
-        expect(json.error).toMatchObject({ code: -32602, message: "Task not found" });
-      }
+      const { json } = await modernCall(handler, P, method, {
+        taskId,
+        ...(method === "tasks/update" ? { inputResponses: {} } : {}),
+        _meta: TASKS_CAPABILITY,
+      });
+      expect(json.error).toMatchObject({ code: -32602, message: "Task not found" });
     }
   });
 });
