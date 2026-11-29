@@ -802,3 +802,11 @@ describe("the change feed, from the GitHub paths", () => {
     expect(text).not.toContain("GitHub webhook");
   });
 });
+
+describe("the wait wakes core reads", () => {
+  it("core's outcome map names exactly the kinds that fire a wait", async () => {
+    const { WAIT_WAKE_OUTCOMES } = await import("@nikovirtala/kiro-remote-core");
+    const { WAIT_WAKE_KINDS } = await import("../src/types.ts");
+    expect(Object.keys(WAIT_WAKE_OUTCOMES).sort()).toEqual([...WAIT_WAKE_KINDS].sort());
+  });
+});

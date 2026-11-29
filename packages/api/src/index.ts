@@ -48,6 +48,7 @@ export type {
   ClientSessionState,
   ClientTurn,
   ClientWait,
+  ClientWaitState,
   KiroRemoteClient,
   McpTransportHandler,
   McpTransportRequest,

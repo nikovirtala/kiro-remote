@@ -42,10 +42,12 @@ import {
   stopWaitingForPullRequest,
   getSession as svcGetSession,
   getSessionState as svcGetSessionState,
+  getWaitState as svcGetWaitState,
   listSessions as svcListSessions,
   UnmatchedQuerySchema,
   unlinkPullRequest,
   WaitForPullRequestSchema,
+  WaitStateQuerySchema,
   waitForPullRequest,
 } from "@nikovirtala/kiro-remote-core";
 import type { ApiContext } from "./context.ts";
@@ -476,6 +478,31 @@ export async function deleteWait(
   return key === undefined
     ? apply()
     : withIdempotency(ctx.repo, principal.sub, key, fingerprintRestRequest(req), apply);
+}
+
+/**
+ * GET /v1/sessions/{id}/waits/{owner}/{repo}/{n}/state?since=<ISO-8601>: where the caller's
+ * session's wait for the PR stands (registered, fired, its wake and the wake's turn), deleted
+ * sessions included. 404 for a missing or another user's session alike.
+ */
+export async function getWaitStateRoute(
+  ctx: ApiContext,
+  req: HttpRequest,
+  principal: Principal,
+): Promise<HttpResponse> {
+  const { owner, repo, n } = req.params;
+  const since = WaitStateQuerySchema.parse(req.query).since;
+  const state = await svcGetWaitState(
+    ctx.service,
+    principal,
+    req.params.id,
+    `${owner}/${repo}#${n}`,
+    since,
+  );
+  if (!state) {
+    throw new SessionNotFoundError(req.params.id);
+  }
+  return jsonResponse(200, state);
 }
 
 /** GET /v1/events */

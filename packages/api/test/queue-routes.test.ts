@@ -1,5 +1,6 @@
 /** The prompt queue over REST: what POST /turns stores, and where GET shows it. */
 
+import { waitSk } from "@nikovirtala/kiro-remote-core";
 import { describe, expect, test } from "vitest";
 import type { HttpRequest } from "../src/http.ts";
 import { route } from "../src/router.ts";
@@ -187,5 +188,56 @@ describe("GET /v1/sessions/{id}/state", () => {
     h.seedSession({ id: "s1", status: "idle" });
     const res = await getAs(h, "/v1/sessions/s1/state", mintToken({ scopes: ["sessions:write"] }));
     expect(res.status).toBe(403);
+  });
+});
+
+describe("GET /v1/sessions/{id}/waits/{owner}/{repo}/{n}/state", () => {
+  const SINCE = "2026-01-01T00:00:00.000Z";
+  const path = (id: string) => `/v1/sessions/${id}/waits/octo/repo/7/state`;
+
+  test("200 with where the owner's wait stands", async () => {
+    const h = buildHarness();
+    h.seedSession({ id: "s1", status: "idle" });
+    // The wait row as createWait writes it (this fake DynamoDB has no transactions).
+    h.ddb.put({
+      PK: "SESSION#s1",
+      SK: waitSk("octo/repo#7"),
+      sessionId: "s1",
+      pr: "octo/repo#7",
+      repo: "octo/repo",
+      number: 7,
+      source: "mcp",
+      createdAt: SINCE,
+      GSI1PK: "GHWAIT#octo/repo#7",
+      GSI1SK: "s1",
+    });
+    const res = await route(h.ctx, {
+      ...req({ method: "GET", path: path("s1"), query: { since: SINCE } }),
+      headers: authHeader(mintToken({})),
+    });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({
+      sessionId: "s1",
+      pr: "octo/repo#7",
+      sessionStatus: "idle",
+      waiting: true,
+      wake: null,
+    });
+  });
+
+  test("400 without since, 404 for a missing session and another user's alike, 403 without sessions:read", async () => {
+    const h = buildHarness();
+    h.seedSession({ id: "s1", status: "idle" });
+    const at = (id: string, token: string, query: Record<string, string> = { since: SINCE }) =>
+      route(h.ctx, {
+        ...req({ method: "GET", path: path(id), query }),
+        headers: authHeader(token),
+      });
+    expect((await at("s1", mintToken({}), {})).status).toBe(400);
+    const missing = await at("nope", mintToken({}));
+    const foreign = await at("s1", mintToken({ sub: "user-2" }));
+    expect([missing.status, foreign.status]).toEqual([404, 404]);
+    expect(JSON.parse(foreign.body).type).toBe(JSON.parse(missing.body).type);
+    expect((await at("s1", mintToken({ scopes: ["sessions:write"] }))).status).toBe(403);
   });
 });

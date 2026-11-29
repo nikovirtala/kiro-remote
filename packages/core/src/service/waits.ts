@@ -91,3 +91,82 @@ export async function stopWaitingForPullRequest(
     throw new InvalidStateError(`this session is not waiting for pull request ${prKeyOf(ref)}`);
   }
 }
+
+/** The wakes that fire a wait, by the outcome each says (github/types.ts WAIT_WAKE_KINDS). */
+export const WAIT_WAKE_OUTCOMES: Readonly<Record<string, "merged" | "closed" | "gone">> = {
+  pr_wait_merged: "merged",
+  pr_wait_closed: "closed",
+  pr_wait_gone: "gone",
+};
+
+/** Where a session's wait for a pull request stands, as its owner sees it. */
+export interface WaitState {
+  sessionId: string;
+  /** The awaited PR, owner/repo#n, lower-cased. */
+  pr: string;
+  /** The session's status, deleted included. */
+  sessionStatus: string;
+  /** Whether the wait is still registered (the PR has not merged or closed yet). */
+  waiting: boolean;
+  /** The wake the wait fired, the newest one created at or after `since`; null before it fires. */
+  wake: {
+    id: string;
+    outcome: "merged" | "closed" | "gone";
+    /** pending: waiting for the session to be idle; delivered: claimed for a turn; dropped. */
+    status: "pending" | "delivered" | "dropped";
+    /** The turn the wake runs as, once a drain claimed it. */
+    turnId: string | null;
+    dropReason: string | null;
+    createdAt: string;
+  } | null;
+}
+
+/**
+ * Where a session's wait for `input` stands, for a poller that follows the wait to its wake turn
+ * (an MCP task). `since` (ISO-8601) is when the wait was registered: a wake item for the same PR
+ * from before it belongs to an earlier wait and is ignored. `null` when the session is missing or
+ * another user's, the same answer for both. A deleted session still answers, as getSessionState
+ * does.
+ */
+export async function getWaitState(
+  deps: ServiceDeps,
+  principal: Principal,
+  sessionId: string,
+  input: string,
+  since: string,
+): Promise<WaitState | null> {
+  authorize(principal, "read");
+  const session = await deps.repo.getSession(sessionId);
+  if (!session || session.createdBy !== principal.sub) {
+    return null;
+  }
+  const ref = parsePrRef(input);
+  if (!ref) {
+    throw new InvalidStateError("invalid pull request reference");
+  }
+  const pr = prKeyOf(ref);
+  const [wait, inbox] = await Promise.all([
+    deps.repo.getWait(sessionId, pr),
+    deps.repo.queryInbox(sessionId),
+  ]);
+  const item = inbox
+    .filter((i) => i.key === pr && WAIT_WAKE_OUTCOMES[i.kind] && i.createdAt >= since)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+    .at(-1);
+  return {
+    sessionId,
+    pr,
+    sessionStatus: session.status,
+    waiting: wait !== null,
+    wake: item
+      ? {
+          id: item.id,
+          outcome: WAIT_WAKE_OUTCOMES[item.kind] as "merged" | "closed" | "gone",
+          status: item.status,
+          turnId: item.deliveredTurnId,
+          dropReason: item.dropReason,
+          createdAt: item.createdAt,
+        }
+      : null,
+  };
+}
