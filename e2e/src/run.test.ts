@@ -18,6 +18,7 @@ const STEP_IDS = [
   "mcp-launch-turn",
   "mcp-followup",
   "mcp-tasks",
+  "mcp-tasks-steer",
   "mcp-no-tasks",
   "mcp-delete",
   "rest-read",
@@ -32,6 +33,7 @@ const LAUNCH_STEPS = [
   "mcp-launch-turn",
   "mcp-followup",
   "mcp-tasks",
+  "mcp-tasks-steer",
   "mcp-no-tasks",
   "mcp-delete",
   "rest-launch",
@@ -242,6 +244,7 @@ describe("runHarness", () => {
       "mcp-launch-turn",
       "mcp-followup",
       "mcp-tasks",
+      "mcp-tasks-steer",
       "mcp-no-tasks",
       "mcp-delete",
     ]) {
@@ -281,6 +284,35 @@ describe("runHarness", () => {
       expect(exitCode).toBe(1);
     },
   );
+
+  it("(i2) mcp-tasks-steer sends the default whenBusy, is handed a task and finds the session busy at once", async () => {
+    const kiro = new FakeKiro();
+    const { report } = await runHarness({ env: ENV, deps: fakeDeps(BASE, kiro) });
+    expect(step(report, "mcp-tasks-steer").status).toBe("passed");
+    expect(step(report, "mcp-tasks-steer").captured?.turnId).toEqual(expect.any(String));
+    expect(kiro.calls.filter((c) => c === "tasks:kiro_send_prompt")).toHaveLength(2);
+  });
+
+  it.each([
+    ["a server that returns no task for a steer", { noTasks: true }, "did not return a task"],
+    [
+      "a server that accepts a second steer before the first one has started",
+      { secondSteerAccepted: true },
+      "was not refused with steer_unsupported",
+    ],
+  ] as const)("(j2) %s fails mcp-tasks-steer and exits 1", async (_name, options, reason) => {
+    const kiro = new FakeKiro(options);
+    const { report, exitCode } = await runHarness({ env: ENV, deps: fakeDeps(BASE, kiro) });
+    // Without tasks at all mcp-tasks fails first, and the steer step that needs it is skipped.
+    const noTasks = "noTasks" in options;
+    expect(step(report, "mcp-tasks-steer").status).toBe(noTasks ? "skipped" : "failed");
+    if (!noTasks) {
+      expect(step(report, "mcp-tasks-steer").reason).toContain(reason);
+    }
+    expect(step(report, "mcp-delete").status).toBe("passed");
+    expect(kiro.liveSessions()).toEqual([]);
+    expect(exitCode).toBe(1);
+  });
 
   it("(k) an ordinary client that is handed a task fails mcp-no-tasks", async () => {
     const kiro = new FakeKiro({ plainReturnsTask: true });
