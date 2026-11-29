@@ -108,3 +108,47 @@ describe("whenBusy queue over REST", () => {
     expect(h.queue.commands).toMatchObject([{ kind: "prompt", whenBusy: "steer" }]);
   });
 });
+
+describe("POST /v1/sessions answers with the first turn's id", () => {
+  test("202 { sessionId, turnId }; the first turn reads queued under that id, sent as a launch", async () => {
+    const h = buildHarness({ ids: ["s9", "turn-9", "cmd-9"] });
+    const res = await route(h.ctx, {
+      ...req({
+        method: "POST",
+        path: "/v1/sessions",
+        body: JSON.stringify({ prompt: "build it", repos: ["acme/app"] }),
+      }),
+      headers: { ...authHeader(mintToken({})), "idempotency-key": "launch-1" },
+    });
+    expect(res.status).toBe(202);
+    expect(JSON.parse(res.body)).toEqual({ sessionId: "s9", turnId: "turn-9" });
+    expect(h.queue.commands).toMatchObject([{ kind: "launch", turnId: "turn-9" }]);
+
+    const turn = JSON.parse((await get(h, "/v1/sessions/s9/turns/turn-9")).body);
+    expect(turn).toMatchObject({ id: "turn-9", status: "queued", sentAs: "launch" });
+  });
+
+  test("a turn read from its TURN# row carries no sentAs", async () => {
+    const h = buildHarness({ ids: ["turn-1", "cmd-1"] });
+    h.seedSession({ id: "s1", status: "idle" });
+    await post(h, { prompt: "one", whenBusy: "steer" }, "k1");
+    expect(JSON.parse((await get(h, "/v1/sessions/s1/turns/turn-1")).body)).toMatchObject({
+      sentAs: "steer",
+    });
+    await h.repo.putTurn({
+      PK: "SESSION#s1",
+      SK: "TURN#turn-1",
+      id: "turn-1",
+      sessionId: "s1",
+      prompt: "one",
+      status: "running",
+      stopReason: null,
+      startedAt: "2026-01-01T00:00:00.000Z",
+      endedAt: null,
+      metering: null,
+    });
+    const started = JSON.parse((await get(h, "/v1/sessions/s1/turns/turn-1")).body);
+    expect(started.status).toBe("running");
+    expect(started).not.toHaveProperty("sentAs");
+  });
+});

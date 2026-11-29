@@ -112,6 +112,11 @@ export interface ClientTurn {
   endedAt: string | null;
   /** Why the turn started (a person, or a GitHub event). */
   trigger?: { source: "user" | "github"; deliveryIds: string[] };
+  /**
+   * How the prompt was sent, while the turn is read from the session's queue (it has not started):
+   * with whenBusy `queue`, `steer` or `reject`, or as a launch's first turn (`launch`).
+   */
+  sentAs?: "queue" | "steer" | "reject" | "launch";
 }
 
 /** A permission request row. */

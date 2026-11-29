@@ -125,11 +125,17 @@ export interface LaunchSessionArgs {
   effort?: string;
 }
 
+/**
+ * What a launch answers: the new session, and the id its first turn runs under (the prompt is on
+ * the session's queue under that id before the launch command is sent).
+ */
+export type LaunchedSession = SessionView & { firstTurnId: string };
+
 export async function launchSession(
   deps: ServiceDeps,
   principal: Principal,
   args: LaunchSessionArgs,
-): Promise<SessionView> {
+): Promise<LaunchedSession> {
   authorize(principal, "launch");
 
   // 403: every requested repo must satisfy the allow-list.
@@ -203,7 +209,7 @@ export async function launchSession(
     throw err;
   }
 
-  return toSessionView(meta);
+  return { ...toSessionView(meta), firstTurnId: turnId };
 }
 
 export async function adoptSession(
@@ -564,6 +570,7 @@ export async function getTurnState(
         startedAt: null,
         endedAt: queued.failedAt,
         trigger: { source: "user", deliveryIds: [] },
+        sentAs: queued.sentAs ?? "queue",
       };
     }
   }
