@@ -404,9 +404,13 @@ minutes per launch.
 
 ### The GitHub wake scenario (opt-in)
 
-With `KIRO_API_E2E_GITHUB=1` the harness appends 19 steps in four sessions
-(38 in total, plus `cleanup` when sessions were left behind): the single-PR
-flow (`gh-launch` to `gh-cleanup`), a chain of two dependent PRs
+With `KIRO_API_E2E_GITHUB=1` the harness appends 20 steps in four sessions
+(39 in total, plus `cleanup` when sessions were left behind): the single-PR
+flow (`gh-launch` to `gh-cleanup`, with `gh-wait-task`: the session waits through
+the Tasks requester for its own PR, already merged, and the task must complete
+with outcome `merged` and the wake turn's text; with
+`KIRO_API_E2E_GITHUB_AUTOCLOSE=1` the session is gone by then, and the step
+records that it checked nothing), a chain of two dependent PRs
 (`gh-chain-*`), failing checks plus a PR closed unmerged (`gh-checks-*`,
 `gh-close-wake`), and two PRs that conflict (`gh-conflict-*`). They need the GitHub App installed on
 the repo and the GitHub CLI logged in as a trusted login. See

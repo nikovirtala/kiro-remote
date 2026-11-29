@@ -1516,6 +1516,72 @@ const ghMergeWake: Step<HarnessContext> = {
   },
 };
 
+/**
+ * The wait task (?6) on the merged PR: the session waits for it through the Tasks requester. The
+ * PR has merged already, so registering fires the wait at once and the session wakes; the task
+ * must follow that wake turn to its end. With auto-close the session is gone after the merge, so
+ * there is nothing to wait with: the step records that and checks nothing.
+ */
+export const ghWaitTask: Step<HarnessContext> = {
+  id: "gh-wait-task",
+  name: "GitHub + MCP Tasks: kiro_wait_for_pull_request on the merged PR returns a task that completes with the wake turn",
+  requires: ["baseUrl", "repo", "github"],
+  needs: ["gh-merge-wake"],
+  async run(ctx) {
+    if (autoCloseExpected()) {
+      return { checked: false, reason: "auto-close deleted the session after the merge" };
+    }
+    const s = ghSessionOf(ctx);
+    const pr = ctx.state.ghPr;
+    if (!pr) {
+      throw new Error("no PR from gh-link");
+    }
+    const prKey = `${pr.repo}#${pr.number}`.toLowerCase();
+    const tasks = ctx.deps.connectTasks(baseOf(ctx), tokensOf(ctx));
+    try {
+      const call = await tasks.callTool("kiro_wait_for_pull_request", {
+        sessionId: s.id,
+        pr: `${pr.repo}#${pr.number}`,
+      });
+      if (call.kind !== "task") {
+        throw new Error(
+          "kiro_wait_for_pull_request did not return a task for a request that declares the Tasks extension",
+        );
+      }
+      const start = ctx.deps.now();
+      const outcome = await call.settle({
+        timeoutMs: GH_WAKE_TIMEOUT_MS + ctx.deps.turnTimeoutMs,
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      });
+      if (outcome.status !== "completed") {
+        throw new Error(
+          `the wait task ended ${outcome.status}${outcome.error ? `: ${outcome.error}` : ""}`,
+        );
+      }
+      const structured = outcome.structured;
+      if (!structured || structured.sessionId !== s.id || structured.pr !== prKey) {
+        throw new Error(
+          "the wait task's structuredContent is not { sessionId, pr, outcome, turnId, text } for this PR",
+        );
+      }
+      if (structured.outcome !== "merged") {
+        throw new Error(`the wait task's outcome is ${String(structured.outcome)}, not merged`);
+      }
+      const turnId = str(structured, "turnId", "the wait task's structuredContent");
+      const turns = await mcpTranscriptTurns(mcpOf(ctx), s.id);
+      const turn = turns.find((t) => t.turnId === turnId);
+      if (!turn || turn.text !== outcome.text || structured.text !== turn.text) {
+        throw new Error(
+          "the wait task's text is not what kiro_get_transcript gives for the wake turn",
+        );
+      }
+      return { checked: true, wakeTurnId: turnId, taskMs: ctx.deps.now() - start };
+    } finally {
+      await tasks.close();
+    }
+  },
+};
+
 const ghCleanup: Step<HarnessContext> = {
   id: "gh-cleanup",
   name: "GitHub: delete the PR's head branch",
@@ -2260,6 +2326,7 @@ export const GITHUB_STEPS: readonly Step<HarnessContext>[] = [
   ghReviewWake,
   ghCommentWake,
   ghMergeWake,
+  ghWaitTask,
   ghCleanup,
   ghChainLaunch,
   ghChainFirstPr,

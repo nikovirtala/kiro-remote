@@ -449,6 +449,7 @@ describe("the GitHub scenario is opt-in", () => {
       "gh-review-wake",
       "gh-comment-wake",
       "gh-merge-wake",
+      "gh-wait-task",
       "gh-cleanup",
       "gh-chain-launch",
       "gh-chain-first-pr",
@@ -481,5 +482,94 @@ describe("the GitHub scenario is opt-in", () => {
     const out = report.build();
     expect(out.steps.map((s) => s.status)).toEqual(GITHUB_STEPS.map(() => "skipped"));
     expect(out.steps[0].reason).toBe(REASON_NO_GITHUB);
+  });
+});
+
+describe("gh-wait-task", () => {
+  const PR = { repo: "Octo/Repo", number: 7, headRef: "agent/x", linkedBy: "trailer" };
+  function ctxWith(
+    settle: () => Promise<unknown>,
+    opts: { kind?: "task" | "immediate"; text?: string } = {},
+  ) {
+    const calls: string[] = [];
+    const ctx = {
+      baseUrl: "https://kiro.example.com",
+      signal: undefined,
+      deps: {
+        now: () => 0,
+        turnTimeoutMs: 1000,
+        connectTasks: () => ({
+          callTool: async (name: string, args: Record<string, unknown>) => {
+            calls.push(`${name} ${String(args.pr)}`);
+            return { kind: opts.kind ?? "task", taskId: "t", settle };
+          },
+          close: async () => {},
+        }),
+      },
+      state: {
+        created: new Set<string>(),
+        tokens: { accessToken: async () => "tok" },
+        ghSession: { id: "S1", cursor: 10 },
+        ghPr: PR,
+        mcp: {
+          callTool: async () => ({
+            isError: false,
+            structured: { turns: [{ turnId: "wake-1", text: opts.text ?? "Rebased." }] },
+            text: "",
+          }),
+        },
+      },
+    };
+    return { ctx: ctx as never, calls };
+  }
+  const step = GITHUB_STEPS.find((s) => s.id === "gh-wait-task");
+  const done = {
+    status: "completed",
+    text: "Rebased.",
+    structured: {
+      sessionId: "S1",
+      pr: "octo/repo#7",
+      outcome: "merged",
+      turnId: "wake-1",
+      text: "Rebased.",
+    },
+  };
+
+  it("runs after gh-merge-wake and before gh-cleanup", () => {
+    expect(step?.needs).toEqual(["gh-merge-wake"]);
+    const ids = GITHUB_STEPS.map((s) => s.id);
+    expect(ids.indexOf("gh-wait-task")).toBe(ids.indexOf("gh-merge-wake") + 1);
+  });
+
+  it("passes when the wait task completes with outcome merged and the wake turn's text", async () => {
+    const { ctx, calls } = ctxWith(async () => done);
+    await expect(step?.run(ctx)).resolves.toMatchObject({ checked: true, wakeTurnId: "wake-1" });
+    expect(calls).toEqual(["kiro_wait_for_pull_request Octo/Repo#7"]);
+  });
+
+  it("fails when the server returns no task", async () => {
+    const { ctx } = ctxWith(async () => done, { kind: "immediate" });
+    await expect(step?.run(ctx)).rejects.toThrow("did not return a task");
+  });
+
+  it("fails when the wait task fails", async () => {
+    const { ctx } = ctxWith(async () => ({
+      status: "failed",
+      text: "",
+      error: "the wake was dropped",
+    }));
+    await expect(step?.run(ctx)).rejects.toThrow(
+      "the wait task ended failed: the wake was dropped",
+    );
+  });
+
+  it("fails when the outcome is not merged, or the text is not the transcript's", async () => {
+    const closed = ctxWith(async () => ({
+      ...done,
+      structured: { ...done.structured, outcome: "closed" },
+    }));
+    await expect(step?.run(closed.ctx)).rejects.toThrow("not merged");
+    const other = ctxWith(async () => done, { text: "something else" });
+    await expect(step?.run(other.ctx)).rejects.toThrow("kiro_get_transcript");
   });
 });

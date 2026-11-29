@@ -456,23 +456,35 @@ in its `_meta` client capabilities:
   session is deleted, so the caller knows its cloud-session slot is free.
   `tasks/cancel` is acknowledged and changes nothing: a delete cannot be taken
   back. Without Tasks, the answer is `{ sessionId, status: "deleting" }`.
+- `kiro_wait_for_pull_request`: the task follows the wait to the end of the wake
+  turn it causes ([waiting for a pull request](./github.md#waiting-for-a-pull-request)).
+  It is `working` while the PR is open, while the wake waits for the session to
+  be idle and while the wake turn runs, and `completed` with
+  `{ sessionId, pr, outcome, turnId, text }` (outcome `merged`, `closed` or
+  `gone`; text, the wake turn's final text). A dropped wake or a failed wake turn
+  fails the task with the reason; a wait removed before the PR merged reads
+  `cancelled`, and a session deleted before it reads `failed` with
+  `session_deleted`. `tasks/cancel` removes the wait while it still waits, as
+  `kiro_stop_waiting_for_pull_request` does; once the wait fired it changes
+  nothing. Without Tasks, the answer is `{ sessionId, wait }`.
 
 A call refused outright (`steer_unsupported`, `reject` on a busy session, a launch
 over the session limit or outside `allowedRepos`, a delete of a session that is
 not found) is a tool error, with no task. A
-GitHub wake turn has no task, since no tool call starts it. The other 16 tools, and
+GitHub wake turn has no task, since no tool call starts it. The other 15 tools, and
 every tool schema, are unchanged.
 
 **The task id** is opaque: it encodes the kind of work the task follows, the
 records it reads, the creation time and the TTL, so `tasks/get` needs no lookup
 table (the API Lambda keeps no state between requests). A turn task's id names
-the session and the turn, and a delete task's the session (it reads
+the session and the turn; a delete task's, the session (it reads
 `GET /v1/sessions/{id}/state`, which still answers for the owner's deleted
-session). The id of a pull request wait is reserved for the tool that will
-answer with it. Each kind has its own TTL and poll interval
-([`constants.ts`](../packages/mcp/src/tasks/constants.ts)): a turn 24 hours and
-5 s, a delete 1 hour and 5 s. A malformed id, or one of a kind no tool answers
-with yet, is `-32602 Task not found`.
+session); a wait task's, the session, the PR and when the wait was registered (it
+reads `GET /v1/sessions/{id}/waits/{owner}/{repo}/{n}/state`, and the time tells
+this wait's wake from an earlier wait's for the same PR). Each kind has its own
+TTL and poll interval ([`constants.ts`](../packages/mcp/src/tasks/constants.ts)):
+a turn 24 hours and 5 s, a delete 1 hour and 5 s, a wait 7 days and 60 s. A
+malformed id is `-32602 Task not found`.
 
 **Status.** A task reads the same records as `GET /sessions/{id}/turns/{turnId}`
 (the turn row, or the queued prompt while it waits):
