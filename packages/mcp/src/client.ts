@@ -150,7 +150,7 @@ export class InProcessClient implements KiroRemoteClient {
   ): Promise<{ sessionId: string; turnId: string | null }> {
     return this.write(principal, opts, "launchSession", args, async () => {
       const view = await svcLaunch(this.service, principal, args);
-      return { sessionId: view.id, turnId: view.activeTurnId };
+      return { sessionId: view.id, turnId: view.firstTurnId };
     });
   }
 

@@ -38,6 +38,13 @@ const QUEUE_FAILURES: Readonly<Record<string, string>> = {
   session_deleted: "The session was deleted before the prompt ran.",
   session_failed: "The session failed before the prompt ran.",
   not_sent: "The prompt could not be sent to the session.",
+  session_busy:
+    'The session was busy when the prompt was about to run, and it was sent with whenBusy "reject".',
+};
+
+/** A launch's first turn that failed on the queue: the sandbox never started. */
+const LAUNCH_FAILURES: Readonly<Record<string, string>> = {
+  session_failed: "The session's sandbox could not be started.",
 };
 
 export interface TurnTaskStoreDeps {
@@ -210,7 +217,11 @@ function later(a: string, b: string | null): string {
 /** What went wrong with a failed or refused turn, as the task's JSON-RPC error. */
 function failureOf(ref: TaskRef, turn: ClientTurn): ErrorV2 {
   const reason = turn.stopReason;
-  const known = reason !== null ? QUEUE_FAILURES[reason] : undefined;
+  const known =
+    reason === null
+      ? undefined
+      : ((turn.sentAs === "launch" ? LAUNCH_FAILURES[reason] : undefined) ??
+        QUEUE_FAILURES[reason]);
   const message =
     known ??
     `The Kiro turn ${turn.status === "refused" ? "was refused" : "failed"}${reason ? `: ${reason}` : ""}.`;
@@ -257,9 +268,11 @@ export function taskForTurn(
         ...base,
         status: "working",
         statusMessage:
-          turn.status === "queued"
-            ? "The prompt waits for the turns in front of it."
-            : "The turn is running.",
+          turn.status !== "queued"
+            ? "The turn is running."
+            : turn.sentAs === "launch"
+              ? "The session's sandbox is starting."
+              : "The prompt waits for the turns in front of it.",
       };
   }
 }
