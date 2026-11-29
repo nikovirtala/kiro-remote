@@ -277,6 +277,12 @@ A cloud turn cannot be interleaved with, so a session is **busy** while a turn
 runs and while prompts are queued. `whenBusy` says what a busy session does with
 a new prompt (it defaults to `steer`):
 
+Every prompt the call accepts is on the session's queue from the moment the call
+returns, under the `turn.id` it answers with: a `queue` prompt waits there, and a
+`steer` or `reject` prompt to an idle session is kept there, already on its way,
+until its turn starts. So the session is busy from that moment, and a prompt sent
+right after it is refused or queued behind it.
+
 | `whenBusy` | Busy session                                                                                                                                                        | Idle session, nothing queued |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | `queue`    | The prompt waits on the session's queue and runs as **its own turn**, after the turn in front of it. The answer is `{ turn: { id, status: "queued" } }`.            | Runs now as a turn.          |
@@ -300,16 +306,19 @@ under, and the prompt ends in one of two ways, never silently:
   - `kiro_get_session` lists the queue (below), the prompt with
     `status: "failed"` and `reason`;
   - the [change feed](./github.md#the-change-feed) has a `prompt.failed`
-    annotation `{ turnId, whenBusy, reason }`.
+    annotation `{ turnId, whenBusy, reason }` (`{ turnId, launch: true, reason }`
+    for a launch's first turn).
 
-| `reason`          | Why                                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------------------- |
-| `session_deleted` | The session was deleted while the prompt waited (by you, or found deleted).                             |
-| `session_failed`  | The session never provisioned, so nothing can run.                                                      |
-| `not_sent`        | The prompt was stored but could not be sent to the bridge; the call returned an error. It will not run. |
+| `reason`          | Why                                                                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `session_deleted` | The session was deleted while the prompt waited (by you, or found deleted).                              |
+| `session_failed`  | The session never provisioned, so nothing can run.                                                       |
+| `not_sent`        | The prompt was stored but could not be sent to the bridge; the call returned an error. It will not run.  |
+| `session_busy`    | A `reject` prompt found the session busy when its turn was about to start (another prompt got in first). |
 
 **`kiro_get_session` shows the queue.** `queue` lists, oldest first, every prompt
-still to run and the latest that started or failed, each as
+still to run and the latest that started or failed (a `steer` or `reject` prompt
+and a launch's first turn too, from `delivered`), each as
 `{ turnId, status, queuedAt, reason }`. `status` is `queued` (waiting for the
 turn in front of it), `delivered` (handed to the bridge, its turn is about to
 start), `started` (its turn exists: follow `turnId` on the event log) or
@@ -325,8 +334,9 @@ is an ordinary prompt. In the one case the call cannot see, a session that looke
 idle when you called and was busy when the bridge read the command (another prompt
 got in first), the bridge keeps the steer on the queue behind what is in front of
 it instead of rejecting it, so it runs after them and shows in `queue` as `queued`;
-the answer you got was `running` because the session was idle then. It never
-ends as a silent rejection.
+the answer you got was `running` because the session was idle then. A `reject`
+prompt in the same case fails with `session_busy`. Neither ends as a silent
+rejection.
 
 **Deleting and closing.** `kiro_delete_session` fails each queued prompt first
 (`session_deleted`, visible at once in `kiro_get_session`), then deletes. A
@@ -433,14 +443,14 @@ the SDK's own `ext/tasks`
 not released) so that the swap is mechanical.
 
 **Which calls return a task.** `kiro_send_prompt`, when the request declares the
-extension in its `_meta` client capabilities **and** the prompt left a stored
-record before the call answered. That is a prompt sent with `whenBusy: "queue"`
-(its queue row is written first). A `steer` or `reject` prompt to an idle
-session is only a command on its way to the bridge until the bridge writes the
-turn row, so there is nothing a `tasks/get` could read: it answers `{ turn }`
-as without Tasks. `kiro_launch_session` returns no task yet (its answer has no
-turn id until the sandbox starts), and a GitHub wake turn has none, since no
-tool call starts it. The other 17 tools, and every tool schema, are unchanged.
+extension in its `_meta` client capabilities, with any `whenBusy`: every prompt
+the call accepts is on the session's queue under its turn id before the call
+answers ([the prompt queue](#the-prompt-queue-kiro_send_prompt-with-whenbusy)). A
+prompt refused in the call (`steer_unsupported`, or `reject` on a busy session)
+is a tool error, with no task. `kiro_launch_session` returns no task yet (its
+first turn is on the queue under an id its answer does not carry yet), and a
+GitHub wake turn has none, since no tool call starts it. The other 17 tools, and
+every tool schema, are unchanged.
 
 **The task id** is opaque: it encodes the session id, the turn id, the creation
 time and the TTL, so `tasks/get` needs no lookup table (the API Lambda keeps no
@@ -449,13 +459,13 @@ state between requests). A malformed id is `-32602 Task not found`.
 **Status.** A task reads the same records as `GET /sessions/{id}/turns/{turnId}`
 (the turn row, or the queued prompt while it waits):
 
-| Turn                 | Task        | Detail                                                                                                                                                                            |
-| -------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `queued`, `running`  | `working`   | `statusMessage` says which.                                                                                                                                                       |
-| `completed`          | `completed` | `result` is a tool result: the turn's final text (what `kiro_get_transcript` gives for that turn) as a text block and as `structuredContent { sessionId, turnId, status, text }`. |
-| `failed`, `refused`  | `failed`    | `error` is `-32603` with `data { sessionId, turnId, status, reason }`. A prompt that failed on the queue gives `session_deleted`, `session_failed` or `not_sent` as `reason`.     |
-| `cancelled`          | `cancelled` |                                                                                                                                                                                   |
-| any, session deleted | `failed`    | `reason: session_deleted`, as long as the session's records exist. A turn that had already failed or been cancelled keeps its own status.                                         |
+| Turn                 | Task        | Detail                                                                                                                                                                                        |
+| -------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `queued`, `running`  | `working`   | `statusMessage` says which.                                                                                                                                                                   |
+| `completed`          | `completed` | `result` is a tool result: the turn's final text (what `kiro_get_transcript` gives for that turn) as a text block and as `structuredContent { sessionId, turnId, status, text }`.             |
+| `failed`, `refused`  | `failed`    | `error` is `-32603` with `data { sessionId, turnId, status, reason }`. A prompt that failed on the queue gives `session_deleted`, `session_failed`, `not_sent` or `session_busy` as `reason`. |
+| `cancelled`          | `cancelled` |                                                                                                                                                                                               |
+| any, session deleted | `failed`    | `reason: session_deleted`, as long as the session's records exist. A turn that had already failed or been cancelled keeps its own status.                                                     |
 
 `input_required` is never used: a cloud turn does not ask for input. `tasks/update`
 acknowledges any `inputResponses`, since every key is one the task never issued,

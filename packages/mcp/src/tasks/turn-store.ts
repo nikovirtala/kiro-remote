@@ -6,8 +6,8 @@
  * `GET /sessions/{id}/turns/{turnId}` reads: the turn row, or the prompt row
  * while the prompt still waits on the session's queue. That is what makes the
  * store stateless (the Lambda keeps nothing between requests) and what makes a
- * task durable: the row exists before kiro_send_prompt answers when the prompt
- * was sent with whenBusy "queue" (see {@link TurnTaskStore.create}).
+ * task durable: every prompt kiro_send_prompt accepts has its queue row before
+ * the call answers (see {@link TurnTaskStore.create}).
  *
  * Ownership is the access check. Reads go through the caller's own
  * {@link Principal}, and an unknown session, someone else's session and a
@@ -73,10 +73,9 @@ export class TurnTaskStore implements TaskStore {
    * readable before this resolves (the extension's rule that a `tasks/get` for
    * the returned id succeeds); when it is not, this throws
    * {@link TaskNotDurableError} and the caller answers the tool call without a
-   * task. A prompt sent with whenBusy "queue" is always readable (its queue row
-   * is written before the call answers); one sent with "steer" or "reject" to
-   * an idle session is a command on the bridge's queue until the bridge writes
-   * the turn row, so it is not.
+   * task. A prompt the call accepted is always readable: its queue row is
+   * written before the call answers, whatever its whenBusy (ADR "Keep every
+   * prompt the API accepts on the session's prompt queue").
    */
   async create(params: CreateTaskParams): Promise<TaskV2> {
     const sessionId = params.context?.sessionId;

@@ -66,7 +66,11 @@ with `rawType: "operation_rejected"`. See
 
 ### The prompt queue (`whenBusy` on `POST /v1/sessions/{id}/turns`)
 
-A session is **busy** while a turn runs and while prompts are queued.
+A session is **busy** while a turn runs and while prompts are queued. Every
+prompt the call accepts is on the session's queue under the `id` it answers with
+before the call returns, whatever its `whenBusy`, and so is a new session's first
+turn: `GET /v1/sessions/{id}/turns/{turnId}` can read it at once, and the session
+is busy from that moment.
 
 - **`queue`**: **202** `{ id, status: "queued" }` for a busy session. The prompt
   is stored on the session's queue under `id` before the call returns, and runs as
@@ -79,26 +83,29 @@ A session is **busy** while a turn runs and while prompts are queued.
   session, and a `detail` that says to use `queue`. A running cloud turn takes no
   prompt, so it is refused in the call like `reject`: nothing is stored, no turn is
   started ahead of the queue, and the queue is untouched. On an idle session with
-  nothing queued it is an ordinary prompt (**202**). If the session was idle at the
-  call and busy when the bridge read the command (another prompt got in first), the
-  bridge keeps the prompt on the queue behind what is in front of it (`queue[]`
-  shows it as `queued`), so it still runs; it never ends as a silent rejection.
+  nothing queued it is an ordinary prompt (**202**), kept on the queue as
+  `delivered` until its turn starts. If the session was idle at the call and busy
+  when the bridge read the command (another prompt got in first), the bridge keeps
+  the prompt on the queue behind what is in front of it (`queue[]` shows it as
+  `queued`), so it still runs; a `reject` prompt in that case fails with
+  `session_busy`. Neither ends as a silent rejection.
 
 `GET /v1/sessions/{id}` returns `queue[]`, oldest first: every prompt still to
 run and the latest that started or failed, each
 `{ turnId, status, queuedAt, reason }`:
 
-| `status`    | Meaning                                                                                 |
-| ----------- | --------------------------------------------------------------------------------------- |
-| `queued`    | Waiting for the turn in front of it.                                                    |
-| `delivered` | Handed to the bridge; its turn is about to start.                                       |
-| `started`   | Its turn exists under `turnId` (`GET /v1/sessions/{id}/turns/{turnId}`, the event log). |
-| `failed`    | It will not run; `reason` is `session_deleted`, `session_failed` or `not_sent`.         |
+| `status`    | Meaning                                                                                         |
+| ----------- | ----------------------------------------------------------------------------------------------- |
+| `queued`    | Waiting for the turn in front of it.                                                            |
+| `delivered` | Handed to the bridge; its turn is about to start.                                               |
+| `started`   | Its turn exists under `turnId` (`GET /v1/sessions/{id}/turns/{turnId}`, the event log).         |
+| `failed`    | It will not run; `reason` is `session_deleted`, `session_failed`, `not_sent` or `session_busy`. |
 
 `GET /v1/sessions/{id}/turns/{turnId}` answers for a prompt that has no turn yet:
 `status: "queued"`, or `"failed"` with the reason in `stopReason`. A failed prompt
 is also a `turn.failed` event on the session's event log (`turnId` = the prompt's
-id, `rawType: "queued_prompt_failed"`, payload `{ source, whenBusy, reason }`) and a
+id, `rawType: "queued_prompt_failed"`, payload `{ source, whenBusy, reason }`, or
+`{ source, launch: true, reason }` for a session's first turn) and a
 `prompt.failed` annotation on [the change feed](./github.md#the-change-feed). None
 of them carries the prompt's text. Records are kept for 7 days.
 
