@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8MGGYZ9QM6PERX0DDYCV8WX
+subject: z175msst
+type: closed
+at: 2026-11-29T20:39:11Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: 'PR #30. (1) ADR j1mv4n4a is accepted. (2) launchSession and sendPrompt write the queue row before they enqueue, for a launch and for each whenBusy, idle and busy (packages/core/test/turn-at-acceptance.test.ts, queue.test.ts); a wake keeps its inbox claim, written before its enqueue as before (drain-inbox.test.ts). (3) getTurnState reads the turn at the moment its command is sent, for a launch and each whenBusy (turn-at-acceptance.test.ts, "readable under its turn id before ... sent"). (4) Every path where the turn never starts ends with a reason: not_sent (core), session_failed and session_busy (packages/bridge/test/turn-at-acceptance.test.ts), session_deleted (queue.test.ts, unchanged). (5) The queue order, once and failure tests pass unedited; the two edited tests asserted the old steer and wake behaviour (PR #30). Live on the deployed stack, 2026-11-29: a launch showed its first turn on the queue as delivered while provisioning and completed under that id; a default steer was readable at once and a second steer was refused.'
+data:
+  resolution: done
