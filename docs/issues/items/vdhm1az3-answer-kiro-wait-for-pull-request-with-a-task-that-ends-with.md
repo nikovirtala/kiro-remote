@@ -6,7 +6,7 @@
 ## Notes
 This lets an orchestrator chain sessions ("when A's pull request merges, tell me what B did about it") without polling `kiro_list_events`, and it is the only way a GitHub wake turn can get a task, since no tool call starts one.
 
-It needs the wake turn to be minted when the wake is queued (the first child), and a path from the wait to the wake's turn id: check whether `wake.delivered` carries it, and keep the feed format readable by old readers if it has to. A wait can last days (the kinded task id). A pull request already merged or closed wakes the session at once.
+It needs the wake turn to be minted when the wake is queued (?1), and a path from the wait to the wake's turn id: check whether `wake.delivered` carries it, and keep the feed format readable by old readers if it has to. A wait can last days (?3). A pull request already merged or closed wakes the session at once.
 
 To decide: what the task says when the wait is removed (`kiro_stop_waiting_for_pull_request`), whether `tasks/cancel` removes the wait, and the reason for a dropped wake (`wake.dropped`) or a deleted session.
 
