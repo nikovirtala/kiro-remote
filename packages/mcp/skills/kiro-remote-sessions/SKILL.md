@@ -13,8 +13,8 @@ what it wrote. Nothing is pushed to you, so you must poll.
 
 1. **Launch.** `kiro_launch_session { prompt, repos: ["owner/name"], title?, idempotencyKey }`.
    Write the prompt as a complete task: the agent has no other context. The answer
-   is `{ sessionId, turnId: null }`. There is no turn yet, and the session's
-   status is `provisioning` while the sandbox starts. Keep `sessionId`.
+   is `{ sessionId, turnId }`: `turnId` is the id the first turn will run under.
+   The session's status is `provisioning` while the sandbox starts. Keep both.
 2. **Wait.** `kiro_wait_for_events { sessionId, after: 0 }`. The server holds the
    request until at least one event newer than `after` exists, or about 20 seconds
    pass and it returns an empty page. Pass the answer's `nextCursor` as the next
@@ -74,15 +74,18 @@ status and failure reason.
 
 ### Clients that support Tasks
 
-If your client supports the MCP Tasks extension, `kiro_send_prompt` answers with a
-task for the turn instead of `{ turn }`, whatever its `whenBusy`. The client
+If your client supports the MCP Tasks extension, `kiro_launch_session` answers with
+a task for the session's first turn instead of `{ sessionId, turnId }`, and
+`kiro_send_prompt` with a task for the turn instead of `{ turn }`, whatever its
+`whenBusy`. The client
 polls the task on its own, and the tool result you receive is the turn's final text
 plus `structuredContent { sessionId, turnId, status, text }` (the text is in both):
 the same text `kiro_get_transcript` gives for that turn. You then skip `kiro_wait_for_events` and
 `kiro_get_transcript` for it. A turn that fails is a failed task whose error names
-the reason. The wait and transcript loop is for clients without Tasks, and for
-`kiro_launch_session`, whose answer is always `{ sessionId, turnId: null }`. A
-prompt refused in the call (a `steer` or `reject` to a busy session) is a tool
+the reason. A launch's task says the sandbox is starting until the first turn
+runs; its `sessionId` is in the result. The wait and transcript loop is for
+clients without Tasks. A call refused outright (a `steer` or `reject` to a busy
+session, a launch over the session limit or outside the allowed repos) is a tool
 error, with no task.
 
 ## Retrying safely

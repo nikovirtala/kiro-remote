@@ -196,6 +196,10 @@ describe("TurnTaskStore: a prompt on the session's queue", () => {
     ["session_deleted", "The session was deleted before the prompt ran."],
     ["session_failed", "The session failed before the prompt ran."],
     ["not_sent", "The prompt could not be sent to the session."],
+    [
+      "session_busy",
+      'The session was busy when the prompt was about to run, and it was sent with whenBusy "reject".',
+    ],
   ] as const)(
     "a prompt that failed on the queue with %s is failed, naming the reason",
     async (reason, message) => {

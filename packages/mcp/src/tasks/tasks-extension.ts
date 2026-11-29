@@ -62,8 +62,41 @@ export const TASKS_EXTENSION_ID = TASKS_EXTENSION_ID_V2;
 /** The first protocol revision with the per-request envelope; the extension is served from it on. */
 const FIRST_MODERN_REVISION = "2026-07-28";
 
-/** The tools whose call starts a Kiro turn, and so may answer with a task. */
-export const TASK_TOOLS: ReadonlySet<string> = new Set(["kiro_send_prompt"]);
+/** The turn a successful tool call started: the session, and the id the turn runs under. */
+export interface StartedTurn {
+  sessionId: string;
+  turnId: string;
+}
+
+/**
+ * Reads the turn a tool call started from the call and its result, or `undefined` when the result
+ * names none (then the call answers without a task).
+ */
+export type StartedTurnReader = (
+  args: Record<string, unknown>,
+  structured: Record<string, unknown> | undefined,
+) => StartedTurn | undefined;
+
+const turnOf = (sessionId: unknown, turnId: unknown): StartedTurn | undefined =>
+  typeof sessionId === "string" && typeof turnId === "string" ? { sessionId, turnId } : undefined;
+
+/**
+ * The tools whose call starts work a task can follow, each with how to read what it started. A
+ * tool that is not here never answers with a task.
+ */
+export const TASK_TOOLS: ReadonlyMap<string, StartedTurnReader> = new Map<
+  string,
+  StartedTurnReader
+>([
+  // { turn: { id } }, for the session the call named.
+  [
+    "kiro_send_prompt",
+    (args, structured) =>
+      turnOf(args.sessionId, (structured?.turn as { id?: unknown } | undefined)?.id),
+  ],
+  // { sessionId, turnId }: the new session and its first turn.
+  ["kiro_launch_session", (_args, structured) => turnOf(structured?.sessionId, structured?.turnId)],
+]);
 
 export interface TasksExtensionOptions {
   /** Default retention for `create`, ms; `null` = unlimited. Default {@link TASK_TTL_MS}. */
@@ -201,8 +234,8 @@ export class TasksExtension implements McpExtension {
 
   /**
    * The `tools/call` hook (server.ts calls it with every result): when a task
-   * tool succeeded for a client that declared the extension, answer with the
-   * task handle instead of the plain result. `undefined` leaves the result as it
+   * tool ({@link TASK_TOOLS}) succeeded for a client that declared the
+   * extension, answer with the task handle instead of the plain result. `undefined` leaves the result as it
    * is, which is what every other client and every other tool gets.
    *
    * The tool has already acted (the prompt is sent), so a task that cannot be
@@ -214,14 +247,18 @@ export class TasksExtension implements McpExtension {
     outcome: CallToolOutcome,
     ctx: ServerContext,
   ): Promise<Record<string, unknown> | undefined> {
-    if (!TASK_TOOLS.has(call.name) || outcome.isError || !declaresTasksExtension(ctx)) {
+    const read = TASK_TOOLS.get(call.name);
+    if (!read || outcome.isError || !declaresTasksExtension(ctx)) {
       return undefined;
     }
-    const turnId = (outcome.structuredContent as { turn?: { id?: unknown } } | undefined)?.turn?.id;
-    const sessionId = call.args.sessionId;
-    if (typeof turnId !== "string" || typeof sessionId !== "string") {
+    const started = read(
+      call.args,
+      outcome.structuredContent as Record<string, unknown> | undefined,
+    );
+    if (!started) {
       return undefined;
     }
+    const { sessionId, turnId } = started;
     try {
       const handle = await this.create(ctx, { context: { sessionId, turnId } });
       // A tool result carries `content`; the handle has none to give.
