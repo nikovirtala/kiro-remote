@@ -358,6 +358,12 @@ other than that token file.
   `structuredContent` is `{ sessionId, turnId, status, text }`, whose text contains the
   prompt's marker and whose text block and `structuredContent.text` are both exactly
   the text `kiro_get_transcript` gives for that turn. A task that ends `failed` or `cancelled`, or an ordinary result, fails the step.
+- `mcp-tasks-steer`: The same Tasks request, with no `whenBusy` (the default
+  `steer`), must answer with a task too. Straight after it, a second `steer` from
+  the ordinary client must be refused with `steer_unsupported`, since the first
+  prompt is on the session's queue from the moment it was accepted, even before
+  its turn starts. The task must then complete with the same result checks as
+  `mcp-tasks`.
 - `mcp-no-tasks`: The same call from the 2025-era SDK client, which does not
   declare the extension, must answer as it always did (`{ turn }`, no task). The
   step then waits for the turn with `kiro_wait_for_events` and finds its marker

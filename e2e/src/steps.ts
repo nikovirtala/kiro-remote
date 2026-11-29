@@ -117,6 +117,8 @@ export type MarkerKind =
   | "MCP_LAUNCH"
   | "MCP_FOLLOWUP"
   | "MCP_TASK"
+  | "MCP_TASK_STEER"
+  | "MCP_TASK_STEER_SECOND"
   | "MCP_NO_TASK"
   | "REST_LAUNCH"
   | "REST_FOLLOWUP";
@@ -620,7 +622,7 @@ const mcpTasks: Step<HarnessContext> = {
     const marker = markerFor(ctx.deps.runId, "MCP_TASK");
     const tasks = ctx.deps.connectTasks(baseOf(ctx), tokensOf(ctx));
     try {
-      // whenBusy "queue": the one mode that leaves a stored record to follow.
+      // whenBusy "queue"; mcp-tasks-steer covers the default.
       const call = await tasks.callTool("kiro_send_prompt", {
         sessionId: s.id,
         prompt: promptFor(marker),
@@ -661,6 +663,70 @@ const mcpTasks: Step<HarnessContext> = {
         throw new Error(
           "the task result's structuredContent.text is not the text kiro_get_transcript gives for that turn",
         );
+      }
+      return { turnId, taskMs: ctx.deps.now() - start, textLength: outcome.text.length };
+    } finally {
+      await tasks.close();
+    }
+  },
+};
+
+const mcpTasksSteer: Step<HarnessContext> = {
+  id: "mcp-tasks-steer",
+  name: "MCP Tasks: kiro_send_prompt with the default whenBusy (steer) returns a task, and the session is busy at once",
+  requires: ["baseUrl", "repo"],
+  needs: ["mcp-tasks"],
+  async run(ctx) {
+    const mcp = mcpOf(ctx);
+    const s = sessionOf(ctx.state.mcpSession);
+    const marker = markerFor(ctx.deps.runId, "MCP_TASK_STEER");
+    const tasks = ctx.deps.connectTasks(baseOf(ctx), tokensOf(ctx));
+    try {
+      // No whenBusy: the default steer, which most clients send.
+      const call = await tasks.callTool("kiro_send_prompt", {
+        sessionId: s.id,
+        prompt: promptFor(marker),
+      });
+      if (call.kind !== "task") {
+        throw new Error(
+          "kiro_send_prompt with the default whenBusy did not return a task for a request that declares the Tasks extension",
+        );
+      }
+      // The prompt is on the session's queue from the moment it was accepted, so a second steer
+      // sent straight away is refused, whether or not the bridge has started the first one yet.
+      const second = await mcp.callTool("kiro_send_prompt", {
+        sessionId: s.id,
+        prompt: promptFor(markerFor(ctx.deps.runId, "MCP_TASK_STEER_SECOND")),
+      });
+      if (!second.isError || !second.text.includes("steer_unsupported")) {
+        throw new Error(
+          "a second steer sent right after an accepted one was not refused with steer_unsupported",
+        );
+      }
+      const start = ctx.deps.now();
+      const outcome = await call.settle({
+        timeoutMs: ctx.deps.turnTimeoutMs,
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      });
+      if (outcome.status !== "completed") {
+        throw new Error(
+          `the task ended ${outcome.status}${outcome.error ? `: ${outcome.error}` : ""}`,
+        );
+      }
+      const structured = outcome.structured;
+      if (!structured || structured.sessionId !== s.id || structured.status !== "completed") {
+        throw new Error(
+          "the task result's structuredContent is not { sessionId, turnId, status, text }",
+        );
+      }
+      const turnId = str(structured, "turnId", "the task result structuredContent");
+      if (!outcome.text.includes(marker)) {
+        throw new Error("the task result does not contain the prompt's marker");
+      }
+      const turns = await mcpTranscriptTurns(mcp, s.id);
+      const turn = turns.find((t) => t.turnId === turnId);
+      if (!turn || turn.text !== outcome.text || structured.text !== turn.text) {
+        throw new Error("the task result is not the text kiro_get_transcript gives for that turn");
       }
       return { turnId, taskMs: ctx.deps.now() - start, textLength: outcome.text.length };
     } finally {
@@ -2120,6 +2186,7 @@ export const STEPS: readonly Step<HarnessContext>[] = [
   mcpLaunchTurn,
   mcpFollowup,
   mcpTasks,
+  mcpTasksSteer,
   mcpNoTasks,
   mcpDelete,
   restRead,

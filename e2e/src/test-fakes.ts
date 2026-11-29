@@ -88,6 +88,8 @@ export interface FakeKiroOptions {
   taskFails?: boolean;
   /** The ordinary kiro_send_prompt answers with a task although no extension was declared. */
   plainReturnsTask?: boolean;
+  /** A steer sent while a turn is still to run is accepted (the session is not busy until the turn starts). */
+  secondSteerAccepted?: boolean;
 }
 
 interface ScriptStep {
@@ -272,6 +274,15 @@ export class FakeKiro {
       }),
       kiro_get_transcript: (a) => this.transcript(String(a.sessionId)),
       kiro_send_prompt: (a) => {
+        const s = this.find(String(a.sessionId));
+        if (s.row.status !== "idle" && (a.whenBusy ?? "steer") === "steer") {
+          if (this.opts.secondSteerAccepted) {
+            return {
+              turn: { id: "turn-accepted-while-busy", sessionId: s.row.id, status: "running" },
+            };
+          }
+          throw new Error("steer_unsupported: a turn is running");
+        }
         const turn = this.createTurn(String(a.sessionId), String(a.prompt));
         return this.opts.plainReturnsTask ? { turn, taskId: `task-${turn.id}` } : { turn };
       },
