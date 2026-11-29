@@ -278,6 +278,18 @@ Its repo only has to match `ALLOWED_REPOS`.
 `GET /v1/sessions/{id}` and `kiro_get_session` list the session's `waits[]` (`pr`,
 `repo`, `number`, `source`, `createdAt`).
 
+**Following a wait to its end.** A client that declares the MCP Tasks extension
+gets a task from `kiro_wait_for_pull_request` that completes when the wake turn
+the merge (or close) caused has finished, with the outcome and the turn's text
+([the wait task](./mcp.md#tasks-the-turns-answer-as-the-tool-result)). It reads
+`GET /v1/sessions/{id}/waits/{owner}/{repo}/{n}/state?since=<createdAt>`, which
+any client can read too: `{ sessionId, pr, sessionStatus, waiting, wake }`, where
+`waiting` says whether the wait is still registered and `wake` is the wake item
+the wait fired, created at or after `since` (`outcome`, `status` pending,
+delivered or dropped, `turnId` once a drain claimed it, `dropReason`). A wake
+that cannot start goes back to `pending` and runs later under a new turn id, so
+the state follows the item rather than a turn id.
+
 **What is stored.** One item per wait: `SESSION#<id>` / `WAIT#<owner>/<repo>#<n>`
 with the source (`mcp`, `rest` or `trailer`) and the time, and
 `GSI1PK = GHWAIT#<owner>/<repo>#<n>`, `GSI1SK = <session id>`. The session's key
@@ -813,7 +825,7 @@ Every wake step also waits 45 s to check that no other wake follows:
 flowchart LR
     subgraph s1["Session 1: one PR"]
         direction TB
-        l1["gh-launch"] --> k1["gh-link"] --> rv["gh-review-wake"] --> cm["gh-comment-wake"] --> mg["gh-merge-wake"] --> c1["gh-cleanup"]
+        l1["gh-launch"] --> k1["gh-link"] --> rv["gh-review-wake"] --> cm["gh-comment-wake"] --> mg["gh-merge-wake"] --> wt["gh-wait-task"] --> c1["gh-cleanup"]
     end
     subgraph s2["Session 2: a chain of two PRs"]
         direction TB
