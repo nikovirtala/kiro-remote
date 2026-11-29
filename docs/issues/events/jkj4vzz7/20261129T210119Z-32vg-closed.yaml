@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8MHSFHX88QGZ1FWFEM132VG
+subject: jkj4vzz7
+type: closed
+at: 2026-11-29T21:01:19Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: "Tests in packages/mcp/test/task-kinds.test.ts. (1) decodeTaskId reads today's ids and the new kinded ids: a turn, a delete and a wait ref each round-trip. (2) An id the deployed server minted on 2026-11-28 decodes to the same turn and encodes back to itself; turn tasks keep the version-1 form, so no id changes, and the existing task tests pass unedited. (3) A malformed id, an unknown version or kind, a wait without a pr or with a bad one, a bad session id, a bad time or TTL, an extra field and a non-canonical encoding are all undefined, and a delete or wait id answers -32602 Task not found on tasks/get, tasks/update and tasks/cancel over /mcp. (4) Each kind's TTL and poll interval live in TASK_KIND_DEFAULTS in constants.ts, with the reasons in its comment; a task of each kind is created with its kind's values, and the extension's options and the call's own values still win."
+data:
+  resolution: done
