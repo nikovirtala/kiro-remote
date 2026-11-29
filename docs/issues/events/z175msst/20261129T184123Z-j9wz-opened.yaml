@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8M9S90ZZAT93CQY48YFJ9WZ
+subject: z175msst
+type: opened
+at: 2026-11-29T18:41:23Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  title: Give every turn its id and record when the API accepts it
+  template: task
+  template_version: 1
+  parent: 6fa3n303
