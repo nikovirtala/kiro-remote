@@ -83,6 +83,13 @@ export interface ClientWait {
   createdAt: string;
 }
 
+/** A session's status as its owner sees it, deleted included (getSessionState). */
+export interface ClientSessionState {
+  id: string;
+  status: string;
+  updatedAt: string;
+}
+
 /** A single normalized event row. */
 export interface ClientEvent {
   seq: number;
@@ -205,6 +212,8 @@ export interface KiroRemoteClient {
    * caller owned (a turn that had not settled is `failed`, `stopReason` "session_deleted"); the
    * REST API hides a deleted session, so the HTTP client answers `null` for it.
    */
+  /** The caller's own session's status, deleted included; null when it is missing or another user's. */
+  getSessionState(principal: Principal, sessionId: string): Promise<ClientSessionState | null>;
   getTurn(principal: Principal, sessionId: string, turnId: string): Promise<ClientTurn | null>;
 
   getEvents(

@@ -152,3 +152,40 @@ describe("POST /v1/sessions answers with the first turn's id", () => {
     expect(started).not.toHaveProperty("sentAs");
   });
 });
+
+describe("GET /v1/sessions/{id}/state", () => {
+  const getAs = (h: ReturnType<typeof buildHarness>, path: string, token: string) =>
+    route(h.ctx, { ...req({ method: "GET", path }), headers: authHeader(token) });
+
+  test("200 with the owner's session's status, deleted included", async () => {
+    const h = buildHarness();
+    h.seedSession({ id: "s1", status: "idle", updatedAt: "2026-01-01T00:00:01.000Z" });
+    h.seedSession({ id: "s2", status: "deleted" });
+    expect(JSON.parse((await get(h, "/v1/sessions/s1/state")).body)).toEqual({
+      id: "s1",
+      status: "idle",
+      updatedAt: "2026-01-01T00:00:01.000Z",
+    });
+    const deleted = await get(h, "/v1/sessions/s2/state");
+    expect(deleted.status).toBe(200);
+    expect(JSON.parse(deleted.body)).toMatchObject({ id: "s2", status: "deleted" });
+    // GET /v1/sessions/{id} still hides it.
+    expect((await get(h, "/v1/sessions/s2")).status).toBe(404);
+  });
+
+  test("404 for a missing session and for another user's, alike", async () => {
+    const h = buildHarness();
+    h.seedSession({ id: "s1", status: "idle" });
+    const missing = await get(h, "/v1/sessions/nope/state");
+    const foreign = await getAs(h, "/v1/sessions/s1/state", mintToken({ sub: "user-2" }));
+    expect([missing.status, foreign.status]).toEqual([404, 404]);
+    expect(JSON.parse(foreign.body).type).toBe(JSON.parse(missing.body).type);
+  });
+
+  test("needs sessions:read", async () => {
+    const h = buildHarness();
+    h.seedSession({ id: "s1", status: "idle" });
+    const res = await getAs(h, "/v1/sessions/s1/state", mintToken({ scopes: ["sessions:write"] }));
+    expect(res.status).toBe(403);
+  });
+});

@@ -45,6 +45,7 @@ export type {
   ClientLink,
   ClientPermission,
   ClientSession,
+  ClientSessionState,
   ClientTurn,
   ClientWait,
   KiroRemoteClient,

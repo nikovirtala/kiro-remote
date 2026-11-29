@@ -580,6 +580,25 @@ export async function getTurnState(
   return state;
 }
 
+/**
+ * A session's status as its owner sees it, deleted included, for a poller that follows the
+ * session's deletion (an MCP task). `null` when the session is missing or another user's, the same
+ * answer for both, so existence never leaks. {@link getSession} hides a deleted session; this does
+ * not, because "deleted" is the answer the poller waits for.
+ */
+export async function getSessionState(
+  deps: ServiceDeps,
+  principal: Principal,
+  sessionId: string,
+): Promise<{ id: string; status: string; updatedAt: string } | null> {
+  authorize(principal, "read");
+  const session = await deps.repo.getSession(sessionId);
+  if (!session || session.createdBy !== principal.sub) {
+    return null;
+  }
+  return { id: session.id, status: session.status, updatedAt: session.updatedAt };
+}
+
 export async function listSessions(
   deps: ServiceDeps,
   principal: Principal,

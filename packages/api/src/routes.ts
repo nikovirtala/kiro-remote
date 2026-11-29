@@ -36,10 +36,12 @@ import {
   type Principal,
   queuedPromptTurnStatus,
   readEvents,
+  SessionNotFoundError,
   sendPrompt,
   setConfig,
   stopWaitingForPullRequest,
   getSession as svcGetSession,
+  getSessionState as svcGetSessionState,
   listSessions as svcListSessions,
   UnmatchedQuerySchema,
   unlinkPullRequest,
@@ -139,6 +141,20 @@ export async function getSession(
 ): Promise<HttpResponse> {
   const view = await svcGetSession(ctx.service, principal, req.params.id);
   return jsonResponse(200, view);
+}
+
+/** GET /v1/sessions/{id}/state: the caller's own session's status, deleted included (404 otherwise). */
+export async function getSessionStateRoute(
+  ctx: ApiContext,
+  req: HttpRequest,
+  principal: Principal,
+): Promise<HttpResponse> {
+  const state = await svcGetSessionState(ctx.service, principal, req.params.id);
+  if (!state) {
+    // The same 404 as any session the caller cannot see: missing and foreign alike.
+    throw new SessionNotFoundError(req.params.id);
+  }
+  return jsonResponse(200, state);
 }
 
 export async function getTurn(

@@ -90,6 +90,10 @@ export interface FakeKiroOptions {
   plainReturnsTask?: boolean;
   /** A steer sent while a turn is still to run is accepted (the session is not busy until the turn starts). */
   secondSteerAccepted?: boolean;
+  /** The Tasks client gets an ordinary result for kiro_delete_session, never a task. */
+  deleteNoTask?: boolean;
+  /** The delete task never completes (its settle times out). */
+  deleteNeverCompletes?: boolean;
 }
 
 interface ScriptStep {
@@ -356,6 +360,25 @@ export class FakeKiro {
     return {
       callTool: async (name, args): Promise<TasksCall> => {
         this.calls.push(`tasks:${name}`);
+        if (name === "kiro_delete_session") {
+          const sessionId = String(args.sessionId);
+          this.remove(sessionId);
+          const answer = { sessionId, status: "deleting" };
+          if (this.opts.deleteNoTask) {
+            return immediate(answer);
+          }
+          return {
+            kind: "task",
+            taskId: `task-delete-${sessionId}`,
+            settle: async (): Promise<TasksOutcome> => {
+              if (this.opts.deleteNeverCompletes) {
+                throw new Error("The operation was aborted due to timeout");
+              }
+              const structured = { sessionId, status: "deleted" };
+              return { status: "completed", text: JSON.stringify(structured), structured };
+            },
+          };
+        }
         if (name === "kiro_launch_session") {
           const launched = this.launch(args as { prompt: string; repos: string[]; title?: string });
           return this.opts.noTasks
@@ -401,6 +424,7 @@ export class FakeKiro {
       deleteSession: (_p, id) => wrap("deleteSession", () => this.remove(id)),
       createTurn: (_p, id, args) => wrap("createTurn", () => this.createTurn(id, args.prompt)),
       getTurn: unsupported,
+      getSessionState: unsupported,
       getEvents: (_p, id, args) => wrap("getEvents", () => this.read(id, args.after)),
       listPermissions: unsupported,
       cancelTurn: unsupported,
