@@ -128,14 +128,47 @@ describe("the extension on /mcp (2026-07-28)", () => {
     expect(json.result).toMatchObject({ resultType: "complete", isError: true });
   });
 
-  it("a steer to an idle session has no durable record, so it answers as without Tasks", async () => {
+  it("a steer or a reject to an idle session is on the queue from the moment it is accepted, so it answers with a task", async () => {
+    for (const whenBusy of ["steer", "reject"] as const) {
+      const h = buildInProcess({ ids: ["turn-1", "cmd-1"] });
+      h.seedSession({ id: "s1", status: "idle" });
+      const { json } = await send(server(h), P, { whenBusy });
+      expect(json.result.resultType).toBe("task");
+      expect(json.result.status).toBe("working");
+      expect(typeof json.result.taskId).toBe("string");
+      expect(h.queue.commands).toHaveLength(1);
+    }
+  });
+
+  it("a steer the bridge puts back on the queue (the session turned busy) is followed to its turn", async () => {
     const h = buildInProcess({ ids: ["turn-1", "cmd-1"] });
     h.seedSession({ id: "s1", status: "idle" });
+    const handler = server(h);
+    const taskId = (await send(handler, P, { whenBusy: "steer" })).json.result.taskId as string;
+
+    // Another prompt got in first: the bridge gives the claim back, and a later drain starts it.
+    expect(await h.repo.releaseQueuedPrompt("s1", "turn-1")).toBe(true);
+    expect((await tasks(handler, "tasks/get", taskId)).json.result.status).toBe("working");
+    await h.repo.claimQueuedPrompt("s1", "turn-1");
+    await h.repo.startQueuedPrompt("s1", "turn-1");
+    h.seedEvent("s1", 1, {
+      turnId: "turn-1",
+      payload: { content: { type: "text", text: "Steered." } },
+    });
+    await putTurn(h, "s1", "turn-1", "completed");
+    expect((await tasks(handler, "tasks/get", taskId)).json.result).toMatchObject({
+      status: "completed",
+      result: { structuredContent: { turnId: "turn-1", text: "Steered." } },
+    });
+  });
+
+  it("a steer refused in the call (the session is busy) is a tool error, with no task", async () => {
+    const h = buildInProcess({ ids: ["turn-1", "cmd-1"] });
+    h.seedSession({ id: "s1", status: "running" });
     const { json } = await send(server(h), P, { whenBusy: "steer" });
-    expect(json.result.resultType).toBe("complete");
     expect(json.result.taskId).toBeUndefined();
-    expect(json.result.structuredContent).toMatchObject({ turn: { id: "turn-1" } });
-    expect(h.queue.commands).toHaveLength(1);
+    expect(json.result.isError).toBe(true);
+    expect(h.queue.commands).toHaveLength(0);
   });
 
   it("tasks/get answers working, then completed with the final text", async () => {

@@ -14,7 +14,7 @@ const LAUNCH = { prompt: "do it", repos: ["acme/app"] };
 
 describe("in-process /mcp transport", () => {
   it("the same key and input returns the first result without a second command", async () => {
-    const h = buildInProcess({ ids: ["sess-1", "cmd-1", "sess-2", "cmd-2"] });
+    const h = buildInProcess({ ids: ["sess-1", "turn-1", "cmd-1", "sess-2", "turn-2", "cmd-2"] });
     const first = await callTool(h.client, P, "kiro_launch_session", {
       ...LAUNCH,
       idempotencyKey: "launch-1",
@@ -30,7 +30,7 @@ describe("in-process /mcp transport", () => {
   });
 
   it("the same key with different input is refused as a tool error and runs nothing", async () => {
-    const h = buildInProcess({ ids: ["sess-1", "cmd-1", "sess-2", "cmd-2"] });
+    const h = buildInProcess({ ids: ["sess-1", "turn-1", "cmd-1", "sess-2", "turn-2", "cmd-2"] });
     await callTool(h.client, P, "kiro_launch_session", { ...LAUNCH, idempotencyKey: "k" });
     const refused = await callTool(h.client, P, "kiro_launch_session", {
       ...LAUNCH,
@@ -55,7 +55,7 @@ describe("in-process /mcp transport", () => {
   });
 
   it("without a key every call runs, as before", async () => {
-    const h = buildInProcess({ ids: ["sess-1", "cmd-1", "sess-2", "cmd-2"] });
+    const h = buildInProcess({ ids: ["sess-1", "turn-1", "cmd-1", "sess-2", "turn-2", "cmd-2"] });
     const a = await callTool(h.client, P, "kiro_launch_session", LAUNCH);
     const b = await callTool(h.client, P, "kiro_launch_session", LAUNCH);
     expect(a.structuredContent).toMatchObject({ sessionId: "sess-1" });
@@ -65,7 +65,7 @@ describe("in-process /mcp transport", () => {
   });
 
   it("keys are scoped to the caller's sub", async () => {
-    const h = buildInProcess({ ids: ["sess-1", "cmd-1", "sess-2", "cmd-2"] });
+    const h = buildInProcess({ ids: ["sess-1", "turn-1", "cmd-1", "sess-2", "turn-2", "cmd-2"] });
     await callTool(h.client, P, "kiro_launch_session", { ...LAUNCH, idempotencyKey: "k" });
     const other = await callTool(h.client, principal({ sub: "user-2" }), "kiro_launch_session", {
       ...LAUNCH,

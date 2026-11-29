@@ -390,12 +390,22 @@ describe("TurnTaskStore.create", () => {
     expect(await storeFor(h).get(task.taskId)).toMatchObject({ taskId: task.taskId });
   });
 
-  it("refuses when the turn cannot be read yet: a steer to an idle session writes no row", async () => {
+  it("backs a task for a steer to an idle session: the prompt is on the queue under its turn id", async () => {
     const h = buildInProcess({ ids: ["turn-1", "cmd-1"] });
     h.seedSession({ id: "s1", status: "idle" });
     await callTool(h.client, P, "kiro_send_prompt", { sessionId: "s1", prompt: "go" });
+    const task = await storeFor(h).create({
+      ttlMs: null,
+      context: { sessionId: "s1", turnId: "turn-1" },
+    });
+    expect(task.status).toBe("working");
+  });
+
+  it("refuses when the turn cannot be read: a turn id the session never had", async () => {
+    const h = buildInProcess();
+    h.seedSession({ id: "s1", status: "idle" });
     await expect(
-      storeFor(h).create({ ttlMs: null, context: { sessionId: "s1", turnId: "turn-1" } }),
+      storeFor(h).create({ ttlMs: null, context: { sessionId: "s1", turnId: "turn-x" } }),
     ).rejects.toBeInstanceOf(TaskNotDurableError);
   });
 
