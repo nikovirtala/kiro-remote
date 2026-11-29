@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "ark session start",
+      "description": "Install git hooks, list decisions and issues changed since last session, and what is ready.",
+      "trigger": "SessionStart",
+      "action": {
+        "type": "command",
+        "command": "sh .kiro/hooks/session-start.sh"
+      },
+      "timeout": 120
+    }
+  ]
+}
