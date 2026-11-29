@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8MEGG09NMD39K0K2V1PXNP2
+subject: srebc3jk
+type: commented
+at: 2026-11-29T20:03:59Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  text: 'Ready to close together with ?1: every condition is met by the ?1 branch. (1) `packages/mcp/test/tasks.test.ts` checks that a steer and a reject to an idle session answer with a task on /mcp, and follows a steer the bridge puts back on the queue to its completed turn; `tasks-store.test.ts` backs a task for a steer to an idle session. (2) A steer refused in the call is a tool error with no task (same file). (3) `docs/mcp.md` "Which calls return a task" and the kiro-remote-sessions skill say a Tasks client gets a task whatever its whenBusy.'
