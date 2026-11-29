@@ -17,6 +17,7 @@ import {
   TasksExtension,
   type TasksExtensionOptions,
   TurnTaskStore,
+  WaitTaskStore,
 } from "./tasks/index.ts";
 
 /** What the factory needs of an extension: attach it to a server before it connects. */
@@ -52,7 +53,7 @@ export interface CallerExtensionDeps {
 export function callerExtensions(deps: CallerExtensionDeps): readonly McpExtension[] {
   return [
     new TasksExtension(
-      // One store per kind of task; ?6 adds the wait store here.
+      // One store per kind of task.
       new KindTaskStore({
         turn: new TurnTaskStore({
           client: deps.client,
@@ -62,6 +63,7 @@ export function callerExtensions(deps: CallerExtensionDeps): readonly McpExtensi
             : {}),
         }),
         delete: new DeleteTaskStore({ client: deps.client, principal: deps.principal }),
+        wait: new WaitTaskStore({ client: deps.client, principal: deps.principal }),
       }),
       { ...(deps.logger ? { logger: deps.logger } : {}), ...deps.tasks },
     ),

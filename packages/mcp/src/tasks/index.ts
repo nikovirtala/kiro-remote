@@ -33,3 +33,4 @@ export {
   type TurnTaskStoreDeps,
   taskForTurn,
 } from "./turn-store.ts";
+export { taskForWait, WaitTaskStore, type WaitTaskStoreDeps } from "./wait-store.ts";

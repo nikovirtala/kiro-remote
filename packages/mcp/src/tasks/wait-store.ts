@@ -1,0 +1,290 @@
+/**
+ * {@link TaskStore} for the `wait` kind (task-id.ts): a task that follows a session's wait for a
+ * pull request, from kiro_wait_for_pull_request to the end of the wake turn the merge (or close)
+ * causes, so an orchestrator can chain sessions on a merge without polling the change feed.
+ *
+ * A wait fires in one transaction: its row is deleted and an inbox item keyed by the PR is
+ * written (pr_wait_merged, pr_wait_closed or pr_wait_gone). A drain later claims the item for
+ * the wake turn; a wake that cannot start goes back to pending and runs later under a new turn
+ * id. So the task follows the wait row, then the item, then the item's turn, all read as the
+ * caller (`getWaitState`, `getTurn`), and keeps no state of its own. The wait's registration time
+ * (`since`, in the task id) tells this wait's wake from an earlier wait's for the same PR.
+ */
+
+import type {
+  DetailedTaskV2,
+  ErrorV2,
+  InputResponsesV2,
+  TaskV2,
+} from "@modelcontextprotocol/ext-tasks/core/v2";
+import type { ClientTurn, ClientWaitState } from "@nikovirtala/kiro-remote-api";
+import { type Principal, SessionNotFoundError } from "@nikovirtala/kiro-remote-core";
+import type { ToolClient } from "../client.ts";
+import { finalTranscript } from "../events.ts";
+import { TASK_KIND_DEFAULTS } from "./constants.ts";
+import { type CreateTaskParams, TaskNotDurableError, type TaskStore } from "./store.ts";
+import { decodeTaskId, encodeTaskId, type WaitTaskRef } from "./task-id.ts";
+
+/** JSON-RPC internal error: the code a failed task carries. */
+const INTERNAL_ERROR = -32603;
+
+export interface WaitTaskStoreDeps {
+  client: Pick<ToolClient, "getWaitState" | "getTurn" | "getEvents" | "stopWaitingForPullRequest">;
+  /** The caller of this request; every read runs as them. */
+  principal: () => Principal;
+  now?: () => number;
+}
+
+/** Where a wait task stands: the task, plus what it read. */
+interface Snapshot {
+  task: DetailedTaskV2;
+  state: ClientWaitState;
+  turn: ClientTurn | null;
+}
+
+const OUTCOME_WORDS = {
+  merged: "merged",
+  closed: "was closed",
+  gone: "can no longer be read",
+} as const;
+
+/** The later of two ISO times, so a task never says it changed before it was created. */
+const later = (a: string, b: string | null | undefined): string => (b && b > a ? b : a);
+
+export class WaitTaskStore implements TaskStore {
+  readonly #client: WaitTaskStoreDeps["client"];
+  readonly #principal: () => Principal;
+  readonly #now: () => number;
+
+  constructor(deps: WaitTaskStoreDeps) {
+    this.#client = deps.client;
+    this.#principal = deps.principal;
+    this.#now = deps.now ?? Date.now;
+  }
+
+  /**
+   * Make the task for `context.sessionId` / `context.pr`, the wait registered at `context.since`
+   * (ISO-8601, the wait's createdAt). The wait must be readable before this resolves.
+   */
+  async create(params: CreateTaskParams): Promise<TaskV2> {
+    const { sessionId, pr, since } = params.context ?? {};
+    const sinceMs = typeof since === "string" ? Date.parse(since) : Number.NaN;
+    if (typeof sessionId !== "string" || typeof pr !== "string" || !Number.isFinite(sinceMs)) {
+      throw new TaskNotDurableError(
+        "a wait task needs the session id, the pr and when it was registered",
+      );
+    }
+    const ref = decodeTaskId(
+      encodeTaskId({
+        kind: "wait",
+        sessionId,
+        pr,
+        sinceMs,
+        createdAtMs: this.#now(),
+        ttlMs: params.ttlMs,
+      }),
+    );
+    const snapshot = ref?.kind === "wait" ? await this.#snapshot(ref) : undefined;
+    if (!snapshot) {
+      throw new TaskNotDurableError("the wait cannot be read, so it cannot back a task");
+    }
+    const { result: _result, ...handle } = snapshot.task as DetailedTaskV2 & { result?: unknown };
+    return {
+      ...handle,
+      pollIntervalMs: params.pollIntervalMs ?? TASK_KIND_DEFAULTS.wait.pollIntervalMs,
+    } as TaskV2;
+  }
+
+  async get(taskId: string): Promise<DetailedTaskV2 | undefined> {
+    const ref = this.#resolve(taskId);
+    const snapshot = ref ? await this.#snapshot(ref) : undefined;
+    if (!ref || !snapshot) {
+      return undefined;
+    }
+    if (snapshot.task.status !== "completed" || !snapshot.state.wake?.turnId) {
+      return snapshot.task;
+    }
+    // The answer is the wake turn's final text, from the same code kiro_get_transcript uses.
+    const turnId = snapshot.state.wake.turnId;
+    let text: string;
+    try {
+      const transcript = await finalTranscript(
+        this.#client as ToolClient,
+        this.#principal(),
+        ref.sessionId,
+      );
+      text = transcript.turns.find((t) => t.turnId === turnId)?.text ?? "";
+    } catch (err) {
+      if (!(err instanceof SessionNotFoundError)) {
+        throw err;
+      }
+      // Deleted between the reads: the answer went with the session.
+      return failed(ref, snapshot.state, "session_deleted", "The session was deleted.");
+    }
+    const structuredContent = {
+      sessionId: ref.sessionId,
+      pr: snapshot.state.pr,
+      outcome: snapshot.state.wake.outcome,
+      turnId,
+      text,
+    };
+    return {
+      ...snapshot.task,
+      status: "completed",
+      result: {
+        resultType: "complete",
+        content: [{ type: "text", text }],
+        structuredContent,
+      },
+    } as DetailedTaskV2;
+  }
+
+  /** Acknowledge an update: a wait never asks for input, so only the task's existence is checked. */
+  async update(taskId: string, _inputResponses: InputResponsesV2): Promise<boolean> {
+    const ref = this.#resolve(taskId);
+    return ref !== undefined && (await this.#snapshot(ref)) !== undefined;
+  }
+
+  /**
+   * Stop waiting while the wait is still registered (the same call as
+   * kiro_stop_waiting_for_pull_request); the task then reads cancelled. Once the wait fired, the
+   * wake is the session's and is not stopped: the cancel is acknowledged and changes nothing.
+   */
+  async cancel(taskId: string): Promise<boolean> {
+    const ref = this.#resolve(taskId);
+    const snapshot = ref ? await this.#snapshot(ref) : undefined;
+    if (!ref || !snapshot) {
+      return false;
+    }
+    if (snapshot.state.waiting) {
+      try {
+        await this.#client.stopWaitingForPullRequest(this.#principal(), ref.sessionId, {
+          pr: ref.pr,
+        });
+      } catch {
+        // The wait fired (or was removed) between the read and the call: nothing left to stop.
+      }
+    }
+    return true;
+  }
+
+  /** The wait task a string names, unless it is another kind, not one of ours, or past its TTL. */
+  #resolve(taskId: string): WaitTaskRef | undefined {
+    const ref = decodeTaskId(taskId);
+    if (ref?.kind !== "wait") {
+      return undefined;
+    }
+    return ref.ttlMs !== null && this.#now() - ref.createdAtMs > ref.ttlMs ? undefined : ref;
+  }
+
+  async #snapshot(ref: WaitTaskRef): Promise<Snapshot | undefined> {
+    const state = await this.#client.getWaitState(
+      this.#principal(),
+      ref.sessionId,
+      ref.pr,
+      new Date(ref.sinceMs).toISOString(),
+    );
+    if (!state) {
+      return undefined;
+    }
+    const turnId = state.wake?.status === "delivered" ? state.wake.turnId : null;
+    const turn = turnId
+      ? await this.#client.getTurn(this.#principal(), ref.sessionId, turnId)
+      : null;
+    return { task: taskForWait(ref, state, turn), state, turn };
+  }
+}
+
+function base(ref: WaitTaskRef, state: ClientWaitState, turn: ClientTurn | null) {
+  const createdAt = new Date(ref.createdAtMs).toISOString();
+  return {
+    taskId: encodeTaskId(ref),
+    createdAt,
+    lastUpdatedAt: later(later(createdAt, state.wake?.createdAt), turn?.endedAt ?? turn?.startedAt),
+    ttlMs: ref.ttlMs,
+  };
+}
+
+function failed(
+  ref: WaitTaskRef,
+  state: ClientWaitState,
+  reason: string,
+  message: string,
+  turn: ClientTurn | null = null,
+): DetailedTaskV2 {
+  const error: ErrorV2 = {
+    code: INTERNAL_ERROR,
+    message,
+    data: {
+      sessionId: ref.sessionId,
+      pr: state.pr,
+      ...(state.wake ? { outcome: state.wake.outcome } : {}),
+      ...(turn ? { turnId: turn.id } : {}),
+      reason,
+    },
+  };
+  return {
+    ...base(ref, state, turn),
+    status: "failed",
+    statusMessage: message,
+    error,
+  } as DetailedTaskV2;
+}
+
+/**
+ * The task a wait is in, from the wait, its wake and the wake's turn (the whole mapping, one
+ * place). A completed task here has no result yet; {@link WaitTaskStore.get} adds the wake turn's
+ * text.
+ */
+export function taskForWait(
+  ref: WaitTaskRef,
+  state: ClientWaitState,
+  turn: ClientTurn | null,
+): DetailedTaskV2 {
+  const working = (statusMessage: string) =>
+    ({ ...base(ref, state, turn), status: "working", statusMessage }) as DetailedTaskV2;
+  const { wake } = state;
+  if (!wake) {
+    if (state.waiting) {
+      return working(`Waiting for ${state.pr} to merge or close.`);
+    }
+    if (state.sessionStatus === "deleted") {
+      return failed(
+        ref,
+        state,
+        "session_deleted",
+        "The session was deleted before the pull request merged or closed.",
+      );
+    }
+    return {
+      ...base(ref, state, turn),
+      status: "cancelled",
+      statusMessage: "The wait was removed before the pull request merged or closed.",
+    } as DetailedTaskV2;
+  }
+  const fired = `${state.pr} ${OUTCOME_WORDS[wake.outcome]}`;
+  if (wake.status === "dropped") {
+    const reason = wake.dropReason ?? "dropped";
+    return failed(ref, state, reason, `${fired}, but the wake was dropped: ${reason}.`);
+  }
+  if (wake.status === "pending") {
+    return working(`${fired}; the wake waits for the session to be idle.`);
+  }
+  if (!turn) {
+    // Claimed by a drain; the bridge has not written the turn yet.
+    return working(`${fired}; the wake turn is starting.`);
+  }
+  switch (turn.status) {
+    case "completed":
+      return { ...base(ref, state, turn), status: "completed" } as DetailedTaskV2;
+    case "cancelled":
+      return { ...base(ref, state, turn), status: "cancelled" } as DetailedTaskV2;
+    case "failed":
+    case "refused": {
+      const reason = turn.stopReason ?? turn.status;
+      return failed(ref, state, reason, `${fired}, and the wake turn failed: ${reason}.`, turn);
+    }
+    default:
+      return working(`${fired}; the wake turn is running.`);
+  }
+}

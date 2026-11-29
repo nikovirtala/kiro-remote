@@ -8,7 +8,9 @@
  *    had before kinds existed. Turn tasks keep it, so an id handed out before
  *    stays valid and a turn task has one id for good.
  *  - another kind: `[2, kind, ...fields, createdAtMs, ttlMs]`, with
- *    `["delete", sessionId]` and `["wait", sessionId, pr]` (pr: owner/repo#n).
+ *    `["delete", sessionId]` and `["wait", sessionId, pr, sinceMs]` (pr:
+ *    owner/repo#n; since: when the wait was registered, which tells its wake from
+ *    an earlier wait's for the same PR).
  *
  * Decoding is strict: anything that is not exactly one of these shapes, or that
  * would encode to a different string, is not a task id, and the caller answers
@@ -51,6 +53,8 @@ export interface WaitTaskRef extends RefTimes {
   kind: "wait";
   sessionId: string;
   pr: string;
+  /** Epoch milliseconds the wait was registered: a wake of an earlier wait for the PR is older. */
+  sinceMs: number;
 }
 
 /** What a task id names. */
@@ -72,7 +76,7 @@ export function encodeTaskId(ref: TaskRef): string {
       array = [2, "delete", ref.sessionId, ...times];
       break;
     case "wait":
-      array = [2, "wait", ref.sessionId, ref.pr, ...times];
+      array = [2, "wait", ref.sessionId, ref.pr, ref.sinceMs, ...times];
       break;
   }
   return Buffer.from(JSON.stringify(array), "utf8").toString("base64url");
@@ -107,11 +111,17 @@ function refOf(parsed: unknown[]): TaskRef | undefined {
     const times = timesOf(createdAtMs, ttlMs);
     return isId(sessionId) && times ? { kind: "delete", sessionId, ...times } : undefined;
   }
-  if (parsed[1] === "wait" && parsed.length === 6) {
-    const [, , sessionId, pr, createdAtMs, ttlMs] = parsed;
+  if (parsed[1] === "wait" && parsed.length === 7) {
+    const [, , sessionId, pr, sinceMs, createdAtMs, ttlMs] = parsed;
     const times = timesOf(createdAtMs, ttlMs);
-    return isId(sessionId) && typeof pr === "string" && PR_PATTERN.test(pr) && times
-      ? { kind: "wait", sessionId, pr, ...times }
+    return isId(sessionId) &&
+      typeof pr === "string" &&
+      PR_PATTERN.test(pr) &&
+      typeof sinceMs === "number" &&
+      Number.isSafeInteger(sinceMs) &&
+      sinceMs >= 0 &&
+      times
+      ? { kind: "wait", sessionId, pr, sinceMs, ...times }
       : undefined;
   }
   return undefined;

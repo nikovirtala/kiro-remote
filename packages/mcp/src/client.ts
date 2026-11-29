@@ -24,6 +24,7 @@ import type {
   ClientSessionState,
   ClientTurn,
   ClientWait,
+  ClientWaitState,
   KiroRemoteClient,
   WriteOptions,
 } from "@nikovirtala/kiro-remote-api";
@@ -43,6 +44,7 @@ import {
   getSession as svcGetSession,
   getSessionState as svcGetSessionState,
   getTurnState as svcGetTurnState,
+  getWaitState as svcGetWaitState,
   launchSession as svcLaunch,
   linkPullRequest as svcLink,
   listSessions as svcListSessions,
@@ -211,6 +213,15 @@ export class InProcessClient implements KiroRemoteClient {
     sessionId: string,
   ): Promise<ClientSessionState | null> {
     return svcGetSessionState(this.service, principal, sessionId);
+  }
+
+  async getWaitState(
+    principal: Principal,
+    sessionId: string,
+    pr: string,
+    since: string,
+  ): Promise<ClientWaitState | null> {
+    return svcGetWaitState(this.service, principal, sessionId, pr, since);
   }
 
   async getTurn(

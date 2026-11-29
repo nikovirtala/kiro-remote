@@ -69,7 +69,8 @@ const FIRST_MODERN_REVISION = "2026-07-28";
  */
 export type StartedWork =
   | { sessionId: string; turnId: string }
-  | { kind: "delete"; sessionId: string };
+  | { kind: "delete"; sessionId: string }
+  | { kind: "wait"; sessionId: string; pr: string; since: string };
 
 /**
  * Reads what a tool call started from the call and its result, or `undefined` when it names
@@ -106,6 +107,18 @@ export const TASK_TOOLS: ReadonlyMap<string, StartedWorkReader> = new Map<
       typeof args.sessionId === "string"
         ? { kind: "delete", sessionId: args.sessionId }
         : undefined,
+  ],
+  // { sessionId, wait: { pr, createdAt } }: the wait, from its registration to its wake turn's end.
+  [
+    "kiro_wait_for_pull_request",
+    (_args, structured) => {
+      const wait = structured?.wait as { pr?: unknown; createdAt?: unknown } | undefined;
+      return typeof structured?.sessionId === "string" &&
+        typeof wait?.pr === "string" &&
+        typeof wait.createdAt === "string"
+        ? { kind: "wait", sessionId: structured.sessionId, pr: wait.pr, since: wait.createdAt }
+        : undefined;
+    },
   ],
 ]);
 

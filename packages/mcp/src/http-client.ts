@@ -18,6 +18,7 @@ import type {
   ClientSessionState,
   ClientTurn,
   ClientWait,
+  ClientWaitState,
   KiroRemoteClient,
   WriteOptions,
 } from "@nikovirtala/kiro-remote-api";
@@ -238,6 +239,30 @@ export class HttpClient implements KiroRemoteClient {
         "GET",
         `/sessions/${encodeURIComponent(sessionId)}/state`,
       )) as ClientSessionState;
+    } catch (err) {
+      // 404: missing, or not the caller's.
+      if (err instanceof HttpClientError && err.status === 404) {
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  async getWaitState(
+    _principal: Principal,
+    sessionId: string,
+    pr: string,
+    since: string,
+  ): Promise<ClientWaitState | null> {
+    const ref = parsePrRef(pr);
+    if (!ref) {
+      throw new Error("pr must be owner/repo#number or a GitHub pull request URL");
+    }
+    try {
+      return (await this.request(
+        "GET",
+        `/sessions/${encodeURIComponent(sessionId)}/waits/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/${ref.number}/state${this.query({ since })}`,
+      )) as ClientWaitState;
     } catch (err) {
       // 404: missing, or not the caller's.
       if (err instanceof HttpClientError && err.status === 404) {
