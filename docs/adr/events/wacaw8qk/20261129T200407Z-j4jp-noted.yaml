@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01M8MEGQRJAN8R9REFHG63J4JP
+subject: wacaw8qk
+type: noted
+at: 2026-11-29T20:04:07Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  text: "The core change this decision names for steer and reject prompts is j1mv4n4a: every prompt the API accepts is on the session's queue before the call answers, so kiro_send_prompt answers with a task for every whenBusy. kiro_launch_session still answers without one."
