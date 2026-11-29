@@ -753,7 +753,7 @@ async function mcpGone(mcp: McpSession, sessionId: string): Promise<true | strin
 
 const mcpTasksLaunch: Step<HarnessContext> = {
   id: "mcp-tasks-launch",
-  name: "MCP Tasks: kiro_launch_session returns a task for the first turn, polled to completed, text equals kiro_get_transcript",
+  name: "MCP Tasks: kiro_launch_session and kiro_delete_session return tasks, the first turn's text equals kiro_get_transcript, the delete completes",
   requires: ["baseUrl", "repo"],
   needs: ["mcp-tools"],
   async run(ctx) {
@@ -809,11 +809,28 @@ const mcpTasksLaunch: Step<HarnessContext> = {
         );
       }
       const taskMs = ctx.deps.now() - start;
-      await callOk(mcp, "kiro_delete_session", { sessionId });
+      // The delete is a task too: it completes once the session is deleted.
       const id = sessionId;
+      const del = await tasks.callTool("kiro_delete_session", { sessionId: id });
+      if (del.kind !== "task") {
+        throw new Error(
+          "kiro_delete_session did not return a task for a request that declares the Tasks extension",
+        );
+      }
+      const deleteStart = ctx.deps.now();
+      const deleted = await del.settle({
+        timeoutMs: ctx.deps.turnTimeoutMs,
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      });
+      if (deleted.status !== "completed" || deleted.structured?.status !== "deleted") {
+        throw new Error(
+          `the delete task ended ${deleted.status}${deleted.error ? `: ${deleted.error}` : ""}, not completed with status deleted`,
+        );
+      }
+      const deleteMs = ctx.deps.now() - deleteStart;
       await waitUntilGone(ctx, id, () => mcpGone(mcp, id), { honorAbort: true });
       ctx.state.created.delete(id);
-      return { sessionId: id, turnId, taskMs, textLength: outcome.text.length };
+      return { sessionId: id, turnId, taskMs, deleteMs, textLength: outcome.text.length };
     } finally {
       await tasks.close();
     }

@@ -369,7 +369,9 @@ other than that token file.
   The answer must be a task for the first turn, polled until `completed`, with
   the same result checks as `mcp-tasks` (the launch prompt's marker, the text
   `kiro_get_transcript` gives for the first turn). The step then deletes its
-  session and waits until it is gone.
+  session through the same Tasks request: `kiro_delete_session` must answer with
+  a task that completes with `{ sessionId, status: "deleted" }`, and then
+  `kiro_get_session` must report the session not found.
 - `mcp-no-tasks`: The same call from the 2025-era SDK client, which does not
   declare the extension, must answer as it always did (`{ turn }`, no task). The
   step then waits for the turn with `kiro_wait_for_events` and finds its marker
@@ -402,14 +404,14 @@ minutes per launch.
 
 ### The GitHub wake scenario (opt-in)
 
-With `KIRO_API_E2E_GITHUB=1` the harness appends 15 steps in three sessions
-(32 in total, plus `cleanup` when sessions were left behind): the single-PR
+With `KIRO_API_E2E_GITHUB=1` the harness appends 19 steps in four sessions
+(38 in total, plus `cleanup` when sessions were left behind): the single-PR
 flow (`gh-launch` to `gh-cleanup`), a chain of two dependent PRs
-(`gh-chain-*`), and failing checks plus a PR closed unmerged (`gh-checks-*`,
-`gh-close-wake`). They need the GitHub App installed on
+(`gh-chain-*`), failing checks plus a PR closed unmerged (`gh-checks-*`,
+`gh-close-wake`), and two PRs that conflict (`gh-conflict-*`). They need the GitHub App installed on
 the repo and the GitHub CLI logged in as a trusted login. See
 [GitHub wake](./github.md#live-end-to-end-scenario-opt-in). Without the flag
-they are not in the step list at all, so a normal run has 17 steps and none
+they are not in the step list at all, so a normal run has 19 steps and none
 skipped.
 
 ### Output and exit codes
@@ -426,7 +428,7 @@ whether the repo is set) and `steps[]`, each with `id`, `name`, `status`
 - **0**: every step passed;
 - **1**: a step failed, or the harness crashed;
 - **2**: nothing failed, but some steps were skipped. For example, without
-  `KIRO_REMOTE_URL` all 17 steps are skipped with `KIRO_REMOTE_URL is unset`.
+  `KIRO_REMOTE_URL` all 19 steps are skipped with `KIRO_REMOTE_URL is unset`.
 
 `pnpm e2e` reports any non-zero code from the script as 1.
 

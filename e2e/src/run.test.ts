@@ -329,6 +329,16 @@ describe("runHarness", () => {
   });
 
   it.each([
+    [
+      "a server that returns no task for a delete",
+      { deleteNoTask: true },
+      "kiro_delete_session did not return a task",
+    ],
+    [
+      "a delete task that never completes",
+      { deleteNeverCompletes: true },
+      "aborted due to timeout",
+    ],
     ["a server that returns no task for a launch", { noTasks: true }, "did not return a task"],
     ["a first turn whose task fails", { taskFails: true }, "the task ended failed: turn failed"],
   ] as const)(
