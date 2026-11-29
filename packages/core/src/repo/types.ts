@@ -43,13 +43,24 @@ export interface SessionMetaItem {
 }
 
 /**
- * A queued prompt's status. `queued`: waiting for the turn in front of it. `delivered`: claimed by
- * a drain and sent to the bridge as a prompt command; its turn has not started yet. `started`: its
- * turn exists (same id) and runs or ran. `failed`: it will not run, `failReason` says why.
+ * A queued prompt's status. `queued`: waiting for the turn in front of it. `delivered`: claimed (by
+ * a drain, or by the API for a prompt to an idle session) and sent to the bridge as a prompt or
+ * launch command; its turn has not started yet. `started`: its turn exists (same id) and runs or
+ * ran. `failed`: it will not run, `failReason` says why.
  */
 export type QueuedPromptStatus = "queued" | "delivered" | "started" | "failed";
 
-/** PK SESSION#<id>, SK QPROMPT#<turn id>: a prompt sent with whenBusy "queue", and the turn id it runs under. */
+/**
+ * How a prompt on the queue was sent: with whenBusy `queue`, `steer` or `reject`, or as a launch's
+ * first turn (`launch`). Decides what the bridge does when the session is busy as the prompt is
+ * about to start (`reject` fails, the others wait on the queue).
+ */
+export type PromptSentAs = "queue" | "steer" | "reject" | "launch";
+
+/**
+ * PK SESSION#<id>, SK QPROMPT#<turn id>: a prompt the API accepted for a session, and the turn id it
+ * runs under, from the moment the call returned until its turn started or it failed.
+ */
 export interface QueuedPromptItem {
   PK: string;
   SK: string;
@@ -64,6 +75,8 @@ export interface QueuedPromptItem {
   /** Why it failed (status `failed`), a PromptFailReason (schemas/feed.ts); null otherwise. */
   failReason: string | null;
   failedAt: string | null;
+  /** How it was sent. Absent on rows written before it existed: read as `queue`. */
+  sentAs?: PromptSentAs;
   ttl: number;
 }
 

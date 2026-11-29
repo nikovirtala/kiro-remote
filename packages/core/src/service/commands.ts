@@ -18,6 +18,11 @@ export interface CommandBase {
 
 export interface LaunchCommand extends CommandBase {
   kind: "launch";
+  /**
+   * The first turn's id, minted by the API, which stored the prompt under it (`delivered`) before
+   * sending this command. Absent on commands sent before the API minted it: the bridge mints one.
+   */
+  turnId?: string;
   prompt: string;
   repos: string[];
   title?: string;
@@ -38,8 +43,10 @@ export interface PromptCommand extends CommandBase {
    */
   trigger?: TurnTrigger;
   /**
-   * The turn id is a queued prompt a drain claimed (`delivered`): the bridge starts it only from
-   * that state and gives it back to the queue when the session is not idle (see service/queue.ts).
+   * The turn id is a queued prompt claimed for this command (`delivered`), by a drain or by the API
+   * for a `steer` or `reject` to an idle session: the bridge starts it only from that state, and when
+   * the session is not idle gives it back to the queue (or fails it, for a `reject`; see
+   * service/queue.ts).
    */
   queued?: true;
 }

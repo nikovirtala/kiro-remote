@@ -88,6 +88,7 @@ import type {
   OAuthTxItem,
   PermItem,
   PrLinkItem,
+  PromptSentAs,
   PrState,
   PrWaitItem,
   QueuedPromptItem,
@@ -1628,10 +1629,18 @@ export class Repository {
   /* ---------------------------- Queued prompts --------------------------- */
 
   /**
-   * Store a prompt sent with whenBusy "queue", under the turn id its caller was given. False when
+   * Store a prompt the API accepted, under the turn id its caller was given. A prompt sent with
+   * whenBusy "queue" waits (`queued`); `claimed` stores it `delivered` instead, for a prompt the
+   * caller sends to the bridge itself (to an idle session, or a launch's first turn). False when
    * that id is already stored (a retried call, a command delivered twice): the first write stands.
    */
-  async putQueuedPrompt(args: { sessionId: string; id: string; prompt: string }): Promise<boolean> {
+  async putQueuedPrompt(args: {
+    sessionId: string;
+    id: string;
+    prompt: string;
+    sentAs?: PromptSentAs;
+    claimed?: boolean;
+  }): Promise<boolean> {
     const prompt = await this.spill(
       `prompts/${args.sessionId}`,
       args.prompt,
@@ -1643,11 +1652,12 @@ export class Repository {
       id: args.id,
       sessionId: args.sessionId,
       prompt: prompt as QueuedPromptItem["prompt"],
-      status: "queued",
+      status: args.claimed ? "delivered" : "queued",
       queuedAt: this.nowIso(),
-      claimedAt: null,
+      claimedAt: args.claimed ? this.nowIso() : null,
       failReason: null,
       failedAt: null,
+      sentAs: args.sentAs ?? "queue",
       ttl: ttlFromNow(QUEUED_PROMPT_TTL_MS, this.now()),
     };
     try {
@@ -1777,14 +1787,14 @@ export class Repository {
   async failQueuedPrompt(
     sessionId: string,
     id: string,
-    args: { reason: PromptFailReason; source: FeedSource },
+    args: { reason: PromptFailReason; source: FeedSource; sentAs?: PromptSentAs },
   ): Promise<boolean> {
     const draft: FeedDraft = {
       sessionId,
       pr: null,
       type: "prompt.failed",
       source: args.source,
-      payload: { turnId: id, whenBusy: "queue", reason: args.reason },
+      payload: { turnId: id, ...promptFailedHow(args.sentAs), reason: args.reason },
     };
     const extra = { failReason: args.reason, failedAt: this.nowIso() };
     for (const from of ["queued", "delivered"] as const) {
@@ -1862,4 +1872,14 @@ function encodeCursor(json: string): string {
 
 function decodeCursor(cursor: string): string {
   return Buffer.from(cursor, "base64url").toString("utf8");
+}
+
+/**
+ * How a failed prompt was sent, as `prompt.failed` and `turn.failed` say it: `whenBusy` for a
+ * prompt (`queue` when the row predates the field), `launch: true` for a launch's first turn.
+ */
+export function promptFailedHow(
+  sentAs: PromptSentAs | undefined,
+): { whenBusy: "queue" | "steer" | "reject" } | { launch: true } {
+  return sentAs === "launch" ? { launch: true } : { whenBusy: sentAs ?? "queue" };
 }

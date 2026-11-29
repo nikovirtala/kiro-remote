@@ -4,7 +4,11 @@
  *
  * A cloud turn cannot be interleaved with, so a prompt for a busy session cannot be handed to the
  * agent. It is kept instead, as a durable item of the session (`QPROMPT#<turn id>`), and run as its
- * own turn when the turn in front of it has ended. The guarantees:
+ * own turn when the turn in front of it has ended. Every other prompt the API accepts (a `steer` or
+ * `reject` to an idle session, a launch's first turn) is kept the same way from the moment the call
+ * returns, claimed by the API itself (`delivered`), so every accepted prompt has one record until its
+ * turn starts or it fails (ADR "Keep every prompt the API accepts on the session's prompt queue").
+ * The guarantees:
  *
  *  - in order: prompts run oldest first, one at a time, each as the turn id its caller was given;
  *  - once: a prompt is claimed (queued -> delivered) by exactly one drain, and its turn starts only
@@ -18,7 +22,8 @@
  */
 
 import { QUEUED_PROMPT_CLAIM_STALE_MS } from "../config.ts";
-import type { QueuedPromptItem } from "../repo/types.ts";
+import { promptFailedHow } from "../repo/repository.ts";
+import type { PromptSentAs, QueuedPromptItem } from "../repo/types.ts";
 import type { FeedSource, PromptFailReason } from "../schemas/feed.ts";
 import type { ServiceDeps } from "./index.ts";
 
@@ -60,7 +65,7 @@ export async function appendPromptFailedEvent(
   sessionId: string,
   args: {
     turnId: string;
-    whenBusy: "queue";
+    sentAs?: PromptSentAs;
     reason: PromptFailReason;
     rawType: string;
   },
@@ -73,7 +78,7 @@ export async function appendPromptFailedEvent(
     replay: false,
     rawType: args.rawType,
     failureReason: "generic",
-    payload: { source: "kiro-remote", whenBusy: args.whenBusy, reason: args.reason },
+    payload: { source: "kiro-remote", ...promptFailedHow(args.sentAs), reason: args.reason },
   };
   await deps.repo.appendEvent(sessionId, {
     turnId: args.turnId,
@@ -87,8 +92,8 @@ export async function appendPromptFailedEvent(
 
 /**
  * Fail one queued prompt: its status, `prompt.failed` on the change feed (one transaction), then
- * `turn.failed` on the event log. False when it was no longer queued or delivered (another writer
- * got there first, so that writer reports it).
+ * `turn.failed` on the event log, both saying how the prompt was sent. False when it was no longer
+ * queued or delivered (another writer got there first, so that writer reports it).
  */
 export async function failQueuedPrompt(
   deps: QueueDeps,
@@ -96,13 +101,19 @@ export async function failQueuedPrompt(
   turnId: string,
   args: { reason: PromptFailReason; source: FeedSource },
 ): Promise<boolean> {
-  if (!(await deps.repo.failQueuedPrompt(sessionId, turnId, args))) {
+  const sentAs = (await deps.repo.getQueuedPrompt(sessionId, turnId))?.sentAs;
+  if (
+    !(await deps.repo.failQueuedPrompt(sessionId, turnId, {
+      ...args,
+      ...(sentAs ? { sentAs } : {}),
+    }))
+  ) {
     return false;
   }
   try {
     await appendPromptFailedEvent(deps, sessionId, {
       turnId,
-      whenBusy: "queue",
+      ...(sentAs ? { sentAs } : {}),
       reason: args.reason,
       rawType: "queued_prompt_failed",
     });

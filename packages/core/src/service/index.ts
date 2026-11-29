@@ -146,6 +146,7 @@ export async function launchSession(
   }
 
   const id = genId(deps);
+  const turnId = genId(deps);
   const ts = nowIso(deps);
   const meta: SessionMetaItem = {
     PK: sessionPk(id),
@@ -170,18 +171,37 @@ export async function launchSession(
   };
   await deps.repo.putSession(meta);
 
-  await deps.queue.enqueue({
-    kind: "launch",
-    sub: principal.sub,
+  // The first turn is on the session's queue, claimed for the launch command, from the moment this
+  // call returns: readable under its id, and failed with a reason if it never runs.
+  const prompt =
+    deps.prTrailer === "on" ? `${args.prompt}\n\n${trailerInstruction(id)}` : args.prompt;
+  await deps.repo.putQueuedPrompt({
     sessionId: id,
-    commandId: genId(deps),
-    prompt: deps.prTrailer === "on" ? `${args.prompt}\n\n${trailerInstruction(id)}` : args.prompt,
-    repos: args.repos,
-    ...(args.title ? { title: args.title } : {}),
-    ...(args.mode ? { mode: args.mode } : {}),
-    ...(args.model ? { model: args.model } : {}),
-    ...(args.effort ? { effort: args.effort } : {}),
+    id: turnId,
+    prompt,
+    sentAs: "launch",
+    claimed: true,
   });
+  try {
+    await deps.queue.enqueue({
+      kind: "launch",
+      sub: principal.sub,
+      sessionId: id,
+      commandId: genId(deps),
+      turnId,
+      prompt,
+      repos: args.repos,
+      ...(args.title ? { title: args.title } : {}),
+      ...(args.mode ? { mode: args.mode } : {}),
+      ...(args.model ? { model: args.model } : {}),
+      ...(args.effort ? { effort: args.effort } : {}),
+    });
+  } catch (err) {
+    await failQueuedPrompt(deps, id, turnId, { reason: "not_sent", source: "rest" }).catch(
+      () => undefined,
+    );
+    throw err;
+  }
 
   return toSessionView(meta);
 }
@@ -298,10 +318,17 @@ export async function sendPrompt(
 
   const turnId = genId(deps);
   // The prompt is stored before the command is sent, so it is on the session's queue (and in
-  // GET /v1/sessions/{id}) while the command waits behind a running turn in the command queue.
-  if (args.whenBusy === "queue") {
-    await deps.repo.putQueuedPrompt({ sessionId, id: turnId, prompt: args.prompt });
-  }
+  // GET /v1/sessions/{id}) under the turn id this call returns. A "queue" prompt waits there for a
+  // drain. A "steer" or "reject" prompt reaches here only for an idle session with nothing queued,
+  // and is stored claimed for the command below, which starts it from that state (a drain's path).
+  const claimed = args.whenBusy !== "queue";
+  await deps.repo.putQueuedPrompt({
+    sessionId,
+    id: turnId,
+    prompt: args.prompt,
+    sentAs: args.whenBusy,
+    claimed,
+  });
   try {
     await deps.queue.enqueue({
       kind: "prompt",
@@ -311,15 +338,14 @@ export async function sendPrompt(
       turnId,
       prompt: args.prompt,
       whenBusy: args.whenBusy,
+      ...(claimed ? { queued: true as const } : {}),
     });
   } catch (err) {
     // The caller is told the call failed, so the prompt must not run later.
-    if (args.whenBusy === "queue") {
-      await failQueuedPrompt(deps, sessionId, turnId, {
-        reason: "not_sent",
-        source: opts.source ?? "rest",
-      }).catch(() => undefined);
-    }
+    await failQueuedPrompt(deps, sessionId, turnId, {
+      reason: "not_sent",
+      source: opts.source ?? "rest",
+    }).catch(() => undefined);
     throw err;
   }
 

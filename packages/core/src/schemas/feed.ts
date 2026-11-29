@@ -82,8 +82,15 @@ export type WakeCause = z.infer<typeof WakeCauseSchema>;
  *   waited.
  * - `session_failed`: the session failed (it never provisioned), so nothing can run.
  * - `not_sent`: the prompt was stored but could not be sent to the bridge; the caller got an error.
+ * - `session_busy`: a prompt sent with whenBusy "reject" found the session busy when its turn was
+ *   about to start (another prompt got there first).
  */
-export const PromptFailReasonSchema = z.enum(["session_deleted", "session_failed", "not_sent"]);
+export const PromptFailReasonSchema = z.enum([
+  "session_deleted",
+  "session_failed",
+  "not_sent",
+  "session_busy",
+]);
 export type PromptFailReason = z.infer<typeof PromptFailReasonSchema>;
 
 const wakeItem = {
@@ -136,7 +143,10 @@ export const FEED_TYPES = {
     payload: z.strictObject({
       /** The turn id the caller was given for the prompt. */
       turnId: z.string().min(1),
-      whenBusy: z.literal("queue"),
+      /** How the prompt was sent. Absent for a launch's first turn, which has `launch` instead. */
+      whenBusy: z.enum(["queue", "steer", "reject"]).optional(),
+      /** The prompt was a launch's first turn. */
+      launch: z.literal(true).optional(),
       reason: PromptFailReasonSchema,
     }),
   },
