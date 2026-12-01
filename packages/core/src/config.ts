@@ -98,6 +98,22 @@ export const GITHUB_DELIVERY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  */
 export const SWEEP_INTERVAL_MINUTES = 15;
 
+/**
+ * How often kiro-remote asks Kiro whether the sessions it holds as idle still exist (docs/mcp.md,
+ * "A session deleted outside kiro-remote"). A session deleted in the Kiro Web console is noticed
+ * when a call for it fails; this is the second line for a session nothing calls. Six hours is the
+ * rhythm of the capability publisher: a stale record costs a slot of the 10-session cap for at most
+ * that long.
+ */
+export const RECONCILE_INTERVAL_HOURS = 6;
+
+/**
+ * The most sessions one reconcile run checks, least recently updated first (an idle session nobody
+ * touches is the likely one). Each check is one Kiro `session/load`, and the consumer's reserved
+ * concurrency bounds how many run at once.
+ */
+export const RECONCILE_MAX_SESSIONS = 200;
+
 /** The most pull requests (and base branches) one sweep run reads. What is left waits for the next run. */
 export const SWEEP_MAX_PR_READS = 100;
 

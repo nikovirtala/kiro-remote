@@ -113,6 +113,7 @@ function toSessionView(item: SessionMetaItem): SessionView {
     eventSeq: item.eventSeq,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
+    ...(item.deletedReason ? { deletedReason: item.deletedReason } : {}),
   };
 }
 
@@ -135,7 +136,13 @@ export async function loadOwned(
 ): Promise<SessionMetaItem> {
   const item = await deps.repo.getSession(id);
   if (!item || item.status === "deleted" || item.createdBy !== principal.sub) {
-    throw new SessionNotFoundError(id);
+    // Its own owner is told when Kiro deleted the session (outside kiro-remote): nobody else learns
+    // anything about a session that is not theirs.
+    const why =
+      item?.status === "deleted" && item.createdBy === principal.sub && item.deletedReason
+        ? "deleted outside kiro-remote"
+        : undefined;
+    throw new SessionNotFoundError(id, why);
   }
   return item;
 }

@@ -241,7 +241,10 @@ export class MemoryDdb {
     return { Items: rows.map((r) => structuredClone(r)) };
   }
 
-  /** A scan of the table or of one index, with pages (`Limit`) and a projection of attribute names. */
+  /**
+   * A scan of the table or of one index, with pages (`Limit`) and a projection of attribute names
+   * (aliases resolved). A `FilterExpression` is not interpreted: the caller keeps what it needs.
+   */
   private scan(input: Record<string, unknown>): unknown {
     const index = input.IndexName as string | undefined;
     const rows = this.items()
@@ -250,9 +253,10 @@ export class MemoryDdb {
     const start = Number((input.ExclusiveStartKey as { offset?: number } | undefined)?.offset ?? 0);
     const limit = typeof input.Limit === "number" ? input.Limit : rows.length;
     const page = rows.slice(start, start + limit);
+    const aliases = (input.ExpressionAttributeNames ?? {}) as Names;
     const names =
       typeof input.ProjectionExpression === "string"
-        ? input.ProjectionExpression.split(",").map((n) => n.trim())
+        ? input.ProjectionExpression.split(",").map((n) => resolveName(n.trim(), aliases))
         : null;
     return {
       Items: page.map((r) =>

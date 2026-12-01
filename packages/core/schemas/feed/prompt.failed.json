@@ -63,7 +63,13 @@
         },
         "reason": {
           "type": "string",
-          "enum": ["session_deleted", "session_failed", "not_sent", "session_busy"]
+          "enum": [
+            "session_deleted",
+            "session_deleted_externally",
+            "session_failed",
+            "not_sent",
+            "session_busy"
+          ]
         }
       },
       "required": ["turnId", "reason"],

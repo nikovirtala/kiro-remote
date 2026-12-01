@@ -29,8 +29,8 @@ export class RepoNotAllowedError extends Error {
 /** The target session does not exist or is not visible -> API maps to 404. */
 export class SessionNotFoundError extends Error {
   readonly status = 404;
-  constructor(id: string) {
-    super(`session not found: ${id}`);
+  constructor(id: string, why?: string) {
+    super(`session not found: ${id}${why ? ` (${why})` : ""}`);
     this.name = "SessionNotFoundError";
   }
 }

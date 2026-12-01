@@ -47,6 +47,8 @@ export interface ClientSession {
   eventSeq: number;
   createdAt: string;
   updatedAt: string;
+  /** `external`: Kiro said the session no longer exists, so kiro-remote closed its record (a list shows it). */
+  deletedReason?: "external";
   /** Linked pull requests (present when the session is fetched by id). */
   links?: ClientLink[];
   /** Pull requests the session waits for (present when the session is fetched by id). */
