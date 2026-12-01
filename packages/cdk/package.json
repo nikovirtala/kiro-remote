@@ -28,6 +28,6 @@
   },
   "devDependencies": {
     "aws-cdk": "^2.1149.0",
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.28.2"
   }
 }
