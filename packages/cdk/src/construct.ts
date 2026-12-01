@@ -70,7 +70,6 @@ import {
   DockerImageFunction,
   Function as LambdaFunction,
   Runtime,
-  RuntimeFamily,
   Tracing,
 } from "aws-cdk-lib/aws-lambda";
 import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
@@ -87,29 +86,6 @@ import { type ISecret, Secret } from "aws-cdk-lib/aws-secretsmanager";
 import { Queue, QueueEncryption } from "aws-cdk-lib/aws-sqs";
 import { Trigger } from "aws-cdk-lib/triggers";
 import { Construct, type IConstruct } from "constructs";
-
-/**
- * The Node.js 26 managed Lambda runtime.
- *
- * WHY a hand-rolled shim instead of `Runtime.NODEJS_26_X`: aws-cdk-lib (as of
- * 2.272.0) does NOT yet ship a `Runtime.NODEJS_26_X` constant -- see the
- * tracking issue aws/aws-cdk#39021. Until that constant lands we construct the
- * runtime directly from its name + family, which is the verbatim interim
- * workaround the issue recommends. SWAP THIS FOR `Runtime.NODEJS_26_X` once a
- * released aws-cdk-lib exposes it (then delete this constant and the
- * `RuntimeFamily` import), so we stop carrying a bespoke Runtime instance.
- *
- * `supportsInlineCode: true` mirrors the real managed Node runtimes: the API
- * construct's DEFAULT code is an inline placeholder (used under placeholder-path
- * synth with no bundler), and CDK refuses inline code on a runtime that does not
- * advertise support for it -- so without this flag `pnpm synth` would fail.
- *
- * The project uses the latest LTS Node.js, Node.js 26: the repo's .mise.toml pins
- * Node 26.13.0 and the stack is meant to run on Node 26.
- */
-export const NODEJS_26_X = new Runtime("nodejs26.x", RuntimeFamily.NODEJS, {
-  supportsInlineCode: true,
-});
 
 /** Default CIMD-allowed host besides the facade's own host. */
 export const DEFAULT_CIMD_ALLOWED_HOST = "claude.ai";
@@ -611,7 +587,7 @@ export class KiroRemote extends Construct {
 
     // The main REST + /mcp Lambda.
     this.apiFn = new LambdaFunction(this, "ApiFn", {
-      runtime: NODEJS_26_X,
+      runtime: Runtime.NODEJS_26_X,
       handler: "index.handler",
       code: lambdaCode,
       memorySize: LAMBDA_MEMORY_MB,
@@ -622,7 +598,7 @@ export class KiroRemote extends Construct {
 
     // The OAUTH#CODE callback handler (encrypts the Cognito token set).
     this.callbackFn = new LambdaFunction(this, "OAuthCallbackFn", {
-      runtime: NODEJS_26_X,
+      runtime: Runtime.NODEJS_26_X,
       handler: "index.handler",
       code: lambdaCode,
       memorySize: LAMBDA_MEMORY_MB,
@@ -633,7 +609,7 @@ export class KiroRemote extends Construct {
 
     // The OAUTH#CODE token handler (decrypts + returns the Cognito tokens).
     this.tokenFn = new LambdaFunction(this, "OAuthTokenFn", {
-      runtime: NODEJS_26_X,
+      runtime: Runtime.NODEJS_26_X,
       handler: "index.handler",
       code: lambdaCode,
       memorySize: LAMBDA_MEMORY_MB,
@@ -1068,7 +1044,7 @@ export class KiroRemote extends Construct {
       // Ingress: verifies the signature, dedupes, stores and enqueues; returns
       // inside GitHub's 10 s limit (so a 9 s timeout). Reads the App secret.
       const webhookFn = new LambdaFunction(this, "GithubWebhookFn", {
-        runtime: NODEJS_26_X,
+        runtime: Runtime.NODEJS_26_X,
         handler: "index.handler",
         code: props.githubWebhookCode ?? placeholderLambdaCode(),
         memorySize: 512,
@@ -1095,7 +1071,7 @@ export class KiroRemote extends Construct {
       // run by the redelivery schedule; with the webhook and the sweep, exactly three functions read
       // the secret.
       const consumerFn = new LambdaFunction(this, "GithubConsumerFn", {
-        runtime: NODEJS_26_X,
+        runtime: Runtime.NODEJS_26_X,
         handler: "index.handler",
         code: props.githubConsumerCode ?? placeholderLambdaCode(),
         memorySize: 512,
@@ -1140,7 +1116,7 @@ export class KiroRemote extends Construct {
       // queue's consumer. A pass that fails makes the run fail, and the next run tries again, so
       // the schedule does not retry.
       const sweepFn = new LambdaFunction(this, "GithubSweepFn", {
-        runtime: NODEJS_26_X,
+        runtime: Runtime.NODEJS_26_X,
         handler: "index.handler",
         code: props.githubSweepCode ?? placeholderLambdaCode(),
         memorySize: 512,

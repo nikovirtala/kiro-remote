@@ -63,10 +63,7 @@ The stack targets **Node 26** on every Lambda, matching the Node 26.13.0
 toolchain pinned in [`.mise.toml`](../.mise.toml):
 
 - The managed (zip) API and OAuth Lambdas run on the `nodejs26.x` managed
-  runtime. aws-cdk-lib does not yet expose a `Runtime.NODEJS_26_X` constant
-  ([aws/aws-cdk#39021](https://github.com/aws/aws-cdk/issues/39021)), so the
-  construct uses a small shim (`new Runtime("nodejs26.x", RuntimeFamily.NODEJS,
-  { supportsInlineCode: true })`) until that constant ships.
+  runtime (`Runtime.NODEJS_26_X`).
 - The bridge image
   ([`packages/bridge/Dockerfile.lambda`](../packages/bridge/Dockerfile.lambda))
   is built on the `public.ecr.aws/lambda/nodejs:26` Lambda base.

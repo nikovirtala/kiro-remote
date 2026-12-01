@@ -194,13 +194,13 @@ describe("KiroRemote", () => {
 
   test("the managed API/OAuth Lambdas target the Node 26 runtime (nodejs26.x)", () => {
     // The three managed (Zip-package) functions -- ApiFn, OAuthCallbackFn,
-    // OAuthTokenFn -- must synthesize with Runtime 'nodejs26.x' via the
-    // NODEJS_26_X shim (aws/aws-cdk#39021). We isolate OUR functions by their
+    // OAuthTokenFn -- must synthesize with Runtime 'nodejs26.x' via
+    // Runtime.NODEJS_26_X. We isolate OUR functions by their
     // logical-id substrings so neither the container-image bridge functions
     // (which carry NO Runtime) nor any CDK-internal framework Lambda (e.g. a
     // custom-resource provider, which sets its OWN managed runtime outside our
     // control) can mask a regression. This assertion is intentionally
-    // reversion-sensitive: reverting the shim to nodejs22.x makes it FAIL.
+    // reversion-sensitive: reverting the runtime to nodejs22.x makes it FAIL.
     const runtimes = managedFunctionRuntimes(template);
     // Exactly the three managed functions we own.
     expect(runtimes.length).toBe(3);
@@ -736,7 +736,7 @@ describe("KiroRemote Lambda bridge", () => {
     // container-image bridge functions AND a custom-resource provider framework
     // Lambda: managedFunctionRuntimes isolates OUR three managed functions by
     // logical id, so neither the image functions (no Runtime) nor the CDK
-    // framework Lambda can mask a regression. Reverting the shim to nodejs22.x
+    // framework Lambda can mask a regression. Reverting the runtime to nodejs22.x
     // makes this FAIL.
     const runtimes = managedFunctionRuntimes(t);
     expect(runtimes.length).toBe(3);

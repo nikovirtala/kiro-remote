@@ -21,9 +21,8 @@ export function apiBundleOptions(): BuildOptions {
     target: "node26",
     // Resolve the repo's explicit .ts import specifiers without a plugin.
     resolveExtensions: [".ts", ".js", ".mjs", ".json"],
-    // The managed NODEJS_26_X runtime (nodejs26.x; see the shim in construct.ts
-    // for the aws/aws-cdk#39021 workaround) still
-    // provides the AWS SDK v3, so keep @aws-sdk/* external.
+    // The managed Runtime.NODEJS_26_X runtime (nodejs26.x) still provides the
+    // AWS SDK v3, so keep @aws-sdk/* external.
     external: ["@aws-sdk/*"],
     // The MCP skills are files of the mcp package; the bundle has no folder
     // beside it to read them from, so they are embedded as strings.

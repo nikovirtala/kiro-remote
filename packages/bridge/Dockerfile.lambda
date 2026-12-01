@@ -46,7 +46,7 @@
 # runtime stage (public.ecr.aws/lambda/nodejs:26).
 #
 # The RUNTIME stage's AWS Lambda base `public.ecr.aws/lambda/nodejs:26` is the
-# latest LTS Node.js, Node.js 26 (see also the CDK gap aws/aws-cdk#39021).
+# latest LTS Node.js, Node.js 26.
 # There is NO Docker daemon in CI here, so a Docker host MUST confirm
 # `public.ecr.aws/lambda/nodejs:26` resolves before a real
 # `-c kiroCliVersion` deploy.
