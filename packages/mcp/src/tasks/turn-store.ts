@@ -36,6 +36,8 @@ const INTERNAL_ERROR = -32603;
 /** Why a prompt that failed on the queue did not run, in words. */
 const QUEUE_FAILURES: Readonly<Record<string, string>> = {
   session_deleted: "The session was deleted before the prompt ran.",
+  session_deleted_externally:
+    "The session was deleted outside kiro-remote (in Kiro) before the prompt ran.",
   session_failed: "The session failed before the prompt ran.",
   not_sent: "The prompt could not be sent to the session.",
   session_busy:
