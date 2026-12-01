@@ -11,8 +11,8 @@
  *
  * The AWS SDK v3 clients are marked external: the NODEJS_26_X managed runtime
  * (see the NODEJS_26_X shim in construct.ts -- a workaround for the missing
- * `Runtime.NODEJS_26_X` constant, aws/aws-cdk#39021; note nodejs26.x is AWS
- * public preview) still ships @aws-sdk/*, so bundling them would only bloat the
+ * `Runtime.NODEJS_26_X` constant, aws/aws-cdk#39021; nodejs26.x is the
+ * latest LTS Node.js) still ships @aws-sdk/*, so bundling them would only bloat the
  * asset.
  */
 

@@ -24,7 +24,7 @@ How sign-in works:
 - The user pool is invite-only, and users sign in with a passkey.
 - The email-code factor used to bootstrap the first passkey stays usable afterwards. Cognito cannot enforce passkey-only sign-in.
 
-The API and OAuth callback Lambdas run on the Node 26 runtime, which AWS lists as public preview (the bridge Lambdas are container images). See [Registering a user](./docs/users.md), [SECURITY.md](./SECURITY.md) and [Toolchain](#toolchain).
+The API and OAuth callback Lambdas run on the Node 26 runtime, the latest LTS Node.js (the bridge Lambdas are container images). See [Registering a user](./docs/users.md), [SECURITY.md](./SECURITY.md) and [Toolchain](#toolchain).
 
 ## Quick start
 
@@ -61,7 +61,7 @@ For bugs, questions, and feature requests, open a [GitHub issue](https://github.
 
 ## Toolchain
 
-Node 26.13.0 and pnpm 12.18.0, pinned in [`.mise.toml`](./.mise.toml). TypeScript runs directly via Node's native type stripping (no compile step). The API and OAuth callback Lambdas target the matching Node 26 runtime (`nodejs26.x`; the bridge Lambdas are container images), which AWS still lists as **public preview** (not SLA/Support-covered; GA targeted ~Nov 2026). See [`docs/deploy.md`](./docs/deploy.md) for the exact setup commands and the full runtime/preview note.
+Node 26.13.0 and pnpm 12.18.0, pinned in [`.mise.toml`](./.mise.toml). TypeScript runs directly via Node's native type stripping (no compile step). The API and OAuth callback Lambdas target the matching Node 26 runtime (`nodejs26.x`; the bridge Lambdas are container images), the latest LTS Node.js. See [`docs/deploy.md`](./docs/deploy.md) for the exact setup commands and the runtime note.
 
 ## License
 
