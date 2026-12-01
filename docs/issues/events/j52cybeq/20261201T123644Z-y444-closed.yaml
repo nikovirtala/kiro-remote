@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8RSQ0R6E20FFPKK9YNSY444
+subject: j52cybeq
+type: closed
+at: 2026-12-01T12:36:44Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: pnpm check passes on Node 26.14.0 with pnpm 12.25.1 after every commit of the change. Both stacks synthesize with placeholder context before and after; the template diff is asset hashes and the Lambda versions they publish again, explained in the pull request. pnpm outdated -r lists nothing; the toolchain pins left (the pipeline mise version, the CodeBuild image, the bookworm base) are listed under Next with the reason.
+data:
+  resolution: done
