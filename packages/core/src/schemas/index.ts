@@ -243,6 +243,16 @@ export const SessionSchema = z.object({
   /** Pull requests the session waits for (present when the session is fetched by id). */
   waits: z.array(WaitSchema).optional(),
   /**
+   * Whether to expect the deployment to delete this session after a linked PR merges. True when
+   * `GITHUB_AUTO_CLOSE_ON_MERGE` is `after_turn` and at least one linked PR is open or unknown
+   * (a manual link is unknown until GitHub reports it). Present when the session is fetched by id.
+   * An expectation, not a promise: the server decides after the post-merge turn completes. A PR
+   * closed without merging never closes the session; a failed post-merge turn does not; queued
+   * prompts defer the close until the queue is empty; a PR still open after the merge (a follow-up
+   * PR) keeps the session. Once the session is deleted, reading it answers not found.
+   */
+  closesOnMerge: z.boolean().optional(),
+  /**
    * The session's prompt queue, oldest first: every prompt still to run and the latest that started
    * or failed. Present when the session is fetched by id.
    */

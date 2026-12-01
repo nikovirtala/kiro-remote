@@ -7,6 +7,7 @@ import {
   type GithubQueue,
   type InboxItem,
   inboxSk,
+  openLinks,
   openQueuedPrompts,
   type Repository,
   sessionPk,
@@ -278,7 +279,7 @@ export async function autoCloseIfDone(
     return "kept";
   }
   const links = await deps.repo.queryLinks(sessionId);
-  const open = links.filter((l) => l.prState === "open" || l.prState === "unknown");
+  const open = openLinks(links);
   if (open.length > 0) {
     deps.logger.info("auto_close_skipped", { sessionId, openPrs: open.map((l) => l.pr) });
     deps.metrics.count("AutoCloseSkipped", 1);

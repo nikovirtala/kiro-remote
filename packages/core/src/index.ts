@@ -25,6 +25,7 @@ export * from "./events/dedupe.ts";
 export * from "./events/normalize.ts";
 export * from "./gateway/index.ts";
 export * from "./gateway/jsonrpc.ts";
+export * from "./github/auto-close.ts";
 export * from "./github/pr-ref.ts";
 export * from "./github/queue.ts";
 export * from "./provenance.ts";

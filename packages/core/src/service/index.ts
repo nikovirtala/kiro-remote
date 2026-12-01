@@ -17,6 +17,12 @@ import type { Principal } from "../auth/authenticate.ts";
 import { authorize } from "../auth/authorize.ts";
 import { EVENTS_MAX_WAIT_SECONDS, EVENTS_POLL_INTERVAL_MS, MAX_CLOUD_SESSIONS } from "../config.ts";
 import type { TurnStatus } from "../domain.ts";
+import {
+  type AutoCloseOnMerge,
+  closesOnMerge,
+  type ServerInfo,
+  serverInfo,
+} from "../github/auto-close.ts";
 import { trailerInstruction } from "../github/pr-ref.ts";
 import type { GithubQueue } from "../github/queue.ts";
 import { sessionPk } from "../repo/keys.ts";
@@ -63,6 +69,24 @@ export interface ServiceDeps {
    * are then refused.
    */
   githubQueue?: GithubQueue;
+  /**
+   * `GITHUB_AUTO_CLOSE_ON_MERGE` as the deployment sets it. Absent means `off`. It only counts while
+   * the GitHub feature is deployed (see {@link getServerInfo}).
+   */
+  githubAutoCloseOnMerge?: AutoCloseOnMerge;
+}
+
+/** The server-owned facts for kiro_capabilities: whether GitHub is deployed and the auto-close setting. */
+export function getServerInfo(deps: ServiceDeps): ServerInfo {
+  return serverInfo({
+    githubEnabled: deps.githubQueue !== undefined,
+    autoCloseOnMerge: deps.githubAutoCloseOnMerge,
+  });
+}
+
+/** The auto-close setting in force: `off` unless the GitHub feature is deployed. */
+function effectiveAutoClose(deps: ServiceDeps): AutoCloseOnMerge {
+  return getServerInfo(deps).github.autoCloseOnMerge;
 }
 
 const ACTIVE_STATUSES = new Set(["provisioning", "running", "idle", "awaiting_permission"]);
@@ -503,6 +527,7 @@ export async function getSession(
       headSha: l.headSha,
     })),
     waits: waits.map(toWaitView),
+    closesOnMerge: closesOnMerge(effectiveAutoClose(deps), links),
     // Every open prompt, and the latest ones that started or failed.
     queue: [
       ...queue
