@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8RPVWAX22MVJJQFCXGGXNK3
+subject: aasr2eqw
+type: closed
+at: 2026-12-01T11:46:58Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: A prompt to a session whose sandbox is gone ends its turn with turn.failed rawType session_deleted_externally and the session is closed (packages/bridge/test/deleted-externally.test.ts, the fake agent answering session/load with -32000 not found). The session reads deleted with deletedReason external and no longer counts toward MAX_CLOUD_SESSIONS (packages/core/test/deleted-externally.test.ts, the 10-session cap). Prompts waiting on its queue fail with session_deleted_externally, as turn.failed events and prompt.failed on the change feed. docs/mcp.md and docs/rest-api.md say what such a session reads.
+data:
+  resolution: done
