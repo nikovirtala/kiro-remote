@@ -130,6 +130,14 @@ prompts defer the close, and a PR still open after the merge keeps the session.
 After the close the session answers **404**, which is expected. Do not delete a
 session that closes on merge; see [the MCP guide](./mcp.md#what-the-server-deletes-on-its-own).
 
+A session that Kiro no longer has (deleted outside kiro-remote, in the Kiro Web console for
+instance) is closed by kiro-remote when a turn, a GitHub wake or the 6-hourly reconcile finds
+out ([how](./mcp.md#a-session-deleted-outside-kiro-remote)). `GET /v1/sessions/{id}` then answers
+**404** with the detail `session not found: <id> (deleted outside kiro-remote)` to its owner,
+and `GET /v1/sessions` lists it with `status: "deleted"` and `deletedReason: "external"`. Its
+queued prompts failed with `session_deleted_externally`; it no longer counts toward the
+10-session cap or `activeSessionCount`.
+
 `kiroCliVersion` comes from `agentInfo.version` in the ACP `initialize` result
 the bridge persists as `CONFIG#CAPS` (the same value backs the MCP
 `kiro_capabilities` tool). On the Lambda bridge, the engine's own `initialize`

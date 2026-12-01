@@ -361,7 +361,9 @@ transaction with its event (`Repository.deleteSessionWaits`, called where the br
 marks the session deleted, so a delete from REST, MCP or `GITHUB_AUTO_CLOSE_ON_MERGE`
 all end up there). A wait is never left to outlive its session: if that removal
 fails, the deletion still goes through and the next [sweep](#the-sweep) removes the
-wait. The session's **links stay**, as history: a link says which session opened a
+wait. (A session Kiro no longer has, deleted outside kiro-remote, is closed through the same path,
+with its pending wakes dropped under `session_deleted_externally`: see
+[the MCP guide](./mcp.md#a-session-deleted-outside-kiro-remote).) The session's **links stay**, as history: a link says which session opened a
 PR and `already_linked` keeps another session from claiming it; removing it would
 rewrite that record, need a second `link.removed` reason, and gain nothing, since
 the sweep's base-move pass leaves the links of a deleted session alone and a wake

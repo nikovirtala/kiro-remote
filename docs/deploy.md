@@ -221,6 +221,12 @@ The bridge is serverless. Every deploy provisions:
   `CONFIG#CAPS`, invoked once right after deploy (a CDK Trigger custom
   resource) and then on a 6-hour schedule.
 
+A fourth schedule, the **reconcile** (`KiroRemoteReconcileSchedule`, every 6 hours), is an
+EventBridge rule that sends one `reconcileAll` command to the command queue (message group
+`reconcile`); the consumer handles it, so it needs no function or grant of its own. It finds
+idle sessions that were deleted in Kiro ([the MCP guide](./mcp.md#a-session-deleted-outside-kiro-remote)).
+Its metrics are `SessionsReconciled` and `SessionsDeletedExternally` (dimension `detectedBy`).
+
 All three talk ACP directly to kiro-cli's bundled engine (see
 [direct engine](#how-the-lambda-path-drives-cloud-sessions-direct-engine)).
 There is no VPC and no long-running task. Operational details:
