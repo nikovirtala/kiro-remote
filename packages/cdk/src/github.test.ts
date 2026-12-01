@@ -45,7 +45,7 @@ describe("GitHub feature OFF (no githubAppSecretArn)", () => {
     expect(JSON.stringify(t.toJSON())).not.toContain("github");
     expect(functionsByLogicalIdPart(t, "Github")).toHaveLength(0);
     t.resourceCountIs("AWS::SQS::Queue", 1); // the command FIFO only
-    t.resourceCountIs("AWS::Events::Rule", 1); // only the caps publisher schedule
+    t.resourceCountIs("AWS::Events::Rule", 2); // the caps publisher and the reconcile schedules
   });
 
   test("the bridge consumer gets no wake env and the launch prompt gets no trailer", () => {

@@ -34,7 +34,7 @@ import {
   KiroRemoteAuth,
   type PreRegisteredClientProps,
 } from "@nikovirtala/kiro-remote-auth/construct";
-import { SWEEP_INTERVAL_MINUTES } from "@nikovirtala/kiro-remote-core";
+import { RECONCILE_INTERVAL_HOURS, SWEEP_INTERVAL_MINUTES } from "@nikovirtala/kiro-remote-core";
 import { Annotations, Duration, RemovalPolicy, Validations } from "aws-cdk-lib";
 import { type CfnStage, DomainName, HttpApi, HttpMethod } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
@@ -52,8 +52,11 @@ import {
   TableEncryption,
 } from "aws-cdk-lib/aws-dynamodb";
 import { Repository as EcrRepository } from "aws-cdk-lib/aws-ecr";
-import { Rule, RuleTargetInput, Schedule } from "aws-cdk-lib/aws-events";
-import { LambdaFunction as LambdaFunctionTarget } from "aws-cdk-lib/aws-events-targets";
+import { EventField, Rule, RuleTargetInput, Schedule } from "aws-cdk-lib/aws-events";
+import {
+  LambdaFunction as LambdaFunctionTarget,
+  SqsQueue as SqsQueueTarget,
+} from "aws-cdk-lib/aws-events-targets";
 import {
   ManagedPolicy,
   Policy,
@@ -1018,6 +1021,26 @@ export class KiroRemote extends Construct {
     new Rule(this, "CapsPublisherSchedule", {
       schedule: Schedule.rate(Duration.hours(6)),
       targets: [new LambdaFunctionTarget(this.capsPublisherFn)],
+    });
+
+    // Ask Kiro, every few hours, whether the idle sessions kiro-remote holds still exist, so one
+    // deleted outside kiro-remote (in the Kiro Web console) does not keep a slot of the 10-session
+    // cap for ever. The rule puts one `reconcileAll` command on the command queue; the consumer
+    // lists the idle sessions and sends each a `reconcile` command (docs/mcp.md). Nothing new is
+    // granted to the consumer: it reads the table and sends to the queue already.
+    new Rule(this, "ReconcileSchedule", {
+      schedule: Schedule.rate(Duration.hours(RECONCILE_INTERVAL_HOURS)),
+      targets: [
+        new SqsQueueTarget(this.commandQueue, {
+          messageGroupId: "reconcile",
+          message: RuleTargetInput.fromObject({
+            kind: "reconcileAll",
+            sub: "scheduler",
+            sessionId: "reconcile",
+            commandId: EventField.eventId,
+          }),
+        }),
+      ],
     });
 
     // Run the publisher at least once right after deploy (a CDK Trigger =

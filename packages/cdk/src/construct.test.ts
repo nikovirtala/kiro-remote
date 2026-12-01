@@ -545,10 +545,36 @@ describe("KiroRemote Lambda bridge", () => {
       envOf(publisher as { Properties: Record<string, unknown> }).CATCH_UP_FUNCTION_ARN,
     ).toBeUndefined();
 
-    // The caps-publisher is invoked on a schedule.
-    t.resourceCountIs("AWS::Events::Rule", 1);
+    // The caps-publisher is invoked on a schedule, and the reconcile has one of its own.
+    t.resourceCountIs("AWS::Events::Rule", 2);
     t.hasResourceProperties("AWS::Events::Rule", {
       ScheduleExpression: Match.stringLikeRegexp("rate\\(6 hours\\)"),
+      Targets: Match.arrayWith([Match.objectLike({ Arn: Match.objectLike({}) })]),
+    });
+  });
+
+  test("a schedule puts a reconcileAll command on the command queue, grouped apart from sessions", () => {
+    const rules = Object.values(t.findResources("AWS::Events::Rule")) as Array<{
+      Properties: { Targets: Array<Record<string, unknown>> };
+    }>;
+    const sqsTargets = rules.flatMap((r) => r.Properties.Targets).filter((x) => x.SqsParameters);
+    expect(sqsTargets).toHaveLength(1);
+    expect(sqsTargets[0]?.SqsParameters).toEqual({ MessageGroupId: "reconcile" });
+    // The body names the command; its id is the event's (so the queue's content-based
+    // deduplication never folds two runs together).
+    const body = JSON.stringify(sqsTargets[0]?.InputTransformer);
+    expect(body).toContain("reconcileAll");
+    expect(body).toContain("scheduler");
+    // EventBridge may send to the queue, and only through that rule.
+    t.hasResourceProperties("AWS::SQS::QueuePolicy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: Match.arrayWith(["sqs:SendMessage"]),
+            Principal: { Service: "events.amazonaws.com" },
+          }),
+        ]),
+      },
     });
   });
 

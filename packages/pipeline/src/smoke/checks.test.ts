@@ -27,6 +27,8 @@ const GITHUB_QUEUE_URL =
 const OTEL = `vcs.ref.head.revision=${COMMIT},vcs.repository.url.full=https://github.com/nikovirtala/kiro-remote,deployment.environment.name=production,service.version=${COMMIT}`;
 
 interface World {
+  /** The reconcile schedule: absent when a deploy lost it. */
+  reconcile: { rule?: { state: string; expression: string }; targets: string[] };
   /** The sweep's schedule: present, or not deployed (a stack without GitHub wake has none). */
   sweep: {
     rule?: { state: string; expression: string };
@@ -72,8 +74,15 @@ const image = (logicalId: string) => ({
 
 const SWEEP_FN_ARN = "arn:aws:lambda:eu-north-1:827333031966:function:KiroRemoteStack-Sweep-AbC";
 
+const COMMAND_QUEUE_URL = "https://sqs.eu-north-1.amazonaws.com/827333031966/command.fifo";
+const RECONCILE_RULE = "KiroRemoteStack-KiroRemoteReconcileSchedule-AbC";
+
 function healthy(): World {
   return {
+    reconcile: {
+      rule: { state: "ENABLED", expression: "rate(6 hours)" },
+      targets: ["arn:aws:sqs:eu-north-1:827333031966:command.fifo"],
+    },
     sweep: {
       rule: { state: "ENABLED", expression: "rate(15 minutes)" },
       targets: [SWEEP_FN_ARN],
@@ -150,6 +159,20 @@ function fakeAccount(w: World) {
             PhysicalResourceId: "KiroRemoteStack-AWSCDKTrigger",
             ResourceType: "AWS::Lambda::Function",
           },
+          ...(w.reconcile.rule
+            ? [
+                {
+                  LogicalResourceId: "KiroRemoteReconcileScheduleD1E2F3A4",
+                  PhysicalResourceId: RECONCILE_RULE,
+                  ResourceType: "AWS::Events::Rule",
+                },
+              ]
+            : []),
+          {
+            LogicalResourceId: "KiroRemoteCommandQueuefifo7B2C9E10",
+            PhysicalResourceId: COMMAND_QUEUE_URL,
+            ResourceType: "AWS::SQS::Queue",
+          },
           {
             LogicalResourceId: "KiroRemoteGithubQueue5B1C4A07",
             PhysicalResourceId: GITHUB_QUEUE_URL,
@@ -173,6 +196,16 @@ function fakeAccount(w: World) {
         ],
       };
     }
+    if (service === "events" && command === "describe-rule" && arg("--name") === RECONCILE_RULE) {
+      if (!w.reconcile.rule) throw new Error("ResourceNotFoundException");
+      return { State: w.reconcile.rule.state, ScheduleExpression: w.reconcile.rule.expression };
+    }
+    if (
+      service === "events" &&
+      command === "list-targets-by-rule" &&
+      arg("--rule") === RECONCILE_RULE
+    )
+      return { Targets: w.reconcile.targets.map((Arn) => ({ Arn })) };
     if (service === "events" && command === "describe-rule") {
       if (!w.sweep?.rule) throw new Error("ResourceNotFoundException");
       return { State: w.sweep.rule.state, ScheduleExpression: w.sweep.rule.expression };
@@ -319,6 +352,40 @@ describe("the smoke checks", () => {
     const { aws, fetch } = fakeAccount(w);
     const failed = (await runChecks(CHECKS, { aws, fetch })).filter((r) => r.status === "FAIL");
     expect(failed).toHaveLength(1);
+  });
+
+  describe("the reconcile schedule", () => {
+    const reconcileResults = async (w: World) => {
+      process.env.DEPLOY_COMMIT = COMMIT;
+      const { aws, fetch } = fakeAccount(w);
+      return (await runChecks(CHECKS, { aws, fetch })).filter((r) => r.task === "reconcile");
+    };
+
+    it("passes when the rule is enabled, runs at a fixed rate and sends to the command queue", async () => {
+      expect((await reconcileResults(healthy())).map((r) => r.status)).toEqual([
+        "PASS",
+        "PASS",
+        "PASS",
+      ]);
+    });
+
+    it("fails when a deploy lost the rule", async () => {
+      const w = healthy();
+      delete w.reconcile.rule;
+      expect((await reconcileResults(w)).map((r) => r.status)).toEqual(["FAIL"]);
+    });
+
+    it("fails when the rule is disabled", async () => {
+      const w = healthy();
+      (w.reconcile.rule as { state: string }).state = "DISABLED";
+      expect((await reconcileResults(w)).map((r) => r.status)).toEqual(["PASS", "FAIL", "PASS"]);
+    });
+
+    it("fails when the rule sends elsewhere", async () => {
+      const w = healthy();
+      w.reconcile.targets = ["arn:aws:sqs:eu-north-1:827333031966:other.fifo"];
+      expect((await reconcileResults(w)).map((r) => r.status)).toEqual(["PASS", "PASS", "FAIL"]);
+    });
   });
 
   describe("the sweep", () => {
@@ -547,6 +614,7 @@ describe("the smoke role and the checks", () => {
       "queued-prompts",
       "queues",
       "sweep",
+      "reconcile",
     ]);
     expect(planned.flatMap((p) => p.calls).every((c) => c.readOnly)).toBe(true);
   });
