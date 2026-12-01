@@ -76,7 +76,7 @@ Cognito. Requests to `/v1` and `/mcp` carry a Cognito access token, which the
 API Lambda verifies itself. Writes become commands on the FIFO queue, and the
 bridge consumer runs them against Kiro cloud through the engine bundled in its
 image. A turn that outlives one consumer invocation is finished by the durable
-catch-up function. The caps publisher runs after each deploy and every 6 hours.
+catch-up function. The caps publisher runs after each deploy and every 6 hours, and so does the reconcile that closes sessions deleted in Kiro.
 The dashed path is the optional [GitHub wake](./github.md).
 
 ## What to do next

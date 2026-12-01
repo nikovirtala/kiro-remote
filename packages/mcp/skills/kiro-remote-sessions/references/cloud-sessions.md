@@ -17,6 +17,17 @@ read the event log to see it.
 Because a cloud session takes no prompt while a turn runs, the way to stop a
 runaway turn is not `kiro_cancel_turn`. Let it end, or delete the session.
 
+## A session deleted in Kiro
+
+A session can be deleted outside this server, in the Kiro Web console. The server notices
+by itself, when a call for the session fails because Kiro says it does not exist and
+otherwise within about 6 hours. You then see `session not found` from `kiro_get_session`
+(with "deleted outside kiro-remote" in the message), the session listed by
+`kiro_list_sessions` as `deleted` with `deletedReason: "external"`, and any prompt you had
+queued fail with reason `session_deleted_externally` (a `turn.failed` event). The slot is
+free again. Do not retry the prompt on that session and do not try to delete it: launch a
+new session if the work is still needed.
+
 ## Failures a tool call reports
 
 A tool that fails returns an error result (`isError: true`) with a short message:
@@ -24,7 +35,8 @@ A tool that fails returns an error result (`isError: true`) with a short message
 - The repository is not on the server's allow list: the launch is refused.
 - You already have 10 active sessions (`provisioning`, `running`, `idle`): the launch
   is refused. Delete sessions you are done with and launch again.
-- `session not found`: the id is wrong, belongs to someone else, or the session was deleted.
+- `session not found`: the id is wrong, belongs to someone else, or the session was deleted
+  (by you, by an automatic close after a merge, or in Kiro: see above).
 - `steer_unsupported` or `whenBusy=reject`: the session is busy. Send with `"queue"`.
 - This idempotency key was already used for a different request: use a new key.
 

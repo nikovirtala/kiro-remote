@@ -370,6 +370,51 @@ merging, when its PR merged and `autoCloseOnMerge` is `off` (or GitHub is not
 deployed; nothing else deletes it, so read the post-merge turn first), or when the
 work is abandoned.
 
+### A session deleted outside kiro-remote
+
+A Kiro cloud session can be deleted without kiro-remote, in the Kiro Web console for
+instance. kiro-remote finds out in three ways, and each closes its own record the way a
+delete does (the session reads `deleted`) with the reason `external`:
+
+1. **A call for the session.** Every turn starts with a Kiro `session/load`. When Kiro
+   answers that the session does not exist (JSON-RPC `-32000`, `Session '<id>' not
+   found`), the turn fails and the record is closed. A timeout, a throttled or failed
+   call and any other error are not an answer: the record stays and the next call or
+   reconcile asks again. A detached turn found gone by its catch-up is closed the same way.
+2. **A GitHub wake** (a merge, a review, failing checks) starts a turn like any prompt, so
+   it is the first case.
+3. **The scheduled reconcile**, for a session nothing calls. Every 6 hours an EventBridge
+   rule puts one `reconcileAll` command on the command queue. The consumer lists the idle
+   sessions that have a Kiro session (one paged Scan of the table, at most 200, least
+   recently updated first) and sends each a `reconcile` command, grouped by session id. The
+   consumer's reserved concurrency bounds how many ask Kiro at once, and each asks with one
+   `session/load`. Running sessions are not asked: a turn's own call, or its catch-up,
+   finds the session gone.
+
+What a client sees:
+
+- The turn that was starting fails with a `turn.failed` event (`rawType:
+  "session_deleted_externally"`), a `session.info` event says why (`rawType:
+  "session_deleted_externally"`, payload `{ detectedBy: "turn" | "catch_up" | "reconcile" }`),
+  and each prompt still queued fails with reason `session_deleted_externally` (a
+  `turn.failed` event with `rawType: "queued_prompt_failed"`, a `prompt.failed` event on the
+  [change feed](./github.md#the-change-feed), and `kiro_get_session`'s `queue` until it
+  answers not found). A client that is long-polling `kiro_wait_for_events` when it
+  happens gets these events; one that reads later gets `session not found`.
+- `kiro_get_session` answers `session not found: <id> (deleted outside kiro-remote)` to the
+  session's owner. `kiro_list_sessions` lists it with `status: "deleted"` and
+  `deletedReason: "external"`.
+- The session no longer counts toward the 10-session cap or `activeSessionCount`.
+- Its waits are removed (`wait.removed`, reason `session_deleted`) and its pending wakes
+  are dropped (`wake.dropped`, reason `session_deleted_externally`). Its links stay, as
+  they do for any deleted session ([why](./github.md#waiting-for-a-pull-request)), and a
+  later webhook for them is dropped.
+- A queued prompt that a task is waiting on ends as a failed task: "The session was deleted
+  outside kiro-remote (in Kiro) before the prompt ran."
+
+Kiro's answer is the only thing that closes the record: kiro-remote does not guess from
+silence, so a session Kiro could not be asked about (an outage) stays as it was.
+
 ### `kiro_wait_for_events` limits
 
 The poller is tuned so an agent can poll cheaply: it waits at most **20 seconds**,
