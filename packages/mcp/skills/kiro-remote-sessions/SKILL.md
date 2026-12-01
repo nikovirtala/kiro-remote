@@ -127,5 +127,27 @@ See [cloud sessions](references/cloud-sessions.md).
 `kiro_delete_session { sessionId, idempotencyKey }` answers `status: "deleting"`: the
 deletion is asynchronous and the sandbox goes away afterwards. A user can have at
 most 10 active sessions (`provisioning`, `running` or `idle`), and a launch beyond
-that fails, so delete sessions you have read. Queued prompts of a deleted session
+that fails, so free slots you no longer need. Queued prompts of a deleted session
 fail with reason `session_deleted`. Delete only sessions you launched for this task.
+
+**A merge may already clean the session up.** When `kiro_capabilities` reports
+`server.github.autoCloseOnMerge: "after_turn"`, the server deletes a session after
+its post-merge turn completes. `kiro_get_session` says it for one session:
+`closesOnMerge: true` means the setting is on and a linked PR is open or unknown.
+Don't delete such a session and don't offer to: the merge cleans it up, and the
+session's `not found` after the merge is expected (see
+[pull requests](references/pull-requests.md#what-wakes-the-session)).
+`closesOnMerge` is an expectation, not a promise: the session stays when the
+post-merge turn fails, when prompts are still queued (the close waits for the
+queue), or when a PR is still open after the merge. If `autoCloseOnMerge` is `off`
+or `server.github.enabled` is `false`, nothing deletes sessions for you.
+
+Delete a session yourself only when:
+
+- it has no linked PR and you have read its result,
+- its PR was closed without merging (the server never closes on that),
+- its PR merged and `autoCloseOnMerge` is `off` or `server.github.enabled` is `false`
+  (nothing else deletes it; read the post-merge turn first, if there is one), or
+- the work is abandoned.
+
+Decide that yourself; it is not a question for the user.

@@ -191,27 +191,27 @@ store (see [`docs/testing.md`](testing.md#the-live-end-to-end-harness)).
 Stable order, with annotations `RO` = `readOnlyHint`, `DESTRUCTIVE` =
 `destructiveHint` (from [`packages/mcp/src/tools.ts`](../packages/mcp/src/tools.ts)):
 
-| #   | Tool                                 | Annotation  | What it does                                                                                                                           |
-| --- | ------------------------------------ | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `kiro_capabilities`                  | RO          | Advertised capabilities, `kiro-cli` version (`null` until the caps publisher has run), your active session count.                      |
-| 2   | `kiro_list_models`                   | RO          | Model ids the agent advertises.                                                                                                        |
-| 3   | `kiro_launch_session`                | —           | Launch a session against one or more repos with an initial prompt.                                                                     |
-| 4   | `kiro_list_sessions`                 | RO          | List your sessions, newest first, with status filter + cursor.                                                                         |
-| 5   | `kiro_adopt_session`                 | —           | Adopt an existing Kiro cloud session.                                                                                                  |
-| 6   | `kiro_get_session`                   | RO          | Fetch one session you own, with its linked PRs (`links`), the PRs it waits for (`waits`) and its prompt `queue`.                       |
-| 7   | `kiro_send_prompt`                   | —           | Send a prompt; steer/queue/reject when busy ([the queue](#the-prompt-queue-kiro_send_prompt-with-whenbusy)).                           |
-| 8   | `kiro_wait_for_events`               | RO          | Long-poll the event log (see limits below).                                                                                            |
-| 9   | `kiro_get_transcript`                | RO          | The assistant's final text per completed turn.                                                                                         |
-| 10  | `kiro_list_permissions`              | RO          | List permission requests (optionally by status).                                                                                       |
-| 11  | `kiro_answer_permission`             | —           | Answer a pending request with an offered `optionId` (+ optional consent).                                                              |
-| 12  | `kiro_set_config`                    | —           | Change a session's `model` / `effort` / `mode`.                                                                                        |
-| 13  | `kiro_link_pull_request`             | —           | Link a PR (`owner/repo#n` or URL) to a session so GitHub activity wakes it ([GitHub wake](./github.md)).                               |
-| 14  | `kiro_unlink_pull_request`           | —           | Remove a PR link from a session.                                                                                                       |
-| 15  | `kiro_wait_for_pull_request`         | —           | Wake the session once when a PR it depends on but does not own merges or closes ([waits for](./github.md#waiting-for-a-pull-request)). |
-| 16  | `kiro_stop_waiting_for_pull_request` | —           | Remove a wait.                                                                                                                         |
-| 17  | `kiro_list_events`                   | RO          | The change feed: link and wait changes and every wake with its cause, after a cursor ([change feed](./github.md#the-change-feed)).     |
-| 18  | `kiro_cancel_turn`                   | DESTRUCTIVE | Cancel the active turn.                                                                                                                |
-| 19  | `kiro_delete_session`                | DESTRUCTIVE | Permanently delete a session and its cloud sandbox.                                                                                    |
+| #   | Tool                                 | Annotation  | What it does                                                                                                                                |
+| --- | ------------------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `kiro_capabilities`                  | RO          | Advertised capabilities, `kiro-cli` version (`null` until the caps publisher has run), your active session count, and `server` (see below). |
+| 2   | `kiro_list_models`                   | RO          | Model ids the agent advertises.                                                                                                             |
+| 3   | `kiro_launch_session`                | —           | Launch a session against one or more repos with an initial prompt.                                                                          |
+| 4   | `kiro_list_sessions`                 | RO          | List your sessions, newest first, with status filter + cursor.                                                                              |
+| 5   | `kiro_adopt_session`                 | —           | Adopt an existing Kiro cloud session.                                                                                                       |
+| 6   | `kiro_get_session`                   | RO          | Fetch one session you own, with its linked PRs (`links`), the PRs it waits for (`waits`), its prompt `queue` and `closesOnMerge`.           |
+| 7   | `kiro_send_prompt`                   | —           | Send a prompt; steer/queue/reject when busy ([the queue](#the-prompt-queue-kiro_send_prompt-with-whenbusy)).                                |
+| 8   | `kiro_wait_for_events`               | RO          | Long-poll the event log (see limits below).                                                                                                 |
+| 9   | `kiro_get_transcript`                | RO          | The assistant's final text per completed turn.                                                                                              |
+| 10  | `kiro_list_permissions`              | RO          | List permission requests (optionally by status).                                                                                            |
+| 11  | `kiro_answer_permission`             | —           | Answer a pending request with an offered `optionId` (+ optional consent).                                                                   |
+| 12  | `kiro_set_config`                    | —           | Change a session's `model` / `effort` / `mode`.                                                                                             |
+| 13  | `kiro_link_pull_request`             | —           | Link a PR (`owner/repo#n` or URL) to a session so GitHub activity wakes it ([GitHub wake](./github.md)).                                    |
+| 14  | `kiro_unlink_pull_request`           | —           | Remove a PR link from a session.                                                                                                            |
+| 15  | `kiro_wait_for_pull_request`         | —           | Wake the session once when a PR it depends on but does not own merges or closes ([waits for](./github.md#waiting-for-a-pull-request)).      |
+| 16  | `kiro_stop_waiting_for_pull_request` | —           | Remove a wait.                                                                                                                              |
+| 17  | `kiro_list_events`                   | RO          | The change feed: link and wait changes and every wake with its cause, after a cursor ([change feed](./github.md#the-change-feed)).          |
+| 18  | `kiro_cancel_turn`                   | DESTRUCTIVE | Cancel the active turn.                                                                                                                     |
+| 19  | `kiro_delete_session`                | DESTRUCTIVE | Permanently delete a session and its cloud sandbox.                                                                                         |
 
 `kiro_wait_for_pull_request` and `kiro_stop_waiting_for_pull_request` take
 `{ sessionId, pr }` and need `sessions:write`, like the link tools. A session can
@@ -344,6 +344,31 @@ session with queued prompts is never deleted or closed automatically: when
 `GITHUB_AUTO_CLOSE_ON_MERGE` is on and a post-merge turn finishes while prompts
 are queued, the close waits and is decided again after the last queued prompt
 has run (it is still skipped if a linked PR is open).
+
+**What the server deletes on its own.** `kiro_capabilities` answers with a
+`server` section next to the capabilities `kiro-cli` publishes (it is the server's
+own, not part of `CONFIG#CAPS`):
+
+```json
+{ "server": { "github": { "enabled": true, "autoCloseOnMerge": "after_turn" } } }
+```
+
+`autoCloseOnMerge` is `after_turn` when the deployment deletes a session after its
+post-merge turn completes ([`GITHUB_AUTO_CLOSE_ON_MERGE`](./github.md#what-wakes-a-session)).
+It is `off`, with `enabled: false`, when the GitHub feature is not deployed.
+`kiro_get_session` adds `closesOnMerge`: `true` when the setting is `after_turn`
+and a linked PR is `open` or `unknown`. Read it as "expect deletion after the
+merge", not as a promise: a PR closed without merging never closes the session, a
+failed post-merge turn does not, queued prompts defer the close, and a PR still
+open after the merge keeps the session. After the close, `kiro_get_session`
+answers not found, which is expected.
+
+A client therefore leaves such a session alone and does not offer the user to
+delete it. It deletes a session itself, without asking the user, only when the
+session has no linked PR and its result was read, when its PR was closed without
+merging, when its PR merged and `autoCloseOnMerge` is `off` (or GitHub is not
+deployed; nothing else deletes it, so read the post-merge turn first), or when the
+work is abandoned.
 
 ### `kiro_wait_for_events` limits
 
