@@ -109,7 +109,7 @@ and `kiroCliVersion`. The rest are optional:
 >
 > ```bash
 > pnpm --filter @nikovirtala/kiro-remote-cdk deploy -- \
->   -c kiroCliVersion=3.1.0 \
+>   -c kiroCliVersion=3.8.0 \
 >   -c publicBaseUrl=https://kiro-remote.nikovirtala.dev \
 >   -c customDomainName=kiro-remote.nikovirtala.dev \
 >   -c hostedZoneId=<HostedZoneId output>
@@ -324,7 +324,7 @@ are taken back after 30 minutes.
 
 ### How the Lambda path drives cloud sessions (direct engine)
 
-None of the bridge functions runs kiro-cli. kiro-cli 3.1.0
+None of the bridge functions runs kiro-cli. kiro-cli 3.8.0
 starts its engine (KAS, a Node program) with `prctl(PR_SET_PDEATHSIG)`, and
 Lambda rejects that call with `EPERM`, so `kiro-cli acp` cannot start there.
 Instead the handlers start the engine kiro-cli would have started, from the
@@ -442,7 +442,7 @@ not supported.
 
 **Version pinning.** The engine's launch command, environment and `_meta`
 fields are an internal, unversioned kiro-cli interface. They were verified
-against kiro-cli 3.1.0; bumping `KIRO_CLI_VERSION` needs the engine smoke in
+against kiro-cli 3.8.0; bumping `KIRO_CLI_VERSION` needs the engine smoke in
 [testing.md](testing.md#building-the-bridge-image-and-the-engine-smoke) to
 pass again.
 

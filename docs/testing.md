@@ -174,7 +174,7 @@ Without `deploy.env` or AWS credentials, synthesize the stack directly from
 ```bash
 cd packages/cdk
 mise exec -- pnpm exec cdk synth --quiet -o /tmp/kiro-remote-synth \
-  -c kiroCliVersion=3.1.0 \
+  -c kiroCliVersion=3.8.0 \
   -c publicBaseUrl=https://kiro-remote.nikovirtala.dev \
   -c cognitoDomainPrefix=kiro-remote -c 'allowedRepos=*/*' \
   -c kiroApiKeySecretArn=arn:aws:secretsmanager:eu-north-1:827333031966:secret:kiro-api-key-AbCdEf
@@ -191,8 +191,8 @@ and the `live` `AWS::Lambda::Alias`, one `AWS::Lambda::EventSourceMapping`
 Build the bridge image from the repo root (Docker, `linux/arm64`):
 
 ```bash
-docker build --platform linux/arm64 --build-arg KIRO_CLI_VERSION=3.1.0 \
-  -f packages/bridge/Dockerfile.lambda -t kiro-remote-bridge-lambda:3.1.0 .
+docker build --platform linux/arm64 --build-arg KIRO_CLI_VERSION=3.8.0 \
+  -f packages/bridge/Dockerfile.lambda -t kiro-remote-bridge-lambda:3.8.0 .
 ```
 
 The Lambda image build fails if unpacking the engine did not produce
@@ -201,7 +201,7 @@ the way the Lambda handlers start it, run this smoke with a dummy key (never a
 real one):
 
 ```bash
-docker run --rm --platform linux/arm64 --entrypoint /bin/sh kiro-remote-bridge-lambda:3.1.0 -c '(printf "%s\n" "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}" "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/new\",\"params\":{\"cwd\":\"/tmp\",\"mcpServers\":[],\"_meta\":{\"kiro\":{\"executionTarget\":{\"kind\":\"cloud-sandbox\"},\"sessionSource\":\"remote\",\"repositories\":[\"octo/repo\"]}}}}"; sleep 20) | HOME=/tmp KIRO_HOME=/tmp/.kiro KIRO_API_KEY=dummy CLOUD_CONFIG_ENDPOINT=https://app.kiro.dev KIRO_REMOTE_SESSIONS_ENDPOINT=https://app.kiro.dev NODE_USE_SYSTEM_CA=1 timeout 40 /opt/kiro/node --experimental-wasm-modules /opt/kiro/kas/current/node_modules/@kiro/agent/dist/server/acp-server.js --transport=stdio'
+docker run --rm --platform linux/arm64 --entrypoint /bin/sh kiro-remote-bridge-lambda:3.8.0 -c '(printf "%s\n" "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}" "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/new\",\"params\":{\"cwd\":\"/tmp\",\"mcpServers\":[],\"_meta\":{\"kiro\":{\"executionTarget\":{\"kind\":\"cloud-sandbox\"},\"sessionSource\":\"remote\",\"repositories\":[\"octo/repo\"]}}}}"; sleep 20) | HOME=/tmp KIRO_HOME=/tmp/.kiro KIRO_API_KEY=dummy CLOUD_CONFIG_ENDPOINT=https://app.kiro.dev KIRO_REMOTE_SESSIONS_ENDPOINT=https://app.kiro.dev NODE_USE_SYSTEM_CA=1 timeout 40 /opt/kiro/node --experimental-wasm-modules /opt/kiro/kas/current/node_modules/@kiro/agent/dist/server/acp-server.js --transport=stdio'
 ```
 
 Expected: an `"id":1` `initialize` result, and an `"id":2` error on
