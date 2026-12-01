@@ -40,6 +40,12 @@ export interface SessionMetaItem {
    * once the queue is empty the close is decided again. Absent or false: nothing is owed.
    */
   closeAfterQueue?: boolean;
+  /**
+   * Why the session is `deleted`, when not because its owner deleted it: `external` means Kiro said
+   * the session no longer exists (deleted in the Kiro Web console, for instance) and kiro-remote
+   * closed its own record. Absent: deleted by the owner, or not deleted.
+   */
+  deletedReason?: "external";
 }
 
 /**

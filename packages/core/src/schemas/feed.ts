@@ -80,6 +80,9 @@ export type WakeCause = z.infer<typeof WakeCauseSchema>;
  *
  * - `session_deleted`: the session was deleted (by the caller, or found deleted) while the prompt
  *   waited.
+ * - `session_deleted_externally`: Kiro answered that the session no longer exists (it was deleted
+ *   outside kiro-remote, in the Kiro Web console for instance), so kiro-remote closed its own record
+ *   while the prompt waited (added within v: 1, under the rule on enum values above).
  * - `session_failed`: the session failed (it never provisioned), so nothing can run.
  * - `not_sent`: the prompt was stored but could not be sent to the bridge; the caller got an error.
  * - `session_busy`: a prompt sent with whenBusy "reject" found the session busy when its turn was
@@ -87,6 +90,7 @@ export type WakeCause = z.infer<typeof WakeCauseSchema>;
  */
 export const PromptFailReasonSchema = z.enum([
   "session_deleted",
+  "session_deleted_externally",
   "session_failed",
   "not_sent",
   "session_busy",

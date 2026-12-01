@@ -15,6 +15,7 @@ import {
   GetCommand,
   PutCommand,
   QueryCommand,
+  ScanCommand,
   UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 import {
@@ -105,6 +106,14 @@ import type {
 const EVENT_TTL_MS = EVENT_TTL_DAYS * 24 * 60 * 60 * 1000;
 
 /** Raised when an optimistic-lock conditional write fails. */
+/** An idle session the reconcile asks Kiro about. */
+export interface IdleSessionRef {
+  id: string;
+  createdBy: string;
+  kiroSessionId: string;
+  updatedAt: string;
+}
+
 export class ConcurrentModificationError extends Error {
   constructor(message = "concurrent modification") {
     super(message);
@@ -311,6 +320,50 @@ export class Repository {
       }
     }
     throw new ConcurrentModificationError(`session ${id} kept changing while patching`);
+  }
+
+  /**
+   * The idle sessions that have a Kiro session to ask about, across accounts, least recently updated
+   * first (at most `limit`). Read by the scheduled reconcile with one paged Scan of the table that
+   * keeps only session META items (there is no index of sessions by status). The filter runs in
+   * DynamoDB, so what comes back is small; the Scan still reads the table, which is why it runs
+   * every few hours and not more often.
+   */
+  async listIdleSessionsToReconcile(limit: number): Promise<IdleSessionRef[]> {
+    const found: IdleSessionRef[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const res = await this.ddb.send(
+        new ScanCommand({
+          TableName: this.table,
+          FilterExpression: "SK = :meta AND #status = :idle AND attribute_exists(kiroSessionId)",
+          ExpressionAttributeNames: { "#status": "status" },
+          ExpressionAttributeValues: { ":meta": META_SK, ":idle": "idle" },
+          ProjectionExpression: "id, createdBy, #status, kiroSessionId, updatedAt, SK",
+          ExclusiveStartKey: start,
+        }),
+      );
+      for (const raw of res.Items ?? []) {
+        const item = raw as Partial<SessionMetaItem>;
+        if (
+          item.SK === META_SK &&
+          item.status === "idle" &&
+          typeof item.id === "string" &&
+          typeof item.createdBy === "string" &&
+          typeof item.kiroSessionId === "string"
+        ) {
+          found.push({
+            id: item.id,
+            createdBy: item.createdBy,
+            kiroSessionId: item.kiroSessionId,
+            updatedAt: item.updatedAt ?? "",
+          });
+        }
+      }
+      start = res.LastEvaluatedKey;
+    } while (start);
+    found.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.id.localeCompare(b.id));
+    return found.slice(0, limit);
   }
 
   /** List a user's sessions via GSI1, newest first. */

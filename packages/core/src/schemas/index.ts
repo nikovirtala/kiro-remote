@@ -191,7 +191,7 @@ export type WaitView = z.infer<typeof WaitSchema>;
  * (or a launch's first turn) until its turn starts. `queued`: waiting for the turn in front of it.
  * `delivered`: handed to the bridge, its turn is about to start. `started`: its turn exists under
  * `turnId` (follow it on the event log). `failed`: it will not run, `reason` says why
- * (`session_deleted`, `session_failed`, `not_sent`, `session_busy`). The prompt's text is never
+ * (`session_deleted`, `session_deleted_externally`, `session_failed`, `not_sent`, `session_busy`). The prompt's text is never
  * part of it.
  */
 export const QueuedPromptSchema = z.object({
@@ -238,6 +238,12 @@ export const SessionSchema = z.object({
   eventSeq: z.number().int(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /**
+   * Why a `deleted` session was deleted, when not by its owner. `external`: Kiro said the session no
+   * longer exists (it was deleted outside kiro-remote, in the Kiro Web console for instance) and
+   * kiro-remote closed its own record. Present in a session list for such a session.
+   */
+  deletedReason: z.literal("external").optional(),
   /** Linked pull requests. Present on GET /v1/sessions/{id} only. */
   links: z.array(LinkSchema).optional(),
   /** Pull requests the session waits for (present when the session is fetched by id). */
