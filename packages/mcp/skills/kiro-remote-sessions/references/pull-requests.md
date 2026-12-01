@@ -32,6 +32,16 @@ listed in `kiro_get_transcript` with `trigger.source: "github"`. A wake never en
 busy session: it waits until the session is idle and the queue is empty. So after a
 pull request merges, poll again; a new turn appears by itself.
 
+After a merge the new turn may be the session's last. When `kiro_capabilities`
+reports `server.github.autoCloseOnMerge: "after_turn"`, the server deletes the
+session once that turn completes (not when the PR was closed without merging, not
+when the turn failed, and not while prompts are queued or a linked PR is still
+open). Read the turn's text first; `kiro_get_session` answering `not found`
+afterwards is expected, not an error. `kiro_get_session`'s `closesOnMerge` tells
+you beforehand. Don't delete such a session yourself. With `autoCloseOnMerge` `off`
+(or the GitHub feature off) nothing deletes a merged session: read the post-merge turn,
+then delete it yourself to free its slot.
+
 `kiro_list_events { after, limit }` reads the account's change feed (links and waits
 added or removed, and every wake with its cause). Start with `after: 0` and carry
 `nextCursor`.

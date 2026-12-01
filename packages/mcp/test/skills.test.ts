@@ -127,7 +127,7 @@ describe("skills over a 2025-06-18 client (v1 SDK)", () => {
 
 describe("the instructions", () => {
   it("stay short and name the loop, whenBusy queue, idempotency keys and the skill URI", () => {
-    expect(INSTRUCTIONS.length).toBeLessThanOrEqual(600);
+    expect(INSTRUCTIONS.length).toBeLessThanOrEqual(680);
     for (const needle of [
       "kiro_launch_session",
       "kiro_wait_for_events",
@@ -138,6 +138,39 @@ describe("the instructions", () => {
     ]) {
       expect(INSTRUCTIONS).toContain(needle);
     }
+  });
+
+  it("tell a client without skills not to delete a session the merge deletes", () => {
+    expect(INSTRUCTIONS).toContain("autoCloseOnMerge after_turn");
+    expect(INSTRUCTIONS).toMatch(/Delete finished sessions, but not one with an open PR/);
+  });
+});
+
+describe("the skill's cleaning-up guidance", () => {
+  const skill = (path: string) =>
+    readFileSync(join(SKILLS_DIR, "kiro-remote-sessions", path), "utf8");
+
+  it("leaves a session the server deletes on merge alone, and says when to delete one", () => {
+    const text = skill("SKILL.md");
+    const cleaning = text.slice(text.indexOf("## Cleaning up"));
+    expect(cleaning).toContain("autoCloseOnMerge");
+    expect(cleaning).toContain("closesOnMerge");
+    expect(cleaning).toMatch(/Don't delete such a session and don't offer to/);
+    expect(cleaning).toMatch(/not a question for the user/);
+    // A merged session nothing deletes (setting off, or GitHub not deployed) is the client's to delete.
+    expect(cleaning).toMatch(/its PR merged and `autoCloseOnMerge` is `off`/);
+    expect(cleaning).toContain("server.github.enabled");
+    expect(cleaning).not.toContain("delete sessions you have read");
+    // The 10-session cap, the queued-prompt failure and "only sessions you launched" stay.
+    expect(cleaning).toContain("at\nmost 10 active sessions");
+    expect(cleaning).toContain("session_deleted");
+    expect(cleaning).toContain("Delete only sessions you launched");
+  });
+
+  it("says a not-found session after a merge is expected, and who deletes it otherwise", () => {
+    const text = skill("references/pull-requests.md");
+    expect(text).toMatch(/`not found`\s+afterwards is expected/);
+    expect(text).toMatch(/nothing deletes a merged session/);
   });
 });
 

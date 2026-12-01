@@ -148,6 +148,18 @@ whoever can push.
 default `off`): after the post-merge turn **completes**, the session is deleted
 to free a slot. Never on closed-unmerged, and not if that turn failed.
 
+Clients can see the setting. `GET /v1/capabilities` and `kiro_capabilities` report
+`server.github: { enabled, autoCloseOnMerge }` (`off` whenever the GitHub feature
+is not deployed), and `GET /v1/sessions/{id}` and `kiro_get_session` report
+`closesOnMerge` for one session: `true` when the setting is `after_turn` and a
+linked PR is `open` or `unknown`. It follows the rules below, so a client reads
+it as "expect deletion after a merge", not as a promise. A client does not delete
+such a session and does not offer to; after the close, reading the session answers
+not found, which is expected. It deletes a session itself only when it has no
+linked PR and its result was read, when its PR was closed without merging, when
+its PR merged and the setting is `off` (or GitHub is not deployed; read the
+post-merge turn first), or when the work is abandoned.
+
 The decision waits for that turn's harvest, and the session is **kept** when any
 of its linked PRs is still open (or still `unknown`, as a manual link starts).
 A session that opens a follow-up PR in its post-merge turn therefore stays alive
