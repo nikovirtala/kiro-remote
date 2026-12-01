@@ -32,11 +32,11 @@ export function applyAwsSolutionsChecks(scope: IConstruct): void {
  */
 export function suppressIntentionalFindings(scope: IConstruct): void {
   Validations.of(scope).acknowledge(
-    // Lambda runtime pinned to Node 26 (the newest Node runtime) via a shim.
+    // Lambda runtime pinned to Node 26 (the newest Node runtime).
     {
       id: "AwsSolutions-L1",
       reason:
-        "Functions deliberately target the Node 26 managed runtime (nodejs26.x), the newest Node runtime, via a NODEJS_26_X shim that stands in for the not-yet-shipped CDK `Runtime.NODEJS_26_X` constant (aws/aws-cdk#39021); nodejs26.x is the latest LTS Node.js and is pinned intentionally. L1 flags functions that are not on the latest runtime, so acknowledging it stays correct for an intentionally pinned newest runtime.",
+        "Functions deliberately target the Node 26 managed runtime (nodejs26.x), the newest Node runtime (`Runtime.NODEJS_26_X`); nodejs26.x is the latest LTS Node.js and is pinned intentionally. L1 flags functions that are not on the latest runtime, so acknowledging it stays correct for an intentionally pinned newest runtime.",
     },
     // IAM4: the Lambda execution roles use the AWS-managed basic-execution
     // policy for CloudWatch Logs only.
@@ -158,7 +158,7 @@ export function suppressIntentionalFindings(scope: IConstruct): void {
         "No DLQ on the command queue: command messages are idempotent, left for visibility-timeout redelivery, and expire via the retention period rather than dead-lettering. (The optional GitHub queue DOES have a DLQ; the DLQ itself is the terminal queue and has none.)",
     },
     // GitHub feature (optional, only when githubAppSecretArn is set): the webhook
-    // and consumer functions are Zip Lambdas on the same nodejs26.x shim and use
+    // and consumer functions are Zip Lambdas on the same nodejs26.x runtime and use
     // the same scoped grants (table/bucket/queue/secret), so the L1 / IAM4 / IAM5
     // acknowledgments above cover them by cascade; the public route is covered by
     // APIG4 above (signature-authenticated), the DLQ-less terminal queue by SQS3.
@@ -167,7 +167,7 @@ export function suppressIntentionalFindings(scope: IConstruct): void {
     // container-image (DockerImageFunction) Lambdas whose Node version comes
     // entirely from packages/bridge/Dockerfile.lambda (the AWS Lambda
     // nodejs:26 base) rather than a CDK `runtime:` prop,
-    // so they carry no NODEJS_26_X shim. Their scoped grants
+    // so they carry no `runtime`. Their scoped grants
     // (table.grantReadWriteData / bucket.grantReadWrite /
     // commandQueue.grantConsumeMessages / kiroApiKeySecret.grantRead) emit the
     // EXACT same wildcard shapes already acknowledged above (the S3
