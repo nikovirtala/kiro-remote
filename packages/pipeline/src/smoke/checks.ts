@@ -651,4 +651,56 @@ export const CHECKS: readonly SmokeCheck[] = [
       );
     },
   },
+  {
+    task: "reconcile",
+    name: "the reconcile schedule that closes sessions deleted outside kiro-remote",
+    run: ({ aws, add }) => {
+      const resources = stackResources(aws);
+      const rule = resources.find(
+        (r) =>
+          r.ResourceType === "AWS::Events::Rule" &&
+          r.LogicalResourceId.startsWith("KiroRemoteReconcileSchedule") &&
+          r.PhysicalResourceId,
+      );
+      const queue = resources.find(
+        (r) =>
+          r.ResourceType === "AWS::SQS::Queue" &&
+          r.LogicalResourceId.startsWith("KiroRemoteCommandQueue") &&
+          r.PhysicalResourceId,
+      );
+      if (!rule?.PhysicalResourceId)
+        return add("reconcile", "the reconcile schedule exists", "FAIL", "no schedule");
+      add("reconcile", "the reconcile schedule exists", "PASS");
+
+      const described = aws("events", "describe-rule", ["--name", rule.PhysicalResourceId]) as {
+        State?: string;
+        ScheduleExpression?: string;
+      };
+      add(
+        "reconcile",
+        "the schedule is enabled and runs at a fixed rate",
+        described.State === "ENABLED" &&
+          /^rate\(\d+ hours?\)$/.test(described.ScheduleExpression ?? "")
+          ? "PASS"
+          : "FAIL",
+        `${described.ScheduleExpression ?? "no expression"}, ${described.State ?? "no state"}`,
+      );
+
+      // It sends to the command queue, whose name ends the target's ARN. Nothing is read from the queue.
+      const queueName = queue?.PhysicalResourceId?.split("/").pop();
+      const targets = aws("events", "list-targets-by-rule", [
+        "--rule",
+        rule.PhysicalResourceId,
+      ]) as { Targets?: Array<{ Arn?: string }> };
+      const targeted =
+        queueName !== undefined &&
+        (targets.Targets ?? []).some((t) => t.Arn?.endsWith(`:${queueName}`));
+      add(
+        "reconcile",
+        "the schedule sends to the command queue",
+        targeted ? "PASS" : "FAIL",
+        targeted ? "" : "the command queue is not one of its targets",
+      );
+    },
+  },
 ];
