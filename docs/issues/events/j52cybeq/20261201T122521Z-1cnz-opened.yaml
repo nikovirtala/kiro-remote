@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8RS25KHVC4YPR2Q5EV01CNZ
+subject: j52cybeq
+type: opened
+at: 2026-12-01T12:25:21Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: Bring the dependencies up to date
+  template: task
+  template_version: 1
