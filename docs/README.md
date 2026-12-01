@@ -136,10 +136,9 @@ deployed.
 - ESM throughout; TypeScript is executed directly via Node 26 native type
   stripping, so there is no separate compile step.
 - The API and OAuth callback Lambdas target the matching **Node 26** runtime
-  (`nodejs26.x`; the bridge Lambdas are container images), which AWS lists as **public preview** (not SLA/Support-covered, not for
-  production, GA targeted ~Nov 2026). CDK has no `Runtime.NODEJS_26_X` constant
+  (`nodejs26.x`; the bridge Lambdas are container images), the latest LTS Node.js. CDK has no `Runtime.NODEJS_26_X` constant
   yet ([aws/aws-cdk#39021](https://github.com/aws/aws-cdk/issues/39021)) so a
-  shim is used. See [`deploy.md`](./deploy.md#lambda-runtime-node-26-public-preview)
+  shim is used. See [`deploy.md`](./deploy.md#lambda-runtime-node-26)
   for the full note.
 - [mise](https://mise.jdx.dev) provisions the pinned Node and pnpm. The examples
   below use `mise exec -- pnpm ...`; if you manage Node/pnpm yourself you can drop

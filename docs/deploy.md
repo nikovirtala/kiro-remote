@@ -57,7 +57,7 @@ The CDK app has **no defaults** for its deploy context. It refuses to synthesize
 are all set. This stops a context-free `cdk deploy` from replacing a live stack
 with placeholders.
 
-### Lambda runtime: Node 26 (public preview)
+### Lambda runtime: Node 26
 
 The stack targets **Node 26** on every Lambda, matching the Node 26.13.0
 toolchain pinned in [`.mise.toml`](../.mise.toml):
@@ -71,14 +71,7 @@ toolchain pinned in [`.mise.toml`](../.mise.toml):
   ([`packages/bridge/Dockerfile.lambda`](../packages/bridge/Dockerfile.lambda))
   is built on the `public.ecr.aws/lambda/nodejs:26` Lambda base.
 
-> **Preview caveat.** AWS lists `nodejs26.x` (and its `public.ecr.aws/lambda/nodejs:26`
-> base image) as a **PUBLIC PREVIEW** runtime: it is **not covered by the AWS
-> Lambda SLA or AWS Support**, is **not recommended for production**, and GA is
-> targeted for around **November 2026** (see the
-> [AWS Lambda runtimes docs](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html)).
-> Node 26 is the default here because the repo pins 26.13.0 and is built to run
-> on Node 26, but a production operator should weigh the preview status before
-> deploying.
+> The project uses the latest LTS Node.js, Node.js 26.
 
 ## 3. Choose your deploy context
 

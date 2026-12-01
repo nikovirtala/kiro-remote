@@ -45,14 +45,10 @@
 # to match the esbuild --target=node26 bundles below and the Node 26 AWS Lambda
 # runtime stage (public.ecr.aws/lambda/nodejs:26).
 #
-# PREVIEW CAVEAT (surfaced loudly on purpose): the RUNTIME stage's AWS Lambda
-# base `public.ecr.aws/lambda/nodejs:26` is a PUBLIC PREVIEW image -- AWS lists
-# nodejs26.x as public preview (NOT covered by the Lambda SLA/Support, NOT
-# recommended for production, GA targeted ~Nov 2026; see the AWS Lambda runtimes
-# docs and the CDK gap aws/aws-cdk#39021). This Docker Hub `node:26-bookworm-slim`
-# deps tag is GA and unaffected; the preview distinction applies only to the
-# Lambda base below. There is NO Docker daemon in CI here, so a Docker host MUST
-# confirm `public.ecr.aws/lambda/nodejs:26` resolves before a real
+# The RUNTIME stage's AWS Lambda base `public.ecr.aws/lambda/nodejs:26` is the
+# latest LTS Node.js, Node.js 26 (see also the CDK gap aws/aws-cdk#39021).
+# There is NO Docker daemon in CI here, so a Docker host MUST confirm
+# `public.ecr.aws/lambda/nodejs:26` resolves before a real
 # `-c kiroCliVersion` deploy.
 ARG NODE_VERSION=26
 

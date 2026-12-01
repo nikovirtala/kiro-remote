@@ -36,7 +36,7 @@ export function suppressIntentionalFindings(scope: IConstruct): void {
     {
       id: "AwsSolutions-L1",
       reason:
-        "Functions deliberately target the Node 26 managed runtime (nodejs26.x), the newest Node runtime, via a NODEJS_26_X shim that stands in for the not-yet-shipped CDK `Runtime.NODEJS_26_X` constant (aws/aws-cdk#39021); nodejs26.x is AWS public preview and is pinned intentionally. L1 flags functions that are not on the latest runtime, so acknowledging it stays correct for an intentionally pinned newest runtime.",
+        "Functions deliberately target the Node 26 managed runtime (nodejs26.x), the newest Node runtime, via a NODEJS_26_X shim that stands in for the not-yet-shipped CDK `Runtime.NODEJS_26_X` constant (aws/aws-cdk#39021); nodejs26.x is the latest LTS Node.js and is pinned intentionally. L1 flags functions that are not on the latest runtime, so acknowledging it stays correct for an intentionally pinned newest runtime.",
     },
     // IAM4: the Lambda execution roles use the AWS-managed basic-execution
     // policy for CloudWatch Logs only.
@@ -166,7 +166,7 @@ export function suppressIntentionalFindings(scope: IConstruct): void {
     // Lambda bridge. The SQS FIFO consumer and the caps-publisher are
     // container-image (DockerImageFunction) Lambdas whose Node version comes
     // entirely from packages/bridge/Dockerfile.lambda (the AWS Lambda
-    // nodejs:26 base, also public preview) rather than a CDK `runtime:` prop,
+    // nodejs:26 base) rather than a CDK `runtime:` prop,
     // so they carry no NODEJS_26_X shim. Their scoped grants
     // (table.grantReadWriteData / bucket.grantReadWrite /
     // commandQueue.grantConsumeMessages / kiroApiKeySecret.grantRead) emit the

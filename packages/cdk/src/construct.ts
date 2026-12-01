@@ -104,13 +104,8 @@ import { Construct, type IConstruct } from "constructs";
  * synth with no bundler), and CDK refuses inline code on a runtime that does not
  * advertise support for it -- so without this flag `pnpm synth` would fail.
  *
- * PREVIEW CAVEAT (surfaced loudly on purpose): AWS lists `nodejs26.x` as a
- * PUBLIC PREVIEW runtime -- it is NOT covered by the Lambda SLA or AWS Support,
- * is explicitly not recommended for production, and GA is targeted for ~Nov 2026
- * (see the AWS Lambda runtimes docs). We adopt it as the default because the
- * repo's .mise.toml already pins Node 26.13.0 and the stack is meant to run on
- * Node 26, but a production operator should weigh the preview status before
- * deploying.
+ * The project uses the latest LTS Node.js, Node.js 26: the repo's .mise.toml pins
+ * Node 26.13.0 and the stack is meant to run on Node 26.
  */
 export const NODEJS_26_X = new Runtime("nodejs26.x", RuntimeFamily.NODEJS, {
   supportsInlineCode: true,
