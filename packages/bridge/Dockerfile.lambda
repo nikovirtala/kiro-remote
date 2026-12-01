@@ -40,7 +40,7 @@
 
 # NODE_VERSION pins the Node base image for the deps/bundle stage. It must be a
 # REAL, published Docker tag (node:<version>-bookworm-slim). node:26-bookworm-slim
-# IS published on Docker Hub (verified, including 26.13.0-bookworm-slim, which
+# IS published on Docker Hub (verified, including 26.14.0-bookworm-slim, which
 # matches the repo's .mise.toml pin), so the deps stage safely moves to Node 26
 # to match the esbuild --target=node26 bundles below and the Node 26 AWS Lambda
 # runtime stage (public.ecr.aws/lambda/nodejs:26).
@@ -63,7 +63,7 @@ WORKDIR /app
 
 # Install the pinned pnpm via npm (the node slim image ships npm but not
 # corepack, which was unbundled from recent Node distributions).
-ARG PNPM_VERSION=12.18.0
+ARG PNPM_VERSION=12.25.1
 RUN npm install -g pnpm@${PNPM_VERSION}
 
 # Copy only the manifests first for better layer caching.

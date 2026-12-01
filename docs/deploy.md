@@ -8,7 +8,7 @@ a running bridge.
 
 - An AWS account and credentials configured for the AWS CLI / CDK (the stack is
   deployed into the account and region resolved from your environment).
-- The pinned toolchain: Node **26.13.0** and pnpm **12.18.0** (see
+- The pinned toolchain: Node **26.14.0** and pnpm **12.25.1** (see
   [`.mise.toml`](../.mise.toml)). With [mise](https://mise.jdx.dev):
 
   ```bash
@@ -59,7 +59,7 @@ with placeholders.
 
 ### Lambda runtime: Node 26
 
-The stack targets **Node 26** on every Lambda, matching the Node 26.13.0
+The stack targets **Node 26** on every Lambda, matching the Node 26.14.0
 toolchain pinned in [`.mise.toml`](../.mise.toml):
 
 - The managed (zip) API and OAuth Lambdas run on the `nodejs26.x` managed

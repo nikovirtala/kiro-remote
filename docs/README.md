@@ -132,7 +132,7 @@ deployed.
 
 ## Toolchain
 
-- Node **26.13.0** and pnpm **12.18.0**, pinned in [`.mise.toml`](../.mise.toml).
+- Node **26.14.0** and pnpm **12.25.1**, pinned in [`.mise.toml`](../.mise.toml).
 - ESM throughout; TypeScript is executed directly via Node 26 native type
   stripping, so there is no separate compile step.
 - The API and OAuth callback Lambdas target the matching **Node 26** runtime
