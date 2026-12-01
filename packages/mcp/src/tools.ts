@@ -163,7 +163,7 @@ export const TOOL_DEFS: readonly ToolDef[] = [
   {
     name: "kiro_capabilities",
     description:
-      "Report the control plane's advertised capabilities, the kiro-cli version, and the caller's active cloud-session count.",
+      "Report the control plane's advertised capabilities, the kiro-cli version, the caller's active cloud-session count and what the server itself does (server.github: enabled, and autoCloseOnMerge, which is after_turn when the server deletes a session after its post-merge turn, so do not delete a session whose linked PR is open).",
     action: "read",
     inputZod: EmptyInputSchema,
     annotations: { title: "Capabilities", readOnlyHint: true, openWorldHint: false },
@@ -173,6 +173,7 @@ export const TOOL_DEFS: readonly ToolDef[] = [
         capabilities: caps.capabilities,
         kiroCliVersion: caps.kiroCliVersion,
         activeSessionCount: caps.activeSessionCount,
+        server: caps.server,
       };
     },
   },
@@ -227,7 +228,7 @@ export const TOOL_DEFS: readonly ToolDef[] = [
   {
     name: "kiro_get_session",
     description:
-      "Fetch a single session the caller owns, with its linked pull requests (links), the pull requests it waits for (waits) and its prompt queue (queue: each prompt sent with whenBusy queue, with its turn id and status queued, delivered, started or failed, and the reason it failed).",
+      "Fetch a single session the caller owns, with its linked pull requests (links), the pull requests it waits for (waits) and its prompt queue (queue: each prompt sent with whenBusy queue, with its turn id and status queued, delivered, started or failed, and the reason it failed). closesOnMerge is true when the server is expected to delete the session after a linked PR merges (autoCloseOnMerge after_turn and a linked PR open or unknown): leave such a session alone. Reading it afterwards answers not found.",
     action: "read",
     inputZod: SessionIdSchema,
     annotations: { title: "Get Session", readOnlyHint: true, openWorldHint: false },

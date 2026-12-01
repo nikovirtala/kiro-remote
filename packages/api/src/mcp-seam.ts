@@ -53,6 +53,14 @@ export interface ClientSession {
   waits?: ClientWait[];
   /** The session's prompt queue, oldest first (present when the session is fetched by id). */
   queue?: ClientQueuedPrompt[];
+  /**
+   * Whether to expect the deployment to delete this session after a linked PR merges: the server's
+   * `GITHUB_AUTO_CLOSE_ON_MERGE` is `after_turn` and a linked PR is open or unknown. An
+   * expectation, not a promise: a PR closed unmerged, a failed post-merge turn, queued prompts
+   * (they defer it) and a PR still open after the merge each keep the session. Present when the
+   * session is fetched by id.
+   */
+  closesOnMerge?: boolean;
 }
 
 /** A prompt on a session's queue. `reason` says why a `failed` one will not run. */
@@ -158,6 +166,15 @@ export interface ClientCapabilities {
   capabilities: Record<string, unknown>;
   kiroCliVersion: string | null;
   activeSessionCount: number;
+  /** What the server itself does, apart from the capabilities kiro-cli publishes. */
+  server: {
+    github: {
+      /** The GitHub feature is deployed. */
+      enabled: boolean;
+      /** `after_turn`: the server deletes a session after its post-merge turn. Always `off` when GitHub is off. */
+      autoCloseOnMerge: "off" | "after_turn";
+    };
+  };
 }
 
 /** Options for the state-changing client methods. */

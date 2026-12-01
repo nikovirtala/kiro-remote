@@ -25,6 +25,7 @@ import {
   capabilities as deriveCapabilities,
   EventsQuerySchema,
   FeedQuerySchema,
+  getServerInfo,
   hasExtensionMethod,
   LaunchSessionSchema,
   LinkPullRequestSchema,
@@ -111,6 +112,8 @@ export async function getCapabilities(
     },
     kiroCliVersion: cliVersion,
     activeSessionCount,
+    // Owned by the server, not published by the bridge: separate from CONFIG#CAPS.
+    server: getServerInfo(ctx.service),
   });
 }
 

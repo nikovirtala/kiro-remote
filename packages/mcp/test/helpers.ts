@@ -242,6 +242,8 @@ export function buildInProcess(
     sleep?: (ms: number) => Promise<void>;
     /** Leave the GitHub queue out, as on a deployment without the GitHub feature. */
     noGithubQueue?: boolean;
+    /** `GITHUB_AUTO_CLOSE_ON_MERGE` as the deployment sets it (default: not set). */
+    autoCloseOnMerge?: "off" | "after_turn";
   } = {},
 ): InProcHarness {
   const ddb = new FakeDdb();
@@ -273,6 +275,7 @@ export function buildInProcess(
               },
             },
           }),
+      ...(opts.autoCloseOnMerge ? { githubAutoCloseOnMerge: opts.autoCloseOnMerge } : {}),
       newId,
       ...(opts.sleep ? { sleep: opts.sleep } : {}),
     },

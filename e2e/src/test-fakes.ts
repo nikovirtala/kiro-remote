@@ -262,6 +262,7 @@ export class FakeKiro {
         capabilities: {},
         kiroCliVersion: "3.1.0",
         activeSessionCount: 0,
+        server: { github: { enabled: false, autoCloseOnMerge: "off" } },
       }),
       kiro_list_models: () => ({ models: ["auto"], source: null }),
       kiro_launch_session: (a) =>
@@ -415,6 +416,7 @@ export class FakeKiro {
           capabilities: {},
           kiroCliVersion: "3.1.0",
           activeSessionCount: 0,
+          server: { github: { enabled: false, autoCloseOnMerge: "off" as const } },
         })),
       listModels: () => wrap("listModels", () => ({ models: ["auto"], source: null })),
       launchSession: (_p, args) => wrap("launchSession", () => this.launch(args)),

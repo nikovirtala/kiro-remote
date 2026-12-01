@@ -38,6 +38,7 @@ import {
   CognitoTokenVerifier,
   capabilities as deriveCapabilities,
   kiroCliVersion as kiroCliVersionFromInit,
+  parseAutoCloseOnMerge,
   Repository,
   SqsCommandQueue,
   SqsGithubQueue,
@@ -260,6 +261,9 @@ export function buildContextFromEnv(options: BuildContextOptions = {}): ApiConte
       ...(env.GITHUB_QUEUE_URL
         ? { githubQueue: new SqsGithubQueue({ sqs, queueUrl: env.GITHUB_QUEUE_URL }) }
         : {}),
+      // What the deployment does after the post-merge turn; kiro_capabilities and
+      // kiro_get_session report it. Ignored while the GitHub feature is off.
+      githubAutoCloseOnMerge: parseAutoCloseOnMerge(env.GITHUB_AUTO_CLOSE_ON_MERGE),
     },
     repo,
     auth: {

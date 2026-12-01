@@ -114,6 +114,60 @@ describe("POST /v1/sessions/{id}/links", () => {
   });
 });
 
+describe("GET /v1/sessions/{id}: closesOnMerge", () => {
+  async function get(
+    setting: "off" | "after_turn" | undefined,
+    prState: "open" | "merged" | "closed" | "unknown" | null,
+    withQueue = true,
+  ) {
+    const { h, repo, call } = harness(undefined, withQueue);
+    if (setting) {
+      h.ctx.service.githubAutoCloseOnMerge = setting;
+    }
+    if (prState) {
+      await repo.createLink({
+        repo: "octo/repo",
+        number: 7,
+        sessionId: "S1",
+        linkedBy: prState === "unknown" ? "manual" : "harvest",
+        prState,
+        headSha: null,
+      });
+    }
+    const res = await call({ method: "GET", path: "/v1/sessions/S1" });
+    expect(res.status).toBe(200);
+    return JSON.parse(res.body);
+  }
+
+  test("true with after_turn and an open PR", async () => {
+    expect((await get("after_turn", "open")).closesOnMerge).toBe(true);
+  });
+
+  test("true with after_turn and a manual (unknown) link", async () => {
+    expect((await get("after_turn", "unknown")).closesOnMerge).toBe(true);
+  });
+
+  test("false with after_turn and only merged or closed PRs, or none", async () => {
+    expect((await get("after_turn", "merged")).closesOnMerge).toBe(false);
+    expect((await get("after_turn", "closed")).closesOnMerge).toBe(false);
+    expect((await get("after_turn", null)).closesOnMerge).toBe(false);
+  });
+
+  test("false with the setting off or unset, and when GitHub is not deployed", async () => {
+    expect((await get("off", "open")).closesOnMerge).toBe(false);
+    expect((await get(undefined, "open")).closesOnMerge).toBe(false);
+    expect((await get("after_turn", "open", false)).closesOnMerge).toBe(false);
+  });
+
+  test("a session list does not carry it (it is read by id)", async () => {
+    const { call } = harness();
+    const res = await call({ method: "GET", path: "/v1/sessions" });
+    for (const s of JSON.parse(res.body).sessions) {
+      expect(s.closesOnMerge).toBeUndefined();
+    }
+  });
+});
+
 describe("DELETE /v1/sessions/{id}/links/{owner}/{repo}/{n}", () => {
   test("unlinks (204) and then 409s because nothing is linked", async () => {
     const { call, repo } = harness();

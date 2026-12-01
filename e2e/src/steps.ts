@@ -270,6 +270,17 @@ async function callOk(mcp: McpSession, name: string, args: Obj): Promise<Obj> {
 
 function checkCapabilities(caps: Obj, what: string): number {
   obj(caps, "capabilities", what);
+  // The server's own facts, apart from the capabilities kiro-cli publishes.
+  const github = obj(obj(caps, "server", what), "github", `${what}: server`);
+  if (typeof github.enabled !== "boolean") {
+    throw new Error(`${what}: server.github.enabled is not a boolean`);
+  }
+  if (github.autoCloseOnMerge !== "off" && github.autoCloseOnMerge !== "after_turn") {
+    throw new Error(`${what}: server.github.autoCloseOnMerge is not off or after_turn`);
+  }
+  if (!github.enabled && github.autoCloseOnMerge !== "off") {
+    throw new Error(`${what}: server.github reports autoCloseOnMerge with GitHub disabled`);
+  }
   return num(caps, "activeSessionCount", what);
 }
 
