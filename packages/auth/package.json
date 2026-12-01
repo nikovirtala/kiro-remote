@@ -13,7 +13,7 @@
     "lint": "biome check ."
   },
   "dependencies": {
-    "@aws-sdk/client-kms": "^3.1163.0",
+    "@aws-sdk/client-kms": "^3.1181.0",
     "@nikovirtala/kiro-remote-core": "workspace:*"
   },
   "peerDependencies": {

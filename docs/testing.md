@@ -459,9 +459,9 @@ them:
 - **permissions** (list and answer): cloud turns never ask;
 - **adopt**: rejected by the bridge;
 - **steer during a turn**: rejected as unsupported. (`whenBusy: "queue"` is
-  supported: the prompt runs after the turn, see [the prompt
-  queue](./mcp.md#the-prompt-queue-kiro_send_prompt-with-whenbusy). The harness does
-  not test it live.)
+  supported: the prompt runs after the turn, see
+  [the prompt queue](./mcp.md#the-prompt-queue-kiro_send_prompt-with-whenbusy).
+  The harness does not test it live.)
 
 The claude.ai connector and forced detach / catch-up stay manual checks (see
 the [live-test checklist](#live-test-checklist-lambda-direct-engine)).
