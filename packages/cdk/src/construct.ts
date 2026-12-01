@@ -593,7 +593,13 @@ export class KiroRemote extends Construct {
       memorySize: LAMBDA_MEMORY_MB,
       timeout: Duration.seconds(29),
       tracing: Tracing.ACTIVE,
-      environment: commonEnv,
+      environment: {
+        ...commonEnv,
+        // Reported by kiro_capabilities and kiro_get_session; the GitHub consumer and sweep read
+        // the same prop. The API ignores it while the GitHub feature is off. The OAuth handlers
+        // below never serve REST or MCP, so they do not get it.
+        GITHUB_AUTO_CLOSE_ON_MERGE: props.githubAutoCloseOnMerge ?? "off",
+      },
     });
 
     // The OAUTH#CODE callback handler (encrypts the Cognito token set).
