@@ -22,7 +22,12 @@
  */
 
 import type { Logger } from "./logger.ts";
-import { type SpawnFn, type SpawnSpec, StdioJsonRpcTransport } from "./transport.ts";
+import {
+  JsonRpcResponseError,
+  type SpawnFn,
+  type SpawnSpec,
+  StdioJsonRpcTransport,
+} from "./transport.ts";
 
 /** Our client identity sent on initialize. */
 export const CLIENT_INFO = { name: "kiro-remote-bridge", version: "0.0.0" } as const;
@@ -67,6 +72,30 @@ export function kasSpawnSpec(args: { env: NodeJS.ProcessEnv; apiKey: string | nu
     env: childEnv,
   };
 }
+
+/**
+ * Whether `err` is Kiro's definite answer that the remote session does not exist.
+ *
+ * kiro-cli 3.1.0's engine (KAS) loads a remote session with the service's LoadSession call. When
+ * the service answers SpaceNotFoundException or SessionNotFoundException (HTTP 404, the way a
+ * session deleted in the Kiro Web console reads) the engine's remote source returns null, and
+ * `session/load` throws its SessionNotFoundError: JSON-RPC code -32000, message
+ * `Session '<id>' not found`, no data (acp-server.js: `fetchRemoteSession`, `il`). A prompt for a
+ * session the engine does not hold fails the same way. Nothing else counts: -32000 is also the
+ * code of other engine errors (an MCP server that did not start), so the message must name this
+ * very session; a timeout, a transport error, a 5xx or throttling answer, and an "Internal error"
+ * are all transient and never match.
+ */
+export function isKiroSessionNotFound(err: unknown, kiroSessionId: string): boolean {
+  return (
+    err instanceof JsonRpcResponseError &&
+    err.code === KIRO_SESSION_NOT_FOUND_CODE &&
+    err.message === `Session '${kiroSessionId}' not found`
+  );
+}
+
+/** The JSON-RPC code of the engine's SessionNotFoundError. */
+export const KIRO_SESSION_NOT_FOUND_CODE = -32000;
 
 /** Receives every `session/update` notification: the cloud id and the update. */
 export type UpdateListener = (sessionId: string, update: unknown) => void;

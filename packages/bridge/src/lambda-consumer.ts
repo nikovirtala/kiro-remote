@@ -89,6 +89,7 @@ import {
   type NormalizedEvent,
   normalizeUpdate,
   openQueuedPrompts,
+  RECONCILE_MAX_SESSIONS,
   Repository,
   type SessionInputs,
   type SessionMetaItem,
@@ -114,7 +115,7 @@ import {
   stateOf,
   UnsupportedCloudOperationError,
 } from "./cloud-session.ts";
-import { KasEngine, kasSpawnSpec } from "./kas-engine.ts";
+import { isKiroSessionNotFound, KasEngine, kasSpawnSpec } from "./kas-engine.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import { type MetricSink, Metrics, powertoolsMetricSink } from "./metrics.ts";
 import { resolveKiroApiKey } from "./secrets.ts";
@@ -281,6 +282,7 @@ export class LambdaConsumer {
   private readonly cloud: CloudSession;
   private readonly scheduler: CatchUpScheduler | undefined;
   private readonly settler: TurnSettler;
+  private readonly commandQueue: CommandQueue | undefined;
   private readonly engineSpec: SpawnSpec;
   private readonly spawnFn?: SpawnFn;
   private readonly detachMarginMs: number;
@@ -300,6 +302,7 @@ export class LambdaConsumer {
     cloud: CloudSession;
     scheduler: CatchUpScheduler | undefined;
     settler: TurnSettler;
+    commandQueue: CommandQueue | undefined;
     engineSpec: SpawnSpec;
     spawnFn?: SpawnFn;
     detachMarginMs: number;
@@ -313,6 +316,7 @@ export class LambdaConsumer {
     this.cloud = args.cloud;
     this.scheduler = args.scheduler;
     this.settler = args.settler;
+    this.commandQueue = args.commandQueue;
     this.engineSpec = args.engineSpec;
     if (args.spawnFn) {
       this.spawnFn = args.spawnFn;
@@ -406,6 +410,7 @@ export class LambdaConsumer {
       cloud,
       scheduler,
       settler,
+      commandQueue,
       engineSpec,
       ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
       detachMarginMs: deps.detachMarginMs ?? detachMarginFromEnv(env, logger) ?? DETACH_MARGIN_MS,
@@ -589,6 +594,12 @@ export class LambdaConsumer {
         if (await this.queueAllowsDelete(command.sessionId, command.source)) {
           await this.markDeleted(command.sessionId, command.source ?? "rest");
         }
+        return;
+      case "reconcileAll":
+        await this.reconcileAll();
+        return;
+      case "reconcile":
+        await this.reconcile(command.sessionId);
         return;
       case "adopt":
         // adopt is not supported; reject it LOUDLY so it is logged + persisted
@@ -1032,6 +1043,10 @@ export class LambdaConsumer {
     rawType = "turn_failed",
     afterSeq = 0,
   ): Promise<void> {
+    if (rt.kiroSessionId && isKiroSessionNotFound(err, rt.kiroSessionId)) {
+      await this.closeDeletedExternally(rt.id, { detectedBy: "turn", error: err });
+      return;
+    }
     const failedTurnId = rt.activeTurnId;
     this.metrics.count("CloudTurnFailed");
     this.logger.error("cloud_turn_failed", { sessionId: rt.id, rawType, error: String(err) });
@@ -1148,6 +1163,12 @@ export class LambdaConsumer {
         unsubscribe();
       });
     } catch (err) {
+      if (isKiroSessionNotFound(err, msg.kiroSessionId)) {
+        // Kiro no longer has the session, so the turn will never end: close the record, which
+        // fails the turn and the queue behind it.
+        await this.closeDeletedExternally(id, { detectedBy: "catch_up", error: err });
+        return { state: "stale", eventsWritten: 0 };
+      }
       this.logger.warn("catch_up_load_failed", { ...fields, error: String(err) });
       return { state: "load_failed", eventsWritten: 0 };
     }
@@ -1219,7 +1240,7 @@ export class LambdaConsumer {
 
   /** Delete the cloud session (remote session/delete, best-effort) and mark the row deleted. */
   private async markDeleted(id: string, source: FeedSource): Promise<void> {
-    const { rt, item } = await this.refresh(id);
+    const { rt } = await this.refresh(id);
     const kiroSessionId = rt.kiroSessionId;
     if (kiroSessionId) {
       try {
@@ -1231,15 +1252,32 @@ export class LambdaConsumer {
         this.logger.warn("delete_session_engine_failed", { sessionId: id, error: String(err) });
       }
     }
+    await this.finishDelete(id, source, "session_deleted");
+  }
+
+  /**
+   * What closing a session's record takes once its cloud session is gone (deleted by the caller, or
+   * found deleted outside kiro-remote): the row is `deleted`, the runtime forgotten, the pending
+   * wakes dropped with `reason`, and the waits removed. The queued prompts were failed before.
+   */
+  private async finishDelete(
+    id: string,
+    source: FeedSource,
+    reason: "session_deleted" | "session_deleted_externally",
+  ): Promise<void> {
+    const { rt } = await this.refresh(id);
+    const kiroSessionId = rt.kiroSessionId;
     this.cloud.applyMachine(rt, { kind: "deleted" });
-    if (item) {
-      await this.repo.updateSession(id, item.version, { status: "deleted", activeTurnId: null });
-    }
+    await this.repo.patchSession(id, {
+      status: "deleted",
+      activeTurnId: null,
+      ...(reason === "session_deleted_externally" ? { deletedReason: "external" as const } : {}),
+    });
     this.runtimes.delete(id);
     if (kiroSessionId) {
       this.kiroToLocal.delete(kiroSessionId);
     }
-    await this.settler.dropPending(id, "session_deleted");
+    await this.settler.dropPending(id, reason);
     // No wait outlives its session: each goes with its own wait.removed event (docs/github.md). A
     // failure here must not fail the deletion: the scheduled sweep removes the waits of a deleted
     // session on its next run.
@@ -1250,6 +1288,133 @@ export class LambdaConsumer {
       }
     } catch (err) {
       this.logger.warn("session_waits_remove_failed", { sessionId: id, error: String(err) });
+    }
+  }
+
+  /* ------------------------ deleted outside kiro-remote --------------------- */
+
+  /**
+   * Kiro answered that the session does not exist (see {@link isKiroSessionNotFound}): it was
+   * deleted outside kiro-remote. Close the record the way a delete does, with what a client needs
+   * to see why: the turn in flight fails, every queued prompt fails with
+   * `session_deleted_externally`, a `session.info` event says so on the event log, and the session
+   * reads `deleted` with `deletedReason: "external"`. Nothing is sent to Kiro.
+   */
+  private async closeDeletedExternally(
+    id: string,
+    why: { detectedBy: "turn" | "catch_up" | "reconcile"; error: unknown },
+  ): Promise<void> {
+    const { rt, item } = await this.refresh(id);
+    if (!item || item.status === "deleted") {
+      return;
+    }
+    this.logger.warn("session_deleted_externally", {
+      sessionId: id,
+      detectedBy: why.detectedBy,
+      error: String(why.error),
+    });
+    this.metrics.count("SessionsDeletedExternally", 1, { detectedBy: why.detectedBy });
+
+    const turnId = item.activeTurnId ?? rt.activeTurnId;
+    if (turnId) {
+      await this.cloud.writeEvent(
+        rt,
+        {
+          type: "turn.failed",
+          sessionId: id,
+          turnId,
+          replay: false,
+          rawType: "session_deleted_externally",
+          failureReason: "error",
+          payload: { source: "kas-engine", reason: "session_deleted_externally" },
+        },
+        this.now(),
+      );
+      try {
+        await this.repo.finishTurn(id, turnId, {
+          status: "failed",
+          stopReason: "session_deleted_externally",
+        });
+      } catch (err) {
+        this.logger.warn("settle_turn_record_failed", {
+          sessionId: id,
+          turnId,
+          error: String(err),
+        });
+      }
+    }
+    await this.cloud.writeEvent(
+      rt,
+      {
+        type: "session.info",
+        sessionId: id,
+        turnId: null,
+        replay: false,
+        rawType: "session_deleted_externally",
+        kind: "session_deleted_externally",
+        payload: { detectedBy: why.detectedBy },
+      },
+      this.now(),
+    );
+    const failed = await failOpenQueuedPrompts(this.queueDeps, id, {
+      reason: "session_deleted_externally",
+      source: "bridge",
+    });
+    if (failed > 0) {
+      this.metrics.count("QueuedPromptsFailed", failed, { reason: "session_deleted_externally" });
+    }
+    await this.finishDelete(id, "bridge", "session_deleted_externally");
+  }
+
+  /**
+   * The scheduled reconcile, first half: send each idle session that has a Kiro session a
+   * `reconcile` command, least recently updated first and at most {@link RECONCILE_MAX_SESSIONS}.
+   * The commands are grouped by session, so each runs in order with that session's other commands,
+   * and the consumer's reserved concurrency bounds how many ask Kiro at once.
+   */
+  private async reconcileAll(): Promise<void> {
+    if (!this.commandQueue) {
+      this.logger.warn("reconcile_no_command_queue");
+      return;
+    }
+    const sessions = await this.repo.listIdleSessionsToReconcile(RECONCILE_MAX_SESSIONS);
+    const run = ulid();
+    for (const s of sessions) {
+      await this.commandQueue.enqueue({
+        kind: "reconcile",
+        sub: s.createdBy,
+        sessionId: s.id,
+        commandId: `reconcile-${run}-${s.id}`,
+      });
+    }
+    this.logger.info("reconcile_requested", { sessions: sessions.length });
+  }
+
+  /**
+   * The scheduled reconcile, second half: ask Kiro whether one idle session still exists (a
+   * `session/load`, the call a follow-up makes first). Only a definite not-found closes the record;
+   * a timeout, a transport or service error leaves it for the next run and is not retried, since
+   * the next run is the retry.
+   */
+  private async reconcile(id: string): Promise<void> {
+    const { item } = await this.refresh(id);
+    if (item?.status !== "idle" || !item.kiroSessionId) {
+      this.logger.info("reconcile_skip", { sessionId: id, status: item?.status ?? null });
+      return;
+    }
+    const kiroSessionId = item.kiroSessionId;
+    this.metrics.count("SessionsReconciled");
+    try {
+      await this.withEngine(async (engine) => {
+        await engine.initialize();
+        await engine.loadRemote(kiroSessionId, this.workspaceRoot);
+      });
+    } catch (err) {
+      if (isKiroSessionNotFound(err, kiroSessionId)) {
+        await this.closeDeletedExternally(id, { detectedBy: "reconcile", error: err });
+        return;
+      }
+      this.logger.warn("reconcile_check_failed", { sessionId: id, error: String(err) });
     }
   }
 

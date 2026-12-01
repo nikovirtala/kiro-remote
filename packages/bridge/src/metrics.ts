@@ -35,6 +35,8 @@ export const METRIC_NAMES = [
   "WakesDropped",
   "QueuedPromptsDelivered",
   "QueuedPromptsFailed",
+  "SessionsDeletedExternally",
+  "SessionsReconciled",
 ] as const;
 
 export type MetricName = (typeof METRIC_NAMES)[number];
@@ -70,6 +72,8 @@ const UNIT_FOR: Record<MetricName, MetricUnit> = {
   WakesDropped: "Count",
   QueuedPromptsDelivered: "Count",
   QueuedPromptsFailed: "Count",
+  SessionsDeletedExternally: "Count",
+  SessionsReconciled: "Count",
 };
 
 /** Thin recorder over a {@link MetricSink} that fills in the canonical unit. */

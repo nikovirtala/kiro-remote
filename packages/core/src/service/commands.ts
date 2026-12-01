@@ -89,6 +89,24 @@ export interface AdoptCommand extends CommandBase {
   kiroSessionId: string;
 }
 
+/**
+ * The scheduled reconcile (EventBridge, via the command queue): list the sessions kiro-remote holds
+ * as active and send each one a {@link ReconcileCommand}. Not about one session: it has the fixed
+ * group `reconcile` and the sub `scheduler`.
+ */
+export interface ReconcileAllCommand extends CommandBase {
+  kind: "reconcileAll";
+}
+
+/**
+ * Ask Kiro whether the session still exists, and close kiro-remote's record of it when Kiro
+ * definitely says it does not (it was deleted outside kiro-remote). Grouped by session, so it runs
+ * in order with the session's other commands.
+ */
+export interface ReconcileCommand extends CommandBase {
+  kind: "reconcile";
+}
+
 export type Command =
   | LaunchCommand
   | PromptCommand
@@ -97,7 +115,9 @@ export type Command =
   | AnswerPermissionCommand
   | SetConfigCommand
   | DeleteCommand
-  | AdoptCommand;
+  | AdoptCommand
+  | ReconcileAllCommand
+  | ReconcileCommand;
 
 /** Abstraction over the SQS FIFO queue so the service stays pure and testable. */
 export interface CommandQueue {
