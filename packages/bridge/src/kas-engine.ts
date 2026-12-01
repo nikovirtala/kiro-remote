@@ -1,7 +1,7 @@
 /**
  * The direct KAS engine client used by the Lambda bridge.
  *
- * kiro-cli 3.1.0 runs its ACP agent as a bundled Node server (KAS). kiro-cli
+ * kiro-cli 3.8.0 runs its ACP agent as a bundled Node server (KAS). kiro-cli
  * itself cannot start that server inside Lambda (its `prctl(PR_SET_PDEATHSIG)`
  * call fails with EPERM there), so the Lambda image carries the unpacked engine
  * under `/opt/kiro` and this module starts it directly, with the same command
@@ -76,11 +76,11 @@ export function kasSpawnSpec(args: { env: NodeJS.ProcessEnv; apiKey: string | nu
 /**
  * Whether `err` is Kiro's definite answer that the remote session does not exist.
  *
- * kiro-cli 3.1.0's engine (KAS) loads a remote session with the service's LoadSession call. When
+ * kiro-cli 3.8.0's engine (KAS) loads a remote session with the service's LoadSession call. When
  * the service answers SpaceNotFoundException or SessionNotFoundException (HTTP 404, the way a
  * session deleted in the Kiro Web console reads) the engine's remote source returns null, and
  * `session/load` throws its SessionNotFoundError: JSON-RPC code -32000, message
- * `Session '<id>' not found`, no data (acp-server.js: `fetchRemoteSession`, `il`). A prompt for a
+ * `Session '<id>' not found`, no data (acp-server.js: `fetchRemoteSession`). A prompt for a
  * session the engine does not hold fails the same way. Nothing else counts: -32000 is also the
  * code of other engine errors (an MCP server that did not start), so the message must name this
  * very session; a timeout, a transport error, a 5xx or throttling answer, and an "Internal error"

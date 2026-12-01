@@ -1,7 +1,7 @@
 /**
  * A Kiro cloud session deleted outside kiro-remote (in the Kiro Web console) while kiro-remote still
  * holds it as active. The engine's answer to `session/load` for such a session is the JSON-RPC
- * error -32000 `Session '<id>' not found` (kiro-cli 3.1.0, acp-server.js); the fake ACP agent
+ * error -32000 `Session '<id>' not found` (kiro-cli 3.8.0, acp-server.js); the fake ACP agent
  * answers the same. Each test drives the consumer over the in-memory table and checks what
  * kiro-remote records: the three ways it finds out (a prompt, a GitHub wake, the scheduled
  * reconcile), the queue, the waits, the cap, and that only a definite not-found counts.

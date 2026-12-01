@@ -79,7 +79,7 @@ key = "KIRO_CLI_VERSION"
 context = "kiroCliVersion"
 required = "Without it the app refuses to synthesize: it pins the kiro-cli version baked into the bridge image."
 pattern = "^\\d+\\.\\d+\\.\\d+$"
-pattern_hint = "a kiro-cli version like 3.1.0"
+pattern_hint = "a kiro-cli version like 3.8.0"
 
 [[settings.keys]]
 key = "PUBLIC_BASE_URL"
