@@ -206,6 +206,69 @@ describe("GitHub feature ON", () => {
     expect(api.Properties.Environment.Variables.GITHUB_PR_TRAILER).toBe("off");
   });
 
+  test("the API function reports the auto-close setting, whatever the feature state", () => {
+    const apiEnv = (t: Template) =>
+      (
+        functionsByLogicalIdPart(t, "ApiFn")[0][1] as {
+          Properties: { Environment: { Variables: Record<string, unknown> } };
+        }
+      ).Properties.Environment.Variables.GITHUB_AUTO_CLOSE_ON_MERGE;
+    // "off" is the default, with the GitHub feature off and on.
+    expect(apiEnv(synthStack())).toBe("off");
+    expect(apiEnv(on())).toBe("off");
+    // The same prop the consumer and sweep read.
+    const prop = { githubAutoCloseOnMerge: "after_turn" };
+    expect(apiEnv(synthStack(prop))).toBe("after_turn");
+    const t2 = synthStack({ githubAppSecretArn: SECRET_ARN, ...prop });
+    expect(apiEnv(t2)).toBe("after_turn");
+    for (const part of ["GithubConsumerFn", "GithubSweepFn"]) {
+      const fn = functionsByLogicalIdPart(t2, part)[0][1] as {
+        Properties: { Environment: { Variables: Record<string, unknown> } };
+      };
+      expect(fn.Properties.Environment.Variables.GITHUB_AUTO_CLOSE_ON_MERGE).toBe("after_turn");
+    }
+  });
+
+  test("every function that serves the REST API and MCP gets GITHUB_AUTO_CLOSE_ON_MERGE", () => {
+    const t2 = synthStack({ githubAutoCloseOnMerge: "after_turn" });
+    const integrations = t2.findResources("AWS::ApiGatewayV2::Integration");
+    const functions = t2.findResources("AWS::Lambda::Function") as Record<
+      string,
+      { Properties: { Environment: { Variables: Record<string, unknown> } } }
+    >;
+    /** The Lambda function a route is integrated with. */
+    const functionOf = (routeKey: string): string => {
+      const route = Object.values(t2.findResources("AWS::ApiGatewayV2::Route")).find(
+        (r) => (r as { Properties: { RouteKey: string } }).Properties.RouteKey === routeKey,
+      );
+      expect(route, routeKey).toBeDefined();
+      const target = JSON.stringify(
+        (route as { Properties: { Target: unknown } }).Properties.Target,
+      );
+      const integrationId = Object.keys(integrations).find((id) => target.includes(id));
+      expect(integrationId, routeKey).toBeDefined();
+      const uri = JSON.stringify(
+        (integrations[integrationId as string] as { Properties: { IntegrationUri: unknown } })
+          .Properties.IntegrationUri,
+      );
+      const fnId = Object.keys(functions).find((id) => uri.includes(`"${id}"`));
+      expect(fnId, routeKey).toBeDefined();
+      return fnId as string;
+    };
+    for (const routeKey of [
+      "ANY /v1/{proxy+}",
+      "ANY /mcp",
+      "GET /openapi.json",
+      "GET /.well-known/{proxy+}",
+    ]) {
+      const fnId = functionOf(routeKey);
+      expect(
+        functions[fnId].Properties.Environment.Variables.GITHUB_AUTO_CLOSE_ON_MERGE,
+        routeKey,
+      ).toBe("after_turn");
+    }
+  });
+
   test("cdk-nag passes with the feature on, and the synth is clean", () => {
     const app = new App();
     new KiroRemoteStack(app, "KiroRemoteStack", {
