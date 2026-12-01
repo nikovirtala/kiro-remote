@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8RPVVVE76GP2A7BQQ1W0N84
+subject: aasr2eqw
+type: commented
+at: 2026-12-01T11:46:58Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: 'Kiro''s own engine (kiro-cli 3.1.0, acp-server.js) answers session/load for a remote session the service no longer has (SpaceNotFoundException or SessionNotFoundException, HTTP 404) with SessionNotFoundError: JSON-RPC -32000, message "Session ''<id>'' not found". That matches the failure seen on 2026-11-29. Not found in the docs: how long Kiro keeps a sandbox, and whether it says so in advance; the fix therefore acts on the answer and asks again every 6 hours, not on a timer. Built: closed through the delete path as deleted with deletedReason external, queued prompts failing with session_deleted_externally, found by a turn, a catch-up or a scheduled reconcile.'
