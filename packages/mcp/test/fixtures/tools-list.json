@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "kiro_capabilities",
-      "description": "Report the control plane's advertised capabilities, the kiro-cli version, and the caller's active cloud-session count.",
+      "description": "Report the control plane's advertised capabilities, the kiro-cli version, the caller's active cloud-session count and what the server itself does (server.github: enabled, and autoCloseOnMerge, which is after_turn when the server deletes a session after its post-merge turn, so do not delete a session whose linked PR is open).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -161,7 +161,7 @@
     },
     {
       "name": "kiro_get_session",
-      "description": "Fetch a single session the caller owns, with its linked pull requests (links), the pull requests it waits for (waits) and its prompt queue (queue: each prompt sent with whenBusy queue, with its turn id and status queued, delivered, started or failed, and the reason it failed).",
+      "description": "Fetch a single session the caller owns, with its linked pull requests (links), the pull requests it waits for (waits) and its prompt queue (queue: each prompt sent with whenBusy queue, with its turn id and status queued, delivered, started or failed, and the reason it failed). closesOnMerge is true when the server is expected to delete the session after a linked PR merges (autoCloseOnMerge after_turn and a linked PR open or unknown): leave such a session alone. Reading it afterwards answers not found.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

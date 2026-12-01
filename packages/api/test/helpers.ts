@@ -278,6 +278,11 @@ export interface BuildOptions {
   /** Injectable sleep for the events long-poll. */
   sleep?: (ms: number) => Promise<void>;
   ids?: string[];
+  /**
+   * Deploy the GitHub feature (a GitHub queue) with this `GITHUB_AUTO_CLOSE_ON_MERGE`. Omit it for
+   * a deployment without the feature.
+   */
+  github?: { autoCloseOnMerge: "off" | "after_turn" };
 }
 
 /** Build a complete offline {@link ApiContext} plus test handles. */
@@ -321,6 +326,12 @@ export function buildHarness(opts: BuildOptions = {}): Harness {
       repo,
       queue,
       allowedRepos: opts.allowedRepos ?? ["*/*"],
+      ...(opts.github
+        ? {
+            githubQueue: { async send() {} },
+            githubAutoCloseOnMerge: opts.github.autoCloseOnMerge,
+          }
+        : {}),
       ...(opts.now ? { now: opts.now } : {}),
       ...(opts.sleep ? { sleep: opts.sleep } : {}),
       newId,

@@ -48,6 +48,35 @@ describe("GET /v1/capabilities", () => {
   });
 });
 
+describe("GET /v1/capabilities: server", () => {
+  const call = (h: ReturnType<typeof buildHarness>) =>
+    route(h.ctx, {
+      ...req({ method: "GET", path: "/v1/capabilities" }),
+      headers: authHeader(mintToken({})),
+    });
+
+  test("GitHub deployed with after_turn: reports it, apart from the kiro-cli caps", async () => {
+    const h = buildHarness({ github: { autoCloseOnMerge: "after_turn" } });
+    const body = JSON.parse((await call(h)).body);
+    expect(body.server).toEqual({ github: { enabled: true, autoCloseOnMerge: "after_turn" } });
+    expect(body.capabilities.server).toBeUndefined();
+  });
+
+  test("GitHub deployed with the setting off", async () => {
+    const h = buildHarness({ github: { autoCloseOnMerge: "off" } });
+    expect(JSON.parse((await call(h)).body).server).toEqual({
+      github: { enabled: true, autoCloseOnMerge: "off" },
+    });
+  });
+
+  test("GitHub not deployed: enabled false and off", async () => {
+    const h = buildHarness();
+    expect(JSON.parse((await call(h)).body).server).toEqual({
+      github: { enabled: false, autoCloseOnMerge: "off" },
+    });
+  });
+});
+
 describe("GET /v1/models", () => {
   test("reads the MODELS row from DynamoDB", async () => {
     const h = buildHarness();

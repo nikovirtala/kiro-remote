@@ -29,11 +29,17 @@ describe("HttpClient", () => {
     const { client, recorded } = clientWith({
       "GET /v1/capabilities": {
         status: 200,
-        body: { capabilities: {}, kiroCliVersion: "1.2.3", activeSessionCount: 0 },
+        body: {
+          capabilities: {},
+          kiroCliVersion: "1.2.3",
+          activeSessionCount: 0,
+          server: { github: { enabled: true, autoCloseOnMerge: "after_turn" } },
+        },
       },
     });
     const caps = await client.capabilities(P);
     expect(caps.kiroCliVersion).toBe("1.2.3");
+    expect(caps.server).toEqual({ github: { enabled: true, autoCloseOnMerge: "after_turn" } });
     expect(recorded[0].url).toBe("https://host/v1/capabilities");
     expect(recorded[0].headers.authorization).toBe("Bearer tok-123");
     // Reads carry no Idempotency-Key.

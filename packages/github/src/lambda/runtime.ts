@@ -8,6 +8,7 @@ import { SQSClient } from "@aws-sdk/client-sqs";
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import {
   GITHUB_CHECKS_DEBOUNCE_MS,
+  parseAutoCloseOnMerge,
   Repository,
   SqsCommandQueue,
   SqsGithubQueue,
@@ -50,7 +51,7 @@ export function consumerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Con
     trustedLogins: splitList(env.GITHUB_TRUSTED_LOGINS),
     agentLogins: splitList(env.GITHUB_AGENT_LOGINS),
     agentApps: KIRO_AGENT_APP_SLUGS,
-    autoCloseOnMerge: env.GITHUB_AUTO_CLOSE_ON_MERGE === "after_turn" ? "after_turn" : "off",
+    autoCloseOnMerge: parseAutoCloseOnMerge(env.GITHUB_AUTO_CLOSE_ON_MERGE),
     checksDebounceMs: GITHUB_CHECKS_DEBOUNCE_MS,
     conflictDebounceMs: GITHUB_CHECKS_DEBOUNCE_MS,
     // Tries at 0 s, 40 s and 120 s after the base moved, then give up.

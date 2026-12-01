@@ -5,6 +5,7 @@
  */
 
 import { PowertoolsObservability } from "@nikovirtala/kiro-remote-api";
+import { getServerInfo } from "@nikovirtala/kiro-remote-core";
 import { describe, expect, it } from "vitest";
 import { buildContextFromEnv } from "../src/lambda/context-from-env.ts";
 
@@ -74,6 +75,25 @@ describe("buildContextFromEnv", () => {
     expect(ctx.obs).toBeInstanceOf(PowertoolsObservability);
     // mcp is left unset here (no injected transport) so /mcp keeps the 501 seam.
     expect(ctx.mcp).toBeUndefined();
+  });
+
+  it("reads GITHUB_AUTO_CLOSE_ON_MERGE into the service, and reports it only with the GitHub queue", () => {
+    const queue = "https://sqs.eu-west-1.amazonaws.com/123/github";
+    const info = (e: Record<string, string>) =>
+      getServerInfo(buildContextFromEnv({ env: env(e), clients: clients() }).service);
+    expect(info({ GITHUB_QUEUE_URL: queue, GITHUB_AUTO_CLOSE_ON_MERGE: "after_turn" })).toEqual({
+      github: { enabled: true, autoCloseOnMerge: "after_turn" },
+    });
+    expect(info({ GITHUB_QUEUE_URL: queue, GITHUB_AUTO_CLOSE_ON_MERGE: "off" })).toEqual({
+      github: { enabled: true, autoCloseOnMerge: "off" },
+    });
+    expect(info({ GITHUB_QUEUE_URL: queue })).toEqual({
+      github: { enabled: true, autoCloseOnMerge: "off" },
+    });
+    // The construct sets the variable on every deployment; without the GitHub feature it is moot.
+    expect(info({ GITHUB_AUTO_CLOSE_ON_MERGE: "after_turn" })).toEqual({
+      github: { enabled: false, autoCloseOnMerge: "off" },
+    });
   });
 
   it("derives the Cognito JWKS URI from region + user pool id", () => {

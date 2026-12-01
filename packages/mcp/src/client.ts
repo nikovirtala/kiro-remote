@@ -32,6 +32,7 @@ import { fingerprintRequest, withIdempotentResult } from "@nikovirtala/kiro-remo
 import {
   capabilities as deriveCapabilities,
   type FeedPage,
+  getServerInfo,
   type Principal,
   type Repository,
   readEvents,
@@ -132,6 +133,7 @@ export class InProcessClient implements KiroRemoteClient {
       }) as unknown as Record<string, unknown>,
       kiroCliVersion,
       activeSessionCount,
+      server: getServerInfo(this.service),
     };
   }
 
