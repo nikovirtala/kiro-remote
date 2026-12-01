@@ -24,11 +24,11 @@
     "e2e": "pnpm --filter @nikovirtala/kiro-remote-e2e e2e"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.6",
+    "@biomejs/biome": "^2.6.9",
     "@nikovirtala/adr": "0.10.0",
     "@nikovirtala/issues": "0.10.0",
-    "@types/node": "^26.0.0",
+    "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }

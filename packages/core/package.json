@@ -14,10 +14,10 @@
     "gen:feed-schemas": "node scripts/gen-feed-schemas.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1163.0",
-    "@aws-sdk/client-s3": "^3.1163.0",
-    "@aws-sdk/client-sqs": "^3.1163.0",
-    "@aws-sdk/lib-dynamodb": "^3.1163.0",
+    "@aws-sdk/client-dynamodb": "^3.1181.0",
+    "@aws-sdk/client-s3": "^3.1181.0",
+    "@aws-sdk/client-sqs": "^3.1181.0",
+    "@aws-sdk/lib-dynamodb": "^3.1181.0",
     "aws-jwt-verify": "^5.2.1",
     "ulid": "^3.0.2",
     "zod": "^4.6.7"
