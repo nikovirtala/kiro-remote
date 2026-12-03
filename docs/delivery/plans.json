@@ -1,0 +1,28 @@
+{
+ "title": "kiro-remote delivery",
+ "source": {
+  "repo": "nikovirtala/kiro-remote",
+  "commit": "1c6f9bc",
+  "builtAt": "2026-12-03T17:03:54.792Z",
+  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/"
+ },
+ "plans": [
+  {
+   "plan": "cognito-oauth",
+   "title": "Cognito as the only authorization server for MCP clients",
+   "state": "active",
+   "finishedAt": null,
+   "intro": "Replace the OAuth facade in `packages/auth` with Cognito's own dynamic client registration and client ID metadata documents, so Cognito is the only authorization server and the facade's endpoints, KMS key and two Lambdas are gone, with no loss for claude.ai, Claude Code, Kiro CLI, IDE and Web, and `kiro-remote login`.",
+   "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/design/native-cognito-oauth.md",
+   "tasks": 29,
+   "done": 0,
+   "gates": 4,
+   "gatesMet": 0,
+   "nextGate": {
+    "id": "0",
+    "text": "Gate 0: the ADRs from tasks 0.5 are accepted, the design's status says accepted, Q-4, Q-5, Q-6 and Q-10 are answered on their issues, and Q-1, Q-2, Q-3 (phase 2), Q-7 (task 1.1) and Q-8 (task 3.1) each name the task that closes them"
+   },
+   "openPrs": 0
+  }
+ ]
+}

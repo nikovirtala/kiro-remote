@@ -15,6 +15,7 @@
     "lint": "biome check .",
     "check": "pnpm lint && pnpm build && pnpm test && pnpm verify",
     "verify": "adr verify && issues verify",
+    "board": "node docs/delivery/build-board.mjs --title \"kiro-remote delivery\" --out docs/delivery",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
     "synth": "./scripts/deploy.sh --synth",

@@ -153,6 +153,7 @@ packages/github    optional GitHub App webhook ingress, event routing, PR links
 packages/mcp       the `kiro-remote` CLI and the MCP tools/transports
 packages/cdk       the CDK app and KiroRemoteStack
 e2e                a live end-to-end harness (needs a deployed stack)
+docs/design        designs; docs/plan has the plans, docs/delivery the delivery board
 ```
 
 ## Getting help
