@@ -1,15 +1,15 @@
 {
  "title": "Cognito as the only authorization server for MCP clients",
- "plan": "cognito-oauth",
+ "plan": "native-cognito-oauth",
  "state": "active",
  "intro": "Replace the OAuth facade in `packages/auth` with Cognito's own dynamic client registration and client ID metadata documents, so Cognito is the only authorization server and the facade's endpoints, KMS key and two Lambdas are gone, with no loss for claude.ai, Claude Code, Kiro CLI, IDE and Web, and `kiro-remote login`.",
  "issue": "rvkvex1f",
  "source": {
   "repo": "nikovirtala/kiro-remote",
-  "commit": "1c6f9bc",
-  "builtAt": "2026-12-03T17:03:54.792Z",
-  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/",
-  "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/design/native-cognito-oauth.md"
+  "commit": "a35bcd8",
+  "builtAt": "2026-12-04T08:35:41.179Z",
+  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/",
+  "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/design/native-cognito-oauth.md"
  },
  "openPrs": [],
  "phases": [
@@ -19,7 +19,7 @@
    "short": "Decide",
    "intro": "Settle the questions that need a person before anything is built, record the decisions as ADRs and accept the design with its remaining questions deferred to named phases.",
    "notes": [],
-   "note": "Part of plan cognito-oauth. Design: [docs/design/native-cognito-oauth.md](docs/design/native-cognito-oauth.md).",
+   "note": "Part of plan native-cognito-oauth. Design: [docs/design/native-cognito-oauth.md](docs/design/native-cognito-oauth.md).",
    "cutover": false,
    "parallel": false,
    "tasks": [
@@ -31,7 +31,7 @@
      "statusNote": null,
      "date": null,
      "issue": "mbnkt9tj",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/mbnkt9tj-0-1-decide-whether-to-put-a-waf-rate-rule-on-the-user-pool-q.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/mbnkt9tj-0-1-decide-whether-to-put-a-waf-rate-rule-on-the-user-pool-q.md",
      "prs": [],
      "reqs": [
       "Q-4"
@@ -45,7 +45,7 @@
      "statusNote": null,
      "date": null,
      "issue": "c3253vzq",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/c3253vzq-0-2-decide-how-long-dynamically-registered-clients-live-q-5.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/c3253vzq-0-2-decide-how-long-dynamically-registered-clients-live-q-5.md",
      "prs": [],
      "reqs": [
       "Q-5"
@@ -59,7 +59,7 @@
      "statusNote": null,
      "date": null,
      "issue": "nry89chc",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/nry89chc-0-3-decide-whether-a-consent-screen-is-needed-q-6.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/nry89chc-0-3-decide-whether-a-consent-screen-is-needed-q-6.md",
      "prs": [],
      "reqs": [
       "Q-6"
@@ -73,7 +73,7 @@
      "statusNote": null,
      "date": null,
      "issue": "vs1wntn8",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/vs1wntn8-0-4-decide-how-kiro-remote-login-learns-its-client-id-q-10.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/vs1wntn8-0-4-decide-how-kiro-remote-login-learns-its-client-id-q-10.md",
      "prs": [],
      "reqs": [
       "Q-10"
@@ -87,7 +87,7 @@
      "statusNote": null,
      "date": null,
      "issue": "t6jaa1a6",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/t6jaa1a6-0-5-record-the-adrs-and-accept-the-design.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/t6jaa1a6-0-5-record-the-adrs-and-accept-the-design.md",
      "prs": [],
      "reqs": []
     }
@@ -106,7 +106,7 @@
    "short": "Build beside",
    "intro": "Build the Cognito side next to the facade: DCR, CIMD policies, the CLI and passkey clients, token validation without a client-id allow-list, the scope hints, the setting that chooses the authorization server, the cleanup Lambda, the smoke checks and the CLI and e2e support. Nothing points at Cognito yet, so users see no change.",
    "notes": [],
-   "note": "Part of plan cognito-oauth. Design: [docs/design/native-cognito-oauth.md](docs/design/native-cognito-oauth.md).",
+   "note": "Part of plan native-cognito-oauth. Design: [docs/design/native-cognito-oauth.md](docs/design/native-cognito-oauth.md).",
    "cutover": false,
    "parallel": true,
    "tasks": [
@@ -118,7 +118,7 @@
      "statusNote": null,
      "date": null,
      "issue": "rz3re99d",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/rz3re99d-1-1-turn-on-open-dynamic-client-registration-in.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/rz3re99d-1-1-turn-on-open-dynamic-client-registration-in.md",
      "prs": [],
      "reqs": [
       "NCO-3",
@@ -135,7 +135,7 @@
      "statusNote": null,
      "date": null,
      "issue": "cqrnkjx5",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/cqrnkjx5-1-2-add-the-cimd-client-and-the-cimd-policies.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/cqrnkjx5-1-2-add-the-cimd-client-and-the-cimd-policies.md",
      "prs": [],
      "reqs": [
       "NCO-6"
@@ -149,7 +149,7 @@
      "statusNote": null,
      "date": null,
      "issue": "480szjtk",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/480szjtk-1-3-add-the-passkey-and-cli-sign-in-clients-as-decided-in-0.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/480szjtk-1-3-add-the-passkey-and-cli-sign-in-clients-as-decided-in-0.md",
      "prs": [],
      "reqs": [
       "NCO-8",
@@ -165,7 +165,7 @@
      "statusNote": null,
      "date": null,
      "issue": "z9p4z8re",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/z9p4z8re-1-4-validate-tokens-without-a-client-id-allow-list.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/z9p4z8re-1-4-validate-tokens-without-a-client-id-allow-list.md",
      "prs": [],
      "reqs": [
       "NCO-7"
@@ -179,7 +179,7 @@
      "statusNote": null,
      "date": null,
      "issue": "yx2d9tdp",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/yx2d9tdp-1-5-tell-clients-which-scopes-to-request.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/yx2d9tdp-1-5-tell-clients-which-scopes-to-request.md",
      "prs": [],
      "reqs": [
       "NCO-2"
@@ -193,7 +193,7 @@
      "statusNote": null,
      "date": null,
      "issue": "yyc9814m",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/yyc9814m-1-6-add-the-setting-that-chooses-the-authorization-server.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/yyc9814m-1-6-add-the-setting-that-chooses-the-authorization-server.md",
      "prs": [],
      "reqs": [
       "NCO-1",
@@ -208,7 +208,7 @@
      "statusNote": null,
      "date": null,
      "issue": "vfrg74qr",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/vfrg74qr-1-7-delete-old-dynamically-registered-clients-on-a-schedule.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/vfrg74qr-1-7-delete-old-dynamically-registered-clients-on-a-schedule.md",
      "prs": [],
      "reqs": [
       "NCO-10"
@@ -222,7 +222,7 @@
      "statusNote": null,
      "date": null,
      "issue": "6ks1j1fz",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/6ks1j1fz-1-8-check-the-cognito-sign-in-setup-in-the-smoke-checks.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/6ks1j1fz-1-8-check-the-cognito-sign-in-setup-in-the-smoke-checks.md",
      "prs": [],
      "reqs": [
       "NCO-11"
@@ -236,7 +236,7 @@
      "statusNote": null,
      "date": null,
      "issue": "m8reaqxm",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/m8reaqxm-1-9-alarm-on-the-number-of-dynamically-registered-clients.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/m8reaqxm-1-9-alarm-on-the-number-of-dynamically-registered-clients.md",
      "prs": [],
      "reqs": [
       "NCO-13"
@@ -250,7 +250,7 @@
      "statusNote": null,
      "date": null,
      "issue": "v2fte7y6",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/v2fte7y6-1-10-put-the-waf-rate-rule-on-the-user-pool.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/v2fte7y6-1-10-put-the-waf-rate-rule-on-the-user-pool.md",
      "prs": [],
      "reqs": []
     },
@@ -262,7 +262,7 @@
      "statusNote": null,
      "date": null,
      "issue": "1xp8fqn8",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/1xp8fqn8-1-11-make-kiro-remote-login-follow-the-discovered.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/1xp8fqn8-1-11-make-kiro-remote-login-follow-the-discovered.md",
      "prs": [],
      "reqs": [
       "NCO-8"
@@ -276,7 +276,7 @@
      "statusNote": null,
      "date": null,
      "issue": "s3bhcptd",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/s3bhcptd-1-12-let-the-e2e-harness-sign-in-through-either.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/s3bhcptd-1-12-let-the-e2e-harness-sign-in-through-either.md",
      "prs": [],
      "reqs": [
       "NCO-15"
@@ -297,7 +297,7 @@
    "short": "Trial and cutover",
    "intro": "Point the protected-resource metadata at Cognito, run every supported client through it, decide the open questions from what happened and update the docs. The one phase that changes what users see; rollback is reverting task 2.1.",
    "notes": [],
-   "note": "Part of plan cognito-oauth. Design: [docs/design/native-cognito-oauth.md](docs/design/native-cognito-oauth.md).",
+   "note": "Part of plan native-cognito-oauth. Design: [docs/design/native-cognito-oauth.md](docs/design/native-cognito-oauth.md).",
    "cutover": true,
    "parallel": false,
    "tasks": [
@@ -309,7 +309,7 @@
      "statusNote": null,
      "date": null,
      "issue": "64fq9b5f",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/64fq9b5f-2-1-point-the-protected-resource-metadata-at-cognito.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/64fq9b5f-2-1-point-the-protected-resource-metadata-at-cognito.md",
      "prs": [],
      "reqs": []
     },
@@ -321,7 +321,7 @@
      "statusNote": null,
      "date": null,
      "issue": "422atgmh",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/422atgmh-2-2-run-the-supported-clients-through-cognito-and-record.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/422atgmh-2-2-run-the-supported-clients-through-cognito-and-record.md",
      "prs": [],
      "reqs": []
     },
@@ -333,7 +333,7 @@
      "statusNote": null,
      "date": null,
      "issue": "zzd6rwzz",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/zzd6rwzz-2-3-decide-the-trials-open-questions-and-record-the-open-dcr.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/zzd6rwzz-2-3-decide-the-trials-open-questions-and-record-the-open-dcr.md",
      "prs": [],
      "reqs": [
       "Q-1",
@@ -349,7 +349,7 @@
      "statusNote": null,
      "date": null,
      "issue": "05w0a9cb",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/05w0a9cb-2-4-apply-the-registration-decision.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/05w0a9cb-2-4-apply-the-registration-decision.md",
      "prs": [],
      "reqs": []
     },
@@ -361,7 +361,7 @@
      "statusNote": null,
      "date": null,
      "issue": "13q6kzs2",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/13q6kzs2-2-5-describe-the-new-sign-in-flow-in-the-docs.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/13q6kzs2-2-5-describe-the-new-sign-in-flow-in-the-docs.md",
      "prs": [],
      "reqs": [
       "NCO-14"
@@ -382,7 +382,7 @@
    "short": "Retire the facade",
    "intro": "After a soak, delete the facade's routes, Lambdas, KMS key, handlers, stored OAuth items, app client and options, and freeze the design.",
    "notes": [],
-   "note": "Part of plan cognito-oauth. Design: [docs/design/native-cognito-oauth.md](docs/design/native-cognito-oauth.md).",
+   "note": "Part of plan native-cognito-oauth. Design: [docs/design/native-cognito-oauth.md](docs/design/native-cognito-oauth.md).",
    "cutover": false,
    "parallel": false,
    "tasks": [
@@ -394,7 +394,7 @@
      "statusNote": null,
      "date": null,
      "issue": "vjskzapp",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/vjskzapp-3-1-sign-off-the-soak-q-8.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/vjskzapp-3-1-sign-off-the-soak-q-8.md",
      "prs": [],
      "reqs": [
       "Q-8"
@@ -408,7 +408,7 @@
      "statusNote": null,
      "date": null,
      "issue": "hdz7jf6z",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/hdz7jf6z-3-2-remove-the-facade-routes-lambdas-and-kms-key-from-the.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/hdz7jf6z-3-2-remove-the-facade-routes-lambdas-and-kms-key-from-the.md",
      "prs": [],
      "reqs": [
       "NCO-12"
@@ -422,7 +422,7 @@
      "statusNote": null,
      "date": null,
      "issue": "7zr4m6rt",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/7zr4m6rt-3-3-delete-the-facade-handlers-and-their-tests.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/7zr4m6rt-3-3-delete-the-facade-handlers-and-their-tests.md",
      "prs": [],
      "reqs": []
     },
@@ -434,7 +434,7 @@
      "statusNote": null,
      "date": null,
      "issue": "g4efwqsy",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/g4efwqsy-3-4-delete-the-leftover-oauth-items-from-the-table-with-a.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/g4efwqsy-3-4-delete-the-leftover-oauth-items-from-the-table-with-a.md",
      "prs": [],
      "reqs": []
     },
@@ -446,7 +446,7 @@
      "statusNote": null,
      "date": null,
      "issue": "s76rqv9p",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/s76rqv9p-3-5-remove-the-oauth-items-from-core.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/s76rqv9p-3-5-remove-the-oauth-items-from-core.md",
      "prs": [],
      "reqs": []
     },
@@ -458,7 +458,7 @@
      "statusNote": null,
      "date": null,
      "issue": "nqqkwkez",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/nqqkwkez-3-6-remove-the-facade-app-client-and-its-options.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/nqqkwkez-3-6-remove-the-facade-app-client-and-its-options.md",
      "prs": [],
      "reqs": []
     },
@@ -470,7 +470,7 @@
      "statusNote": null,
      "date": null,
      "issue": "6bj4n32b",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/1c6f9bc/docs/issues/items/6bj4n32b-3-7-freeze-the-design-and-finish-the-plan.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/6bj4n32b-3-7-freeze-the-design-and-finish-the-plan.md",
      "prs": [],
      "reqs": []
     }

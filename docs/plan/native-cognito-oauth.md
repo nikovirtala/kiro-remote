@@ -1,6 +1,6 @@
 # Plan: Cognito as the only authorization server for MCP clients
 
-Plan name: `cognito-oauth`. Design: [`docs/design/native-cognito-oauth.md`](../design/native-cognito-oauth.md). Plan issue: [rvkvex1f](../issues/items/rvkvex1f-plan-cognito-oauth-cognito-as-the-only-authorization-server.md). The tasks, their dependencies and their progress are in the issues; the delivery board shows them (see [Board](#board)). This page holds only what does not change task by task.
+Plan name: `native-cognito-oauth`. Design: [`docs/design/native-cognito-oauth.md`](../design/native-cognito-oauth.md). Plan issue: [rvkvex1f](../issues/items/rvkvex1f-plan-cognito-oauth-cognito-as-the-only-authorization-server.md). The tasks, their dependencies and their progress are in the issues; the delivery board shows them (see [Board](#board)). This page holds only what does not change task by task.
 
 ## Roadmap
 
@@ -54,11 +54,11 @@ Tasks that need Niko (label `needs-niko`): 0.1, 0.2, 0.3, 0.4, 0.5 (accepting th
 
 ## Handing the work over
 
-- **A task starts when what it reads exists,** whatever its phase. `issues ready` gives the order. Parallel tasks each get their own session and branch from `main`; pull requests are never stacked. Branch names: `cognito-oauth/<id>-<slug>`; pull request titles: `<type>(cognito-oauth/<id>): …`, in the commit style of this repository.
+- **A task starts when what it reads exists,** whatever its phase. `issues ready` gives the order. Parallel tasks each get their own session and branch from `main`; pull requests are never stacked. Branch names: `native-cognito-oauth/<id>-<slug>`; pull request titles: `<type>(native-cognito-oauth/<id>): …`, in the commit style of this repository.
 - **One task, one prompt,** written with the `coding-agent-feature-prompts` skill as a feature already chosen. It names the task id, the requirement ids (`NCO-n`), the Done when and the design section to read.
 - **The pull request shows the evidence** its Done when asks for and closes the task's issue in the same change, with a reason saying how each condition was met. It rebuilds the board's data and commits it with the close.
 - **A gate is checked, not assumed.** When a phase's last task merges, check the gate and close the phase issue with the evidence, or open the task that is missing. When gate 3 is met, close the plan issue.
 
 ## Board
 
-The delivery board in `docs/delivery/` is never served: rebuild its data with `pnpm board` after closing tasks, commit it with them, and open it locally with any static server (`npx serve docs/delivery`, then `/index.html?plan=cognito-oauth`).
+The delivery board in `docs/delivery/` is never served: rebuild its data with `pnpm board` after closing tasks, commit it with them, and open it locally with any static server (`npx serve docs/delivery`, then `/index.html?plan=native-cognito-oauth`).

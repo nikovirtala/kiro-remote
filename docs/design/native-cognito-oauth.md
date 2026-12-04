@@ -1,6 +1,6 @@
 # Design document: Native Cognito sign-in for MCP clients (DCR and CIMD), replacing the OAuth facade
 
-Status: draft, planned. Niko accepts it in task 0.5 of the plan, with these questions deferred to the phase that closes each: Q-1, Q-2 and Q-3 to the trial (plan `cognito-oauth`, phase 2), Q-7 to the first build task (phase 1), Q-8 to the soak (phase 3). Q-4, Q-5, Q-6 and Q-10 are decided in phase 0. Plan: [`docs/plan/cognito-oauth.md`](../plan/cognito-oauth.md).
+Status: draft, planned. Niko accepts it in task 0.5 of the plan, with these questions deferred to the phase that closes each: Q-1, Q-2 and Q-3 to the trial (plan `native-cognito-oauth`, phase 2), Q-7 to the first build task (phase 1), Q-8 to the soak (phase 3). Q-4, Q-5, Q-6 and Q-10 are decided in phase 0. Plan: [`docs/plan/native-cognito-oauth.md`](../plan/native-cognito-oauth.md).
 
 ## 1. Context and scope
 
