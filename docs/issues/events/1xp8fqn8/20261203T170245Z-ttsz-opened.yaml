@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8YDQH0YBKQ8MZKGRKXPTTSZ
+subject: 1xp8fqn8
+type: opened
+at: 2026-12-03T17:02:45Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 1.11 Make `kiro-remote login` follow the discovered authorization server
+  template: task
+  template_version: 1
+  parent: 0ms4z4br

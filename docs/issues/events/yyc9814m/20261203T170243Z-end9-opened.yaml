@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8YDQFGJ4XYTWRS44YZ5END9
+subject: yyc9814m
+type: opened
+at: 2026-12-03T17:02:43Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 1.6 Add the setting that chooses the authorization server
+  template: task
+  template_version: 1
+  parent: 0ms4z4br

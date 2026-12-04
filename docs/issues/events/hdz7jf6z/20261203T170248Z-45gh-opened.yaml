@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8YDQKQBETCKBMVVP3KH45GH
+subject: hdz7jf6z
+type: opened
+at: 2026-12-03T17:02:48Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 3.2 Remove the facade routes, Lambdas and KMS key from the stack
+  template: task
+  template_version: 1
+  parent: h989esre

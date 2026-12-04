@@ -54,6 +54,7 @@ Operator and user guides live under [`docs/`](./docs/):
 - [Trying the REST API](./docs/rest-api.md)
 - [Using the MCP server](./docs/mcp.md)
 - [GitHub wake (optional)](./docs/github.md)
+- [Plan: Cognito as the only authorization server](./docs/plan/native-cognito-oauth.md) and its [design](./docs/design/native-cognito-oauth.md)
 
 ## Getting help
 

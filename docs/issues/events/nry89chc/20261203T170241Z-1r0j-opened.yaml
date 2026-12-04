@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8YDQDDFGEF4FM3SZ0WK1R0J
+subject: nry89chc
+type: opened
+at: 2026-12-03T17:02:41Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 0.3 Decide whether a consent screen is needed (Q-6)
+  template: task
+  template_version: 1
+  parent: d8atwbrw
