@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M9E1DQFEHE7WTWWVBKAVH046
+subject: d7dxa29z
+type: opened
+at: 2026-12-09T18:35:32Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Redirect GET / to the README
+  template: task
+  template_version: 1

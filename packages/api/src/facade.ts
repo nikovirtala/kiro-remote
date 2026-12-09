@@ -59,6 +59,15 @@ export const PASSKEY_ADD_PATH = "/passkeys/add";
  */
 export const PASSKEY_ADDED_PATH = "/passkeys/added";
 
+/**
+ * GET /: the hostname's root serves no API, so a person (or a crawler) who
+ * opens it is sent to the project's README instead of a 404.
+ */
+export const ROOT_PATH = "/";
+
+/** Where GET / redirects. */
+export const ROOT_REDIRECT_URL = "https://github.com/nikovirtala/kiro-remote#readme";
+
 /** True when the request targets an unauthenticated passkey-add redirect. */
 export function isPasskeyAddPath(path: string): boolean {
   return path === PASSKEY_ADD_PATH;

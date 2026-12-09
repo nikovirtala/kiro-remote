@@ -727,6 +727,8 @@ export class KiroRemote extends Construct {
       integration,
     });
     this.httpApi.addRoutes({ path: "/openapi.json", methods: [HttpMethod.GET], integration });
+    // The root serves no API: it redirects to the README (see the router).
+    this.httpApi.addRoutes({ path: "/", methods: [HttpMethod.GET], integration });
     // Public redirect to the Cognito managed-login passkey registration page
     // (the invitation email links here; see the router).
     this.httpApi.addRoutes({ path: "/passkeys/add", methods: [HttpMethod.GET], integration });

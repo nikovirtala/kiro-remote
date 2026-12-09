@@ -810,6 +810,13 @@ describe("KiroRemote SES sender and passkey add route", () => {
     Annotations.fromStack(stack).hasWarning("*", Match.stringLikeRegexp("sesFromEmail"));
   });
 
+  test("routes GET / to the API (the README redirect)", () => {
+    const { template } = synthWith({});
+    template.hasResourceProperties("AWS::ApiGatewayV2::Route", {
+      RouteKey: "GET /",
+    });
+  });
+
   test("routes GET /passkeys/add to the API", () => {
     const { template } = synthWith({});
     template.hasResourceProperties("AWS::ApiGatewayV2::Route", {

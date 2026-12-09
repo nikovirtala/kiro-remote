@@ -17,7 +17,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { REGION } from "../names.ts";
 import { readPipelineContext } from "../pipeline-config.ts";
 import { PipelineStack, smokeStatements } from "../pipeline-stack.ts";
-import { CHECKS, parseResourceAttributes, UNAUTHENTICATED_MCP_PROBES } from "./checks.ts";
+import {
+  CHECKS,
+  parseResourceAttributes,
+  ROOT_REDIRECT_URL,
+  UNAUTHENTICATED_MCP_PROBES,
+} from "./checks.ts";
 
 const COMMIT = "9bb4f62677da076832417924196766b5006babdb";
 const ORIGIN = "https://kiro-remote.nikovirtala.dev";
@@ -48,6 +53,8 @@ interface World {
     tracing?: string;
   }>;
   status: Record<string, number>;
+  /** The Location header GET / answers with, if any. */
+  rootLocation?: string;
   /** What a POST to /mcp without a token gets, per protocol era. */
   mcp: Record<"legacy" | "modern", { status: number; challenge?: string }>;
 }
@@ -106,7 +113,9 @@ function healthy(): World {
       image("KiroRemoteCatchUpFn7627B437"),
       zip("KiroRemoteGithubSweepFn9A1B2C3D", { POWERTOOLS_SERVICE_NAME: "kiro-remote-github" }),
     ],
+    rootLocation: ROOT_REDIRECT_URL,
     status: {
+      "/": 301,
       "/openapi.json": 200,
       "/.well-known/oauth-protected-resource/mcp": 200,
       "/.well-known/oauth-authorization-server": 200,
@@ -276,7 +285,10 @@ function fakeAccount(w: World) {
             : {};
     return new Response(JSON.stringify(body), {
       status,
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        ...(url.pathname === "/" && w.rootLocation ? { location: w.rootLocation } : {}),
+      },
     });
   }) as typeof fetch;
   return { aws, fetch: fetchImpl, calls };
@@ -320,6 +332,27 @@ describe("the smoke checks", () => {
       },
     });
     expect(sent?.headers["mcp-name"]).toBe(JSON.parse(sent?.body ?? "{}").params.taskId);
+  });
+
+  it("fail when GET / is a 404 instead of the redirect to the README", async () => {
+    process.env.DEPLOY_COMMIT = COMMIT;
+    const w = healthy();
+    w.status["/"] = 404;
+    delete w.rootLocation;
+    const { aws, fetch } = fakeAccount(w);
+    const results = await runChecks(CHECKS, { aws, fetch });
+    const root = results.filter((r) => r.name === "GET / redirects to the README");
+    expect(root.map((r) => r.status)).toEqual(["FAIL"]);
+  });
+
+  it("fail when GET / redirects somewhere other than the README", async () => {
+    process.env.DEPLOY_COMMIT = COMMIT;
+    const w = healthy();
+    w.rootLocation = "https://example.com/";
+    const { aws, fetch } = fakeAccount(w);
+    const results = await runChecks(CHECKS, { aws, fetch });
+    const root = results.filter((r) => r.name === "GET / redirects to the README");
+    expect(root.map((r) => r.status)).toEqual(["FAIL"]);
   });
 
   it("fail when /mcp answers a tasks/get without a token", async () => {
