@@ -2,8 +2,8 @@
  * kiro-remote's smoke checks: what every deploy should show, from docs/deploy.md (the named outputs,
  * the managed-login domain and its branding, the Node 26 runtime, the Powertools configuration and
  * active tracing, the bridge's TZ, the Kiro API key that lives only in Secrets Manager) and the
- * README (the API's OpenAPI contract, the OAuth metadata, and every other route refusing a call
- * without a token). They run in the pipeline as the read-only smoke role, which cannot read session
+ * README (the API's OpenAPI contract, the OAuth metadata, the root's redirect to the README, and
+ * every other route refusing a call without a token). They run in the pipeline as the read-only smoke role, which cannot read session
  * data: no table item, no object, no log line, no secret value, no user (pipeline-stack.ts).
  *
  * Every AWS call goes through the package's read-only runner, so a check cannot change anything
@@ -31,6 +31,9 @@ export const REQUIRED_OUTPUTS = [
 ] as const;
 /** The two the stack adds when a custom domain is configured. */
 export const CUSTOM_DOMAIN_OUTPUTS = ["CustomDomainTarget", "CustomDomainHostedZoneId"] as const;
+
+/** Where GET / redirects (ROOT_REDIRECT_URL in packages/api/src/facade.ts). */
+export const ROOT_REDIRECT_URL = "https://github.com/nikovirtala/kiro-remote#readme";
 
 /** The resource attribute the deploy stamps with the commit (packages/cdk, OTEL_RESOURCE_ATTRIBUTES). */
 export const COMMIT_ATTRIBUTE = "vcs.ref.head.revision";
@@ -108,7 +111,7 @@ async function http(
   ctx: CheckContext,
   url: string,
   init: { method?: string; headers?: Record<string, string>; body?: string } = {},
-): Promise<{ status: number; json: unknown; challenge: string | null }> {
+): Promise<{ status: number; json: unknown; challenge: string | null; location: string | null }> {
   const res = await ctx.fetch(url, {
     method: init.method ?? "GET",
     ...(init.headers ? { headers: init.headers } : {}),
@@ -122,7 +125,12 @@ async function http(
   } catch {
     json = undefined;
   }
-  return { status: res.status, json, challenge: res.headers.get("www-authenticate") };
+  return {
+    status: res.status,
+    json,
+    challenge: res.headers.get("www-authenticate"),
+    location: res.headers.get("location"),
+  };
 }
 
 /**
@@ -317,6 +325,13 @@ export const CHECKS: readonly SmokeCheck[] = [
           ? "PASS"
           : "FAIL",
         `HTTP ${openapi.status}${version ? `, openapi ${String(version)}` : ""}`,
+      );
+      const root = await http(ctx, `${origin}/`);
+      ctx.add(
+        "api",
+        "GET / redirects to the README",
+        root.status === 301 && root.location === ROOT_REDIRECT_URL ? "PASS" : "FAIL",
+        `HTTP ${root.status}${root.location ? ` to ${root.location}` : ""}`,
       );
       const prm = await http(ctx, `${origin}/.well-known/oauth-protected-resource/mcp`);
       const resource = (prm.json as { resource?: unknown } | undefined)?.resource;

@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M9E1KHM8YDNYWS9GREMVEFGS
+subject: d7dxa29z
+type: closed
+at: 2026-12-09T18:38:42Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+reason: "The router answers GET / with 301 to the README before any other dispatch, unauthenticated (handler.test.ts: GET / redirects, POST / stays 404). The HTTP API has a GET / route to the API function (construct.test.ts: RouteKey GET /). The smoke check 'GET / redirects to the README' asserts the 301 and its Location on every deploy, and fails on a 404 or a different Location (checks.test.ts). pnpm check passes."
+data:
+  resolution: done

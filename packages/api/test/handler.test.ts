@@ -36,6 +36,21 @@ describe("Lambda handler over API Gateway HTTP API v2 events", () => {
     expect(h.queue.commands[0].kind).toBe("launch");
   });
 
+  test("GET / redirects unauthenticated to the README", async () => {
+    const h = buildHarness();
+    const handler = createHandler(h.ctx);
+    const result = await handler(makeEvent({ method: "GET", path: "/" }));
+    expect(result.statusCode).toBe(301);
+    expect(result.headers?.location).toBe("https://github.com/nikovirtala/kiro-remote#readme");
+  });
+
+  test("POST / is not redirected", async () => {
+    const h = buildHarness();
+    const handler = createHandler(h.ctx);
+    const result = await handler(makeEvent({ method: "POST", path: "/" }));
+    expect(result.statusCode).toBe(404);
+  });
+
   test("GET /passkeys/add redirects unauthenticated to the Cognito passkey page", async () => {
     const h = buildHarness();
     const handler = createHandler(h.ctx);

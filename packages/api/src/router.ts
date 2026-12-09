@@ -2,6 +2,7 @@
  * The HTTP API router and the Lambda entry point.
  *
  * Dispatch order:
+ *   0. GET / -- 301 to the project's README (the root serves no API).
  *   1. Unauthenticated facade endpoints (/.well-known/*, /oauth/*).
  *   2. GET /openapi.json (the public API description; unauthenticated).
  *   3. /mcp Streamable HTTP transport -- authenticate() first (401 with the
@@ -29,6 +30,8 @@ import {
   isPasskeyAddPath,
   passkeyAddedPage,
   passkeyAddUrl,
+  ROOT_PATH,
+  ROOT_REDIRECT_URL,
 } from "./facade.ts";
 import { type HttpRequest, type HttpResponse, jsonResponse, parseEvent } from "./http.ts";
 import { buildOpenApiDocument } from "./openapi.ts";
@@ -163,6 +166,11 @@ async function authenticateRequest(ctx: ApiContext, req: HttpRequest): Promise<P
 /** Route a parsed request to a response. Pure; the Lambda handler wraps it. */
 export async function route(ctx: ApiContext, req: HttpRequest): Promise<HttpResponse> {
   try {
+    // 0. The root serves no API: send a visitor to the README.
+    if (req.path === ROOT_PATH && req.method === "GET") {
+      return { status: 301, headers: { location: ROOT_REDIRECT_URL }, body: "" };
+    }
+
     // 1. Unauthenticated facade endpoints.
     if (isFacadePath(req.path)) {
       const res = await dispatchFacade(ctx, req);
