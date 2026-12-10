@@ -189,11 +189,11 @@ importers:
         specifier: ^2.6.9
         version: 2.6.9
       '@nikovirtala/adr':
-        specifier: 0.10.0
-        version: 0.10.0(zod@4.6.7)
+        specifier: 0.11.0
+        version: 0.11.0
       '@nikovirtala/issues':
-        specifier: 0.10.0
-        version: 0.10.0(zod@4.6.7)
+        specifier: 0.11.0
+        version: 0.11.0
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -960,8 +960,8 @@ packages:
     resolution: {integrity: sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q==}
     engines: {node: '>=20'}
 
-  '@nikovirtala/adr@0.10.0':
-    resolution: {integrity: sha512-jTB1phnHWzbmtOSZPA+5tuE4qMccD6ouAxUsOvjmE8lvaZrWCmhbeN+1Jt9P9BbyBn1ErEB5drzuyONjwJK7Bw==}
+  '@nikovirtala/adr@0.11.0':
+    resolution: {integrity: sha512-avCfR+B2RwEmySyZXQ1pmm+ucxJFdkeL20CglUL14cHjLLxjqWAJhD+TJGSkAVs0bHo+F9NnZSqgYr0sh8CCpg==}
     engines: {node: '>=24'}
     hasBin: true
 
@@ -970,13 +970,13 @@ packages:
     engines: {node: '>=24'}
     hasBin: true
 
-  '@nikovirtala/issues@0.10.0':
-    resolution: {integrity: sha512-LsqLNYHy1CGYlfYSymCGaAreRDrBzJEgNKXlGOsjXFipgIM1eDZSTSX/+x188UZKZdLBonXd5o17kQhz/OYhgQ==}
+  '@nikovirtala/issues@0.11.0':
+    resolution: {integrity: sha512-EmT5iwelpjLmJ4o8FbNQVrb9njNGJJ0K3EAmdYWyCIW2IRdz07H3AedJssCM6IPoHsL7UdROz7l30Dso+MSihQ==}
     engines: {node: '>=24'}
     hasBin: true
 
-  '@nikovirtala/ledger@0.19.0':
-    resolution: {integrity: sha512-U+CZzllL+GtMEQlDL7vflc4PiB205yABrVTk5UZnRmfFimWKg6QyC5SWv4r31JS8gjX0QFfJQkN79ZKi8uc0XA==}
+  '@nikovirtala/ledger@0.20.0':
+    resolution: {integrity: sha512-/vNxlN7lBQByag3wY6vBV2ZM4E+p59D118jCJoe436h7hezkgByStn09aItPQYYRnWdIGnZt2hqkyayeBMjCyw==}
     engines: {node: '>=24'}
     peerDependencies:
       fast-check: ^4.0.0
@@ -2593,14 +2593,11 @@ snapshots:
       '@modelcontextprotocol/core': 2.4.0
       zod: 4.6.7
 
-  '@nikovirtala/adr@0.10.0(zod@4.6.7)':
+  '@nikovirtala/adr@0.11.0':
     dependencies:
-      '@nikovirtala/ledger': 0.19.0(zod@4.6.7)
+      '@nikovirtala/ledger': 0.20.0
     transitivePeerDependencies:
-      - '@cfworker/json-schema'
       - fast-check
-      - supports-color
-      - zod
 
   '@nikovirtala/deployment@0.1.0':
     dependencies:
@@ -2610,26 +2607,19 @@ snapshots:
       smol-toml: 1.9.1
       zod: 4.6.7
 
-  '@nikovirtala/issues@0.10.0(zod@4.6.7)':
+  '@nikovirtala/issues@0.11.0':
     dependencies:
-      '@nikovirtala/adr': 0.10.0(zod@4.6.7)
-      '@nikovirtala/ledger': 0.19.0(zod@4.6.7)
+      '@nikovirtala/adr': 0.11.0
+      '@nikovirtala/ledger': 0.20.0
     transitivePeerDependencies:
-      - '@cfworker/json-schema'
       - fast-check
-      - supports-color
-      - zod
 
-  '@nikovirtala/ledger@0.19.0(zod@4.6.7)':
+  '@nikovirtala/ledger@0.20.0':
     dependencies:
-      '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
+      '@modelcontextprotocol/server': 2.4.0
       ajv: 8.20.0
       smol-toml: 1.9.1
       yaml: 2.9.1
-    transitivePeerDependencies:
-      - '@cfworker/json-schema'
-      - supports-color
-      - zod
 
   '@octokit/auth-app@8.3.1':
     dependencies:

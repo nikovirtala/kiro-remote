@@ -31,7 +31,7 @@ process.stdin.on("end", () => {
 # Nothing to look up without a path inside the repository; let the edit proceed.
 [ -n "$FILE" ] || exit 0
 
-OUT="$(npm exec --yes --package=@nikovirtala/adr@0.10.0 --package=@nikovirtala/issues@0.10.0 -- sh -c '
+OUT="$(npm exec --yes --package=@nikovirtala/adr@0.11.0 --package=@nikovirtala/issues@0.11.0 -- sh -c '
 adr for "$1" 2>/dev/null || true
 issues for "$1" 2>/dev/null || true
 ' sh "$FILE" 2>/dev/null || true)"

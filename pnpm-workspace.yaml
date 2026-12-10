@@ -5,9 +5,9 @@ packages:
 minimumReleaseAgeExclude:
   - "@biomejs/*"
   - "@nikovirtala/deployment@0.1.0"
-  - "@nikovirtala/adr@0.10.0"
-  - "@nikovirtala/issues@0.10.0"
-  - "@nikovirtala/ledger@0.19.0"
+  - "@nikovirtala/adr@0.11.0"
+  - "@nikovirtala/issues@0.11.0"
+  - "@nikovirtala/ledger@0.20.0"
 
 allowBuilds:
   esbuild: true

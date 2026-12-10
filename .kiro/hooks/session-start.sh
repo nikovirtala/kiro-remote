@@ -29,7 +29,7 @@ main_ref() {
 }
 SINCE="$(main_ref)"
 
-npm exec --yes --package=@nikovirtala/adr@0.10.0 --package=@nikovirtala/issues@0.10.0 -- sh -c '
+npm exec --yes --package=@nikovirtala/adr@0.11.0 --package=@nikovirtala/issues@0.11.0 -- sh -c '
 adr hooks install >/dev/null 2>&1 || true
 issues hooks install >/dev/null 2>&1 || true
 if [ -n "$1" ]; then
