@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M9K1NNGCCFDXEFQ0GD7JCTMN
+subject: 4qweh68m
+type: opened
+at: 2026-12-11T17:16:04Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  title: Serve the Tasks extension as an SDK ServerExtension
+  template: task
+  template_version: 1

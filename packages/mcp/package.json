@@ -16,13 +16,13 @@
   },
   "dependencies": {
     "@modelcontextprotocol/ext-tasks": "0.2.3",
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "@nikovirtala/kiro-remote-api": "workspace:*",
     "@nikovirtala/kiro-remote-auth": "workspace:*",
     "@nikovirtala/kiro-remote-core": "workspace:*"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/client": "2.5.0",
     "@modelcontextprotocol/sdk": "1.32.2"
   }
 }
