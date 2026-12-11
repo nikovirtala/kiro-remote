@@ -26,8 +26,9 @@ export interface McpExtension {
   /**
    * Called with every `tools/call` result before it is sent. Returns the result
    * to send in its place, or `undefined` to leave it. This stands in for the
-   * SDK's `tools/call` middleware (`ctx.use`), which 2.4.0 does not have, and is
-   * how the Tasks extension answers with a task handle.
+   * SDK's `tools/call` middleware (`ctx.use`), which 2.4.0 did not have, and is
+   * how the Tasks extension answers with a task handle. 2.5.0 has it, through
+   * `ServerExtension`. issue:4qweh68m
    */
   afterToolCall?(
     call: { name: string; args: Record<string, unknown> },
