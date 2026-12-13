@@ -6,8 +6,9 @@ description: Hand coding work on a GitHub repository to a Kiro cloud session thr
 # Handing coding work to a Kiro cloud session
 
 A Kiro cloud session is an agent working in its own sandbox on one or more GitHub
-repositories. It works on its own time: you launch it, poll its event log and read
-what it wrote. Nothing is pushed to you, so you must poll.
+repositories. It works on its own time: you launch it, wait for it and read what
+it wrote. Without the Tasks extension nothing is pushed to you, so you poll its event
+log; with it, your client waits on a task (see "Clients that support Tasks").
 
 ## The loop
 
