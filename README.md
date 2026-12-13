@@ -11,7 +11,7 @@ The part I'm most excited about: the MCP server lets a chat client such as Claud
 - read back each turn's final answer (`kiro_get_transcript`),
 - and list and delete sessions (`kiro_list_sessions`, `kiro_delete_session`). Some tools (for example cancelling a running turn) are not supported on cloud sessions; see [the MCP guide](./docs/mcp.md#the-19-tools). Every tool that changes something takes an optional `idempotencyKey`, so a retried call runs at most once in 24 hours ([details](./docs/mcp.md#retrying-safely-idempotencykey)).
 
-The server also offers a skill, `kiro-remote-sessions`, through the MCP Skills extension: it teaches the connected model the launch, wait and transcript loop, the cloud-session limits, safe retries and pull request linking, so it does not have to learn them by trial and error. Claude (web), Claude Code and VS Code Copilot load it; clients without Skills support (Claude Desktop, Kiro) get the essentials as the server's `instructions`. See [the skill and the protocol eras](./docs/mcp.md#the-skill-and-the-protocol-eras).
+The server also offers a skill, `kiro-remote-sessions`, through the MCP Skills extension: it teaches the connected model the launch, wait and transcript loop, the cloud-session limits, safe retries and pull request linking, so it does not have to learn them by trial and error. Claude and Claude Code load it; clients without Skills support, Kiro among them, get the essentials as the server's `instructions`. See [the skill and the protocol eras](./docs/mcp.md#the-skill-and-the-protocol-eras).
 
 Optionally, GitHub activity on a pull request the agent opened (merged, closed, changes requested, a comment from you, failing checks) can wake the session with a new turn: see [GitHub wake](./docs/github.md).
 

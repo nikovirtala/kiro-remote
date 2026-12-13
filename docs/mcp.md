@@ -442,11 +442,14 @@ linking and waiting for pull requests, and the asynchronous delete. It uses the
 [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview)
 (`io.modelcontextprotocol/skills`, SEP-2640): a client that supports it finds
 the skill with `skills/list` and loads `skill://kiro-remote-sessions/SKILL.md`
-and the files under `references/` when it needs them. Claude (web), Claude Code
-and VS Code Copilot support the extension; Claude Desktop and Kiro do not, and
-get a short `instructions` text instead (in `initialize` and `server/discover`,
-under 600 characters) that names the loop, `whenBusy: "queue"`, idempotency keys
-and the skill URI.
+and the files under `references/` when it needs them. Claude and Claude Code
+load served skills (a public beta, [announced on 24 November
+2026](https://claude.com/resources/articles/skills-over-mcp-tasks-and-more); the
+[ext-skills host list](https://github.com/modelcontextprotocol/ext-skills/blob/main/docs/implementations.md)
+tracks other clients). Clients without the extension, Kiro among them, get a
+short `instructions` text instead (in `initialize` and `server/discover`, at
+most 680 characters, a limit `skills.test.ts` holds) that names the loop,
+`whenBusy: "queue"`, idempotency keys and the skill URI.
 
 - **Where it lives.** One folder per skill under
   [`packages/mcp/skills`](../packages/mcp/skills), each with a `SKILL.md`

@@ -1,6 +1,6 @@
 /**
  * The `instructions` returned in `initialize` and `server/discover`. Clients
- * that do not support the Skills extension (Claude Desktop, Kiro) rely on this
+ * that do not support the Skills extension (Kiro among them) rely on this
  * text alone, so it carries the loop, the follow-up rule, the Tasks note and the retry rule. Keep it
  * short: clients put it in every prompt.
  */
