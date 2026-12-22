@@ -117,13 +117,17 @@ known, usable password.
 
 After every sign-in one page comes before the assistant gets access:
 
-> **Connect Claude (claude.ai)**
+> **Connect Claude**
 > as work@example.com
+>
+> Sends you on to **claude.ai**
 >
 > Kiro key: none yet `[ ksk_… ]`
 >
 > `[ Connect ]` Not you? Sign out
 
+- **Check where it sends you.** An application chooses its own name, but not that address.
+  If you don't know it, close the page.
 - **The first time,** paste the login's Kiro API key (from
   [app.kiro.dev](https://app.kiro.dev) → **API Keys**) and choose **Connect**. A login
   without a key cannot be connected.

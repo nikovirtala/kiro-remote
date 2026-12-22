@@ -79,8 +79,10 @@ Today the browser goes from the assistant to the OAuth facade, to the sign-in at
 
 A **connect page** goes between the sign-in and the assistant, for every connection:
 
-> **Connect Claude (claude.ai)**
+> **Connect Claude**
 > as work@example.com
+>
+> Sends you on to **claude.ai**
 >
 > Kiro key: none yet `[ ksk_…            ]`
 >
@@ -88,7 +90,7 @@ A **connect page** goes between the sign-in and the assistant, for every connect
 
 For a login that has a key, the page says when it was stored, and the field is there to replace it. **Connect** stores the key if one was entered and finishes the connection. A login without a key cannot be connected.
 
-So one page does four things: it shows the login before anything is connected, asks for the key, replaces it later, and shows which application gets access. There is no other place to enter a key. An assistant that needs a new key, or that was connected before this existed, is connected again.
+So one page does four things: it shows the login before anything is connected, asks for the key, replaces it later, and shows which application gets access. An application chooses its own name, so the address it sends the browser to stands apart from the name, in a sentence of its own. There is no other place to enter a key. An assistant that needs a new key, or that was connected before this existed, is connected again.
 
 ```mermaid
 sequenceDiagram
@@ -224,7 +226,7 @@ The rollback would work if `deploy.toml` kept the old entry, unused, until the f
 
 **A new login.** `work@example.com` is invited. The assistant at work is connected, and the person signs in with that address.
 
-- Result: the page says "Connect Claude (claude.ai) as work@example.com" and asks for the Kiro key. After Connect the assistant is connected, and its first session runs with that key. A second assistant connected with the same login shows the page without asking for a key.
+- Result: the page says "Connect Claude as work@example.com", that it sends the browser on to claude.ai, and asks for the Kiro key. After Connect the assistant is connected, and its first session runs with that key. A second assistant connected with the same login shows the page without asking for a key.
 
 **The browser remembers another login.** The person connected the assistant at home as `me@example.com` half an hour ago, and now connects the one for work in the same browser.
 
