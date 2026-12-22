@@ -805,7 +805,8 @@ reason. A session whose login has no key can still be deleted, but it may remain
 Kiro: delete it in the Kiro Web console.
 
 **To replace a key,** connect the assistant again and enter the new one. It applies to
-the next command. **To take a key away,** delete the secret:
+the next command. It has to be a key of the same Kiro account: with another one the login's
+open sessions are not found, and their records are closed. **To take a key away,** delete the secret:
 
 ```bash
 aws secretsmanager list-secrets --region eu-north-1 \
@@ -821,12 +822,16 @@ Never commit or echo a real key; use the placeholder `ksk_xxxxxxxx` in notes.
 Earlier versions ran every session with one key, named by `KIRO_API_KEY_SECRET_ARN`.
 That setting is gone, and nothing takes its place.
 
-1. Before the deploy, see that `kiro_list_sessions` shows no `running` session. A turn
+1. Before the deploy, see that the region has room for 30 reserved executions (AWS keeps
+   100 unreserved), and that `kiro_list_sessions` shows no `running` session. A turn
    that is followed by the catch-up function at that moment can no longer read its key
    and stays `running` until the session is deleted.
 2. Deploy.
-3. Connect an assistant again with the login you have, and paste the key its sessions
-   were launched with. They go on from there. Until then nothing runs for that login.
+3. Right after it, connect an assistant again with the login you have, and paste a key of
+   the Kiro account its sessions were launched with. They go on from there. With a key of
+   another account Kiro does not find them, and kiro-remote closes their records, which
+   cannot be undone. Until a key is entered nothing runs for that login: a GitHub wake is
+   used up, and a deleted session remains in Kiro.
 4. Delete the old secret and the old line in `deploy.env`.
 
 A deploy from the commit before needs the old setting again, so the pipeline cannot

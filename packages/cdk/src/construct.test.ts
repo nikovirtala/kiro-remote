@@ -481,6 +481,22 @@ describe("KiroRemote Lambda bridge", () => {
     t = synth().template;
   });
 
+  test("maxCloudSessions sets the consumer's reserved concurrency", () => {
+    const stack = new Stack(new App(), "S", {
+      env: { account: "111111111111", region: "eu-west-1" },
+    });
+    new KiroRemote(stack, "KiroRemote", {
+      publicBaseUrl: "https://kiro.example.com",
+      cognitoDomainPrefix: "kiro-remote-test",
+      allowedRepos: ["acme/*"],
+      maxCloudSessions: 12,
+    });
+    Template.fromStack(stack).hasResourceProperties("AWS::Lambda::Function", {
+      Timeout: 900,
+      ReservedConcurrentExecutions: 12,
+    });
+  });
+
   test("provisions the arm64 DockerImageFunction consumer wired to the FIFO queue", () => {
     // Two container-image functions: the SQS consumer + the caps publisher.
     const images = imageFunctions(t);

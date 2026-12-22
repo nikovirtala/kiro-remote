@@ -128,7 +128,8 @@ After every sign-in one page comes before the assistant gets access:
   [app.kiro.dev](https://app.kiro.dev) → **API Keys**) and choose **Connect**. A login
   without a key cannot be connected.
 - **After that,** the page says since when there is a key. Choose **Connect**, or paste
-  another key to replace it.
+  another key of the same Kiro account to replace it. With a key of another account the
+  login's open sessions are lost ([why](./deploy.md#4-kiro-api-keys)).
 - **The wrong login?** Cognito keeps a browser signed in for an hour, so the page can
   show the login you used last. Choose **Not you? Sign out**, connect again and sign in
   as the other one.

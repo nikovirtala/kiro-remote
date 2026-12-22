@@ -114,7 +114,7 @@ import {
   stateOf,
   UnsupportedCloudOperationError,
 } from "./cloud-session.ts";
-import { type EngineHome, withEngineHome } from "./engine-home.ts";
+import { type EngineHome, EngineHomeError, withEngineHome } from "./engine-home.ts";
 import { isKiroSessionNotFound, KasEngine, kasSpawnSpec } from "./kas-engine.ts";
 import {
   KIRO_KEY_UNAVAILABLE,
@@ -465,13 +465,16 @@ export class LambdaConsumer {
 
   /**
    * Start an engine with `apiKey` in a new, empty directory, run `fn` against it, and always stop
-   * it and delete the directory.
+   * it and delete the directory. When the directory cannot be made, `notStarted` gets the error in
+   * place of `fn`: a command that has changed the session by then has to settle it, since a retry
+   * would take it for one that is running.
    */
   private async withEngine<T>(
     apiKey: string,
     fn: (engine: KasEngine, home: EngineHome) => Promise<T>,
+    notStarted?: (err: EngineHomeError) => Promise<T>,
   ): Promise<T> {
-    return withEngineHome(this.workspaceRoot, this.logger, async (home) => {
+    const run = withEngineHome(this.workspaceRoot, this.logger, async (home) => {
       const engine = new KasEngine({
         spec: kasSpawnSpec({ env: this.env, apiKey, home }),
         ...(this.spawnFn ? { spawnFn: this.spawnFn } : {}),
@@ -484,6 +487,14 @@ export class LambdaConsumer {
         await engine.stop();
       }
     });
+    return notStarted
+      ? run.catch((err: unknown) => {
+          if (err instanceof EngineHomeError) {
+            return notStarted(err);
+          }
+          throw err;
+        })
+      : run;
   }
 
   /**
@@ -675,47 +686,51 @@ export class LambdaConsumer {
       repoCount: args.repos.length,
     });
 
-    await this.withEngine(apiKey, async (engine, home) => {
-      let kiroSessionId: string;
-      try {
-        await engine.initialize();
-        kiroSessionId = await engine.newCloudSession({
-          cwd: home.workspace,
-          repos: args.repos,
-        });
-      } catch (err) {
-        await this.failLaunch(rt, err);
-        return;
-      }
+    await this.withEngine(
+      apiKey,
+      async (engine, home) => {
+        let kiroSessionId: string;
+        try {
+          await engine.initialize();
+          kiroSessionId = await engine.newCloudSession({
+            cwd: home.workspace,
+            repos: args.repos,
+          });
+        } catch (err) {
+          await this.failLaunch(rt, err);
+          return;
+        }
 
-      rt.kiroSessionId = kiroSessionId;
-      this.kiroToLocal.set(kiroSessionId, id);
-      this.cloud.applyMachine(rt, { kind: "provisioned" });
-      this.cloud.applyMachine(rt, { kind: "prompt.sent" });
-      rt.activeTurnId = turnId;
-      const current = await this.repo.getSession(id);
-      if (current) {
-        await this.repo.patchSession(id, {
-          status: rt.machine.session,
-          activeTurnId: turnId,
-          kiroSessionId,
-          model: args.model ?? current.model,
-          mode: args.mode ?? current.mode,
-          effort: args.effort ?? current.effort,
-        });
-      }
-      this.metrics.count("SessionsLaunched");
-      this.metrics.count("LaunchPath", 1, { path: "engine" });
-      this.logger.info("session_launched", { sessionId: id, path: "engine", kiroSessionId });
+        rt.kiroSessionId = kiroSessionId;
+        this.kiroToLocal.set(kiroSessionId, id);
+        this.cloud.applyMachine(rt, { kind: "provisioned" });
+        this.cloud.applyMachine(rt, { kind: "prompt.sent" });
+        rt.activeTurnId = turnId;
+        const current = await this.repo.getSession(id);
+        if (current) {
+          await this.repo.patchSession(id, {
+            status: rt.machine.session,
+            activeTurnId: turnId,
+            kiroSessionId,
+            model: args.model ?? current.model,
+            mode: args.mode ?? current.mode,
+            effort: args.effort ?? current.effort,
+          });
+        }
+        this.metrics.count("SessionsLaunched");
+        this.metrics.count("LaunchPath", 1, { path: "engine" });
+        this.logger.info("session_launched", { sessionId: id, path: "engine", kiroSessionId });
 
-      // The launch turn is the session's first turn.
-      await this.cloud.recordTurnStart(rt, turnId, args.prompt, USER_TRIGGER);
-      if (args.turnId) {
-        // The turn row is the record from here on; the queue entry says it started.
-        await this.repo.startQueuedPrompt(id, turnId);
-      }
-      await this.runTurn(rt, engine, turnId, args.prompt, { afterSeq, turnOrdinal: 1 }, opts);
-    });
+        // The launch turn is the session's first turn.
+        await this.cloud.recordTurnStart(rt, turnId, args.prompt, USER_TRIGGER);
+        if (args.turnId) {
+          // The turn row is the record from here on; the queue entry says it started.
+          await this.repo.startQueuedPrompt(id, turnId);
+        }
+        await this.runTurn(rt, engine, turnId, args.prompt, { afterSeq, turnOrdinal: 1 }, opts);
+      },
+      (err) => this.failLaunch(rt, err),
+    );
   }
 
   /**
@@ -944,27 +959,31 @@ export class LambdaConsumer {
       await this.failTurn(rt, keyError, KIRO_KEY_UNAVAILABLE, afterSeq);
       return;
     }
-    await this.withEngine(apiKey, async (engine, home) => {
-      // The load replay is history the log already holds: not recorded. Its
-      // turn count places the new turn for a later catch-up.
-      const replay: unknown[] = [];
-      const unsubscribe = engine.onUpdate((sessionId, update) => {
-        if (sessionId === cloudId) {
-          replay.push(update);
+    await this.withEngine(
+      apiKey,
+      async (engine, home) => {
+        // The load replay is history the log already holds: not recorded. Its
+        // turn count places the new turn for a later catch-up.
+        const replay: unknown[] = [];
+        const unsubscribe = engine.onUpdate((sessionId, update) => {
+          if (sessionId === cloudId) {
+            replay.push(update);
+          }
+        });
+        try {
+          await engine.initialize();
+          await engine.loadRemote(cloudId, home.workspace);
+        } catch (err) {
+          await this.failTurn(rt, err, "turn_failed", afterSeq);
+          return;
+        } finally {
+          unsubscribe();
         }
-      });
-      try {
-        await engine.initialize();
-        await engine.loadRemote(cloudId, home.workspace);
-      } catch (err) {
-        await this.failTurn(rt, err, "turn_failed", afterSeq);
-        return;
-      } finally {
-        unsubscribe();
-      }
-      const turnOrdinal = countTurnStarts(replay) + 1;
-      await this.runTurn(rt, engine, tid, prompt, { afterSeq, turnOrdinal }, opts);
-    });
+        const turnOrdinal = countTurnStarts(replay) + 1;
+        await this.runTurn(rt, engine, tid, prompt, { afterSeq, turnOrdinal }, opts);
+      },
+      (err) => this.failTurn(rt, err, "turn_failed", afterSeq),
+    );
   }
 
   /** Classify a cancel (throws UnsupportedCloudOperationError on a running turn). */

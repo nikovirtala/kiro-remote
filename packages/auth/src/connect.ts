@@ -198,6 +198,19 @@ function html(status: number, title: string, body: string): FacadeResponse {
   };
 }
 
+/**
+ * The application's name as it may stand on the page. Anyone can register one, so characters that
+ * are not visible are left out: one that turns the writing direction would also turn the host next
+ * to it into another one.
+ */
+export function displayName(clientName: string): string {
+  const visible = clientName
+    .replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return [...visible].slice(0, 80).join("") || "an application without a name";
+}
+
 /** Where the browser goes after Connect, as a person reads it. */
 function destination(redirectUri: string): string {
   const { hostname, host } = new URL(redirectUri);
@@ -218,7 +231,9 @@ function connectPage(
 ): FacadeResponse {
   const { signIn, login } = view.page;
   // The name is the application's own claim, so the host it sends the browser to stands next to it.
-  const title = `Connect ${signIn.clientName.slice(0, 80)} (${destination(signIn.redirectUri)})`;
+  // Each is set apart (bdi), so that a name in a right-to-left script does not reorder the host.
+  const name = displayName(signIn.clientName);
+  const host = destination(signIn.redirectUri);
   const since = view.status.stored && view.status.since;
   const label = view.status.stored
     ? `Kiro key: stored${since ? ` on ${since.toISOString().slice(0, 10)}` : ""}`
@@ -229,8 +244,8 @@ function connectPage(
   });
   return html(
     httpStatus,
-    title,
-    `<h1>${escapeHtml(title)}</h1>
+    `Connect to ${host}`,
+    `<h1>Connect <bdi>${escapeHtml(name)}</bdi> <bdi>(${escapeHtml(host)})</bdi></h1>
 <p>as <strong>${escapeHtml(login.email)}</strong></p>
 ${view.problem ? `<p role="alert">${escapeHtml(view.problem)}</p>` : ""}
 <form method="post" action="${CONNECT_PATH}">
