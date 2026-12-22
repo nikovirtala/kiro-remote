@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAFFGDY8SMWNZHF9H9KQMBTQ
+subject: a1c1q43y
+type: proposed
+at: 2026-12-22T18:16:37Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Run each login's sessions with its own Kiro key
+  template: nygard
+  template_version: 1
