@@ -61,6 +61,8 @@ export interface ConsumerConfig {
   wakeOnBehind: boolean;
   /** ALLOWED_REPOS: the repos a wait may name (a trailer is checked against it, as the API checks a call). */
   allowedRepos: readonly string[];
+  /** GITHUB_PR_TRAILER: a harvested pull request must name the session in its trailer. */
+  requireTrailer: boolean;
 }
 
 export interface ConsumerDeps {
@@ -744,6 +746,7 @@ export async function handleQueueMessage(
           metrics: deps.metrics,
           logger: deps.logger,
           now: deps.now,
+          requireTrailer: deps.config.requireTrailer,
         },
         message,
       );

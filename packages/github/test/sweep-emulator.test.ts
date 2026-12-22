@@ -149,6 +149,7 @@ describe.skipIf(!ENABLED)("the sweep against the AWS Emulator", () => {
         conflictDebounceMs: 120_000,
         conflictRecheckDelaysSec: [40, 80],
         wakeOnBehind: false,
+        requireTrailer: false,
         allowedRepos: ["octo/*"],
       },
       metrics: new CollectingMetrics(),

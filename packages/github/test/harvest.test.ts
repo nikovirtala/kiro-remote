@@ -51,6 +51,7 @@ function harvestDeps(w: World) {
     metrics: w.metrics,
     logger: w.deps.logger,
     now: () => w.clock.now,
+    requireTrailer: false,
   };
 }
 
@@ -414,5 +415,50 @@ describe("harvestTurn", () => {
       afterSeq: 0,
     });
     expect(await w.repo.getPrLink("octo/repo#7")).not.toBeNull();
+  });
+});
+
+describe("with the trailer on, a session links only the pull request that names it", () => {
+  const OWN = "SESSION-OF-W";
+  const line = (id: string) => `Fixes it.\n\nKiro-Remote-Session: ${id}\n`;
+
+  async function harvested(body: string | null, requireTrailer = true) {
+    const w = world();
+    w.seedSession(OWN, { repos: ["octo/repo"] });
+    await w.repo.appendEvent(OWN, {
+      turnId: "T1",
+      ts: "2026-02-01T10:00:00.000Z",
+      type: "tool.update",
+      rawType: "tool_call_update",
+      replay: false,
+      payload: { rawOutput: { output: "https://github.com/octo/repo/pull/7" } },
+    });
+    w.github.pulls.set("octo/repo#7", pull({ body }));
+    const result = await harvestTurn(
+      { ...harvestDeps(w), requireTrailer },
+      { sessionId: OWN, turnId: "T1", afterSeq: 0 },
+    );
+    return { result, link: await w.repo.getPrLink("octo/repo#7") };
+  }
+
+  it("links its own", async () => {
+    const { link } = await harvested(line(OWN));
+    expect(link).toMatchObject({ sessionId: OWN, linkedBy: "harvest" });
+  });
+
+  it.each([
+    ["another session's", line("SESSION-OF-H")],
+    ["one that names two sessions", line(OWN) + line("SESSION-OF-H")],
+    ["one without the line", "Fixes it."],
+    ["one without a body", null],
+  ])("refuses %s", async (_what, body) => {
+    const { result, link } = await harvested(body);
+    expect(link).toBeNull();
+    expect(result.rejected).toEqual([{ pr: "octo/repo#7", reason: "trailer_not_for_session" }]);
+  });
+
+  it("with the trailer off there is no line to go by", async () => {
+    const { link } = await harvested(null, false);
+    expect(link).toMatchObject({ sessionId: OWN });
   });
 });

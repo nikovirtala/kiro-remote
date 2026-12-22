@@ -200,6 +200,8 @@ describe("GitHub feature ON", () => {
     };
     expect(consumer.Properties.Environment.Variables.GITHUB_AUTO_CLOSE_ON_MERGE).toBe("after_turn");
     expect(consumer.Properties.Environment.Variables.GITHUB_WAKE_ON_BEHIND).toBe("on");
+    // The harvest goes by the same setting as the launch prompt.
+    expect(consumer.Properties.Environment.Variables.GITHUB_PR_TRAILER).toBe("off");
     const api = functionsByLogicalIdPart(t2, "ApiFn")[0][1] as {
       Properties: { Environment: { Variables: Record<string, unknown> } };
     };
