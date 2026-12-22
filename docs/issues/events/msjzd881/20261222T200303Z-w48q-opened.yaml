@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAFNKAPB64J52VTF5DEEW48Q
+subject: msjzd881
+type: opened
+at: 2026-12-22T20:03:03Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: drop the secret metadata grant from the smoke role
+  template: task
+  template_version: 1
