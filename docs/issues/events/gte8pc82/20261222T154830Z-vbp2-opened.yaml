@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAF717E01FDW7KW1RGJGVBP2
+subject: gte8pc82
+type: opened
+at: 2026-12-22T15:48:30Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Start the Kiro engine without the bridge's AWS credentials
+  template: task
+  template_version: 1
