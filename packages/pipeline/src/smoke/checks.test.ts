@@ -72,8 +72,6 @@ const image = (logicalId: string) => ({
   env: {
     POWERTOOLS_SERVICE_NAME: "kiro-remote-bridge",
     TZ: "UTC",
-    KIRO_API_KEY_SECRET_ARN:
-      "arn:aws:secretsmanager:eu-north-1:827333031966:secret:kiro-remote/kiro-api-key-x1y2z3",
     COMMAND_QUEUE_URL: "https://sqs.eu-north-1.amazonaws.com/827333031966/command.fifo",
     OTEL_RESOURCE_ATTRIBUTES: OTEL,
   },
@@ -119,6 +117,7 @@ function healthy(): World {
       "/openapi.json": 200,
       "/.well-known/oauth-protected-resource/mcp": 200,
       "/.well-known/oauth-authorization-server": 200,
+      "/oauth/connect": 400,
       "/v1/sessions": 401,
       "/mcp": 401,
     },
@@ -251,7 +250,6 @@ function fakeAccount(w: World) {
       if (!w.branding) throw new Error("An error occurred (ResourceNotFoundException)");
       return { ManagedLoginBranding: { ManagedLoginBrandingId: "b-1" } };
     }
-    if (service === "secretsmanager") return "kiro-remote/kiro-api-key";
     if (service === "sqs") return { Attributes: { ApproximateNumberOfMessages: "0" } };
     throw new Error(`unexpected call aws ${service} ${command}`);
   };
@@ -540,6 +538,13 @@ describe("the smoke checks", () => {
       "a 401 from /mcp that does not name the resource metadata",
       (w: World) => {
         w.mcp.modern = { status: 401, challenge: "Bearer" };
+      },
+      "api",
+    ],
+    [
+      "a connect page that is not there",
+      (w: World) => {
+        w.status["/oauth/connect"] = 404;
       },
       "api",
     ],

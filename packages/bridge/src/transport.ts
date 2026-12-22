@@ -23,8 +23,13 @@ import type { Logger } from "./logger.ts";
 export interface SpawnSpec {
   command: string;
   args: string[];
-  /** Extra env merged over process.env for the child. */
-  env?: Record<string, string>;
+  /**
+   * The child's whole environment. It inherits nothing: the function's own variables include its
+   * AWS credentials.
+   */
+  env: Record<string, string>;
+  /** The child's working directory. */
+  cwd?: string;
 }
 
 /** Injectable spawner so tests substitute a fake ACP agent. */
@@ -36,7 +41,8 @@ const STDERR_TAIL_LIMIT = 8 * 1024;
 export const defaultSpawn: SpawnFn = (spec) =>
   spawn(spec.command, spec.args, {
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, ...(spec.env ?? {}) },
+    env: spec.env,
+    ...(spec.cwd ? { cwd: spec.cwd } : {}),
   }) as ChildProcessWithoutNullStreams;
 
 /** An incoming agent-to-client request that must be answered. */

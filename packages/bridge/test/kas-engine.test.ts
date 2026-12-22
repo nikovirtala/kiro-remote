@@ -4,6 +4,7 @@
  */
 
 import { describe, expect, test } from "vitest";
+import type { EngineHome } from "../src/engine-home.ts";
 import {
   CLIENT_INFO,
   KAS_NODE_PATH,
@@ -22,7 +23,7 @@ function engineFor(scenario: unknown, rpcTimeoutMs?: number) {
   const logger = createLogger({ level: "debug", sink: (l) => logLines.push(l) });
   const spawner = fakeAgentSpawner([scenario]);
   const engine = new KasEngine({
-    spec: kasSpawnSpec({ env: {}, apiKey: "ksk_test_key" }),
+    spec: kasSpawnSpec({ env: {}, apiKey: "ksk_test_key", home: HOME }),
     spawnFn: spawner.spawnFn,
     logger,
     ...(rpcTimeoutMs !== undefined ? { rpcTimeoutMs } : {}),
@@ -34,49 +35,66 @@ function update(sessionUpdate: string, extra: Record<string, unknown> = {}) {
   return { kind: "notify", method: "session/update", params: { sessionUpdate, ...extra } };
 }
 
+const HOME: EngineHome = {
+  root: "/e",
+  home: "/e/home",
+  kiroHome: "/e/home/.kiro",
+  workspace: "/e/workspace",
+  tmp: "/e/tmp",
+};
+
 describe("kasSpawnSpec", () => {
-  test("defaults to the image paths and the app endpoint", () => {
-    const spec = kasSpawnSpec({ env: {}, apiKey: "ksk_test_key" });
+  test("defaults to the image paths and the app endpoint, in the directories it is given", () => {
+    const spec = kasSpawnSpec({ env: {}, apiKey: "ksk_test_key", home: HOME });
     expect(spec.command).toBe(KAS_NODE_PATH);
     expect(spec.args).toEqual([
       "--experimental-wasm-modules",
       KAS_SERVER_PATH,
       "--transport=stdio",
     ]);
-    expect(spec.env).toMatchObject({
-      HOME: "/tmp",
-      KIRO_HOME: "/tmp/.kiro",
+    expect(spec.cwd).toBe("/e/workspace");
+    expect(spec.env).toEqual({
+      HOME: "/e/home",
+      KIRO_HOME: "/e/home/.kiro",
+      TMPDIR: "/e/tmp",
+      KIRO_API_KEY: "ksk_test_key",
       CLOUD_CONFIG_ENDPOINT: KIRO_APP_ENDPOINT,
       KIRO_REMOTE_SESSIONS_ENDPOINT: KIRO_APP_ENDPOINT,
       NODE_USE_SYSTEM_CA: "1",
       KIRO_LOG_LEVEL: "debug",
     });
-    expect(spec.env?.KIRO_API_KEY === "ksk_test_key").toBe(true);
   });
 
-  test("reads overrides from env", () => {
+  test("takes only what it knows from the function's variables", () => {
     const spec = kasSpawnSpec({
       env: {
         KAS_NODE: "/usr/local/bin/node",
         KAS_SERVER: "/srv/acp-server.js",
-        HOME: "/home/u",
         KIRO_LOG_LEVEL: "info",
+        PATH: "/bin",
+        LANG: "en_US.UTF-8",
+        TZ: ":UTC",
+        HOME: "/home/u",
+        KIRO_HOME: "/k",
+        KIRO_API_KEY: "ksk_stray",
+        AWS_ACCESS_KEY_ID: "AKIA",
+        AWS_SECRET_ACCESS_KEY: "s",
+        AWS_SESSION_TOKEN: "t",
+        TABLE_NAME: "t",
+        NODE_OPTIONS: "--require x",
       },
       apiKey: "ksk_test_key",
+      home: HOME,
     });
     expect(spec.command).toBe("/usr/local/bin/node");
     expect(spec.args[1]).toBe("/srv/acp-server.js");
-    expect(spec.env?.HOME).toBe("/home/u");
-    expect(spec.env?.KIRO_HOME).toBe("/home/u/.kiro");
-    expect(spec.env?.KIRO_LOG_LEVEL).toBe("info");
-
-    const explicitHome = kasSpawnSpec({ env: { KIRO_HOME: "/k" }, apiKey: null });
-    expect(explicitHome.env?.KIRO_HOME).toBe("/k");
-  });
-
-  test("omits KIRO_API_KEY when no key was resolved", () => {
-    const spec = kasSpawnSpec({ env: {}, apiKey: null });
-    expect(spec.env).not.toHaveProperty("KIRO_API_KEY");
+    expect(spec.env).toEqual({
+      ...kasSpawnSpec({ env: {}, apiKey: "ksk_test_key", home: HOME }).env,
+      KIRO_LOG_LEVEL: "info",
+      PATH: "/bin",
+      LANG: "en_US.UTF-8",
+      TZ: ":UTC",
+    });
   });
 });
 
@@ -241,9 +259,10 @@ describe("KasEngine", () => {
       defaultSpawn({
         command: process.execPath,
         args: ["-e", "process.stdin.resume(); setInterval(() => {}, 1000);"],
+        env: {},
       });
     const engine = new KasEngine({
-      spec: kasSpawnSpec({ env: {}, apiKey: null }),
+      spec: kasSpawnSpec({ env: {}, apiKey: "ksk_test_key", home: HOME }),
       spawnFn: silent,
       logger,
       rpcTimeoutMs: 200,

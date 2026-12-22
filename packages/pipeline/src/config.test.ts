@@ -85,7 +85,7 @@ describe("the settings schema and scripts/deploy.sh", () => {
     const dies = [...script.matchAll(/\[ -n "\$(\w+)" \] \|\| die "\1 is not set/g)].map(
       (m) => m[1] as string,
     );
-    expect(dies).toEqual(["KIRO_CLI_VERSION", "KIRO_API_KEY_SECRET_ARN"]);
+    expect(dies).toEqual(["KIRO_CLI_VERSION"]);
     const required = config.specs.filter((s) => s.required);
     for (const key of [...dies, "HOSTED_ZONE_ID"])
       expect(
@@ -121,8 +121,6 @@ describe("the settings schema and scripts/deploy.sh", () => {
     for (const s of config.specs) expect(example, s.key).toMatch(new RegExp(`^${s.key}=`, "m"));
     const env = {
       ...parseEnvFile(example),
-      KIRO_API_KEY_SECRET_ARN:
-        "arn:aws:secretsmanager:eu-north-1:827333031966:secret:kiro-remote/kiro-api-key-AbC123",
       HOSTED_ZONE_ID: "Z0123456789ABCDEFGHIJ",
       GITHUB_APP_SECRET_ARN:
         "arn:aws:secretsmanager:eu-north-1:827333031966:secret:kiro-remote/github-app-AbC123",
@@ -130,6 +128,6 @@ describe("the settings schema and scripts/deploy.sh", () => {
     expect(resolveSettings(config.specs, env).errors).toEqual([]);
     expect(
       resolveSettings(config.specs, parseEnvFile(example)).errors.map((e) => e.split(" ")[0]),
-    ).toEqual(["HOSTED_ZONE_ID", "KIRO_API_KEY_SECRET_ARN", "GITHUB_APP_SECRET_ARN"]);
+    ).toEqual(["HOSTED_ZONE_ID", "GITHUB_APP_SECRET_ARN"]);
   });
 });

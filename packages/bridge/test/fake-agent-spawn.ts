@@ -20,7 +20,7 @@ export interface FakeAgentSpawner {
 /**
  * Spawn the fake agent with `scenarios[i]` for the i-th spawn (the last
  * scenario repeats once the list runs out). The requested spec's env is kept
- * so the child sees what the code under test passes.
+ * so the child sees what the code under test passes, and nothing else.
  */
 export function fakeAgentSpawner(scenarios: unknown[]): FakeAgentSpawner {
   const specs: SpawnSpec[] = [];

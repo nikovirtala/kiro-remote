@@ -19,7 +19,7 @@ import { LambdaConsumer } from "../src/lambda-consumer.ts";
 import { createLogger } from "../src/logger.ts";
 import { CollectingMetricSink } from "../src/metrics.ts";
 import { fakeAgentSpawner } from "./fake-agent-spawn.ts";
-import { FakeDocClient, FakeS3Client } from "./fakes.ts";
+import { FakeDocClient, FakeS3Client, testKiroKeys } from "./fakes.ts";
 import { initResult } from "./scenarios.ts";
 
 const CLOUD_ID = "sess_08047063-f7b4-4ce5-b79a-2aea9a7a1d29";
@@ -132,7 +132,8 @@ async function setup(
     spawnFn: spawner.spawnFn,
     logger: createLogger({ level: "debug", sink: (l) => logLines.push(l) }),
     metricSink: metrics,
-    env: { KIRO_API_KEY: "ksk_test_key" },
+    env: {},
+    kiroKeys: testKiroKeys,
     now: () => (clock += 1),
   });
   let throwsLeft = opts.throwTimes ?? 0;

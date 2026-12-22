@@ -42,7 +42,6 @@ const requiredContextKeys = [
   "publicBaseUrl",
   "cognitoDomainPrefix",
   "allowedRepos",
-  "kiroApiKeySecretArn",
   "kiroCliVersion",
 ];
 const isBlank = (value: unknown): boolean =>
@@ -66,13 +65,6 @@ const allowedReposCtx = app.node.tryGetContext("allowedRepos") as string | strin
 const allowedRepos = Array.isArray(allowedReposCtx) ? allowedReposCtx : allowedReposCtx.split(",");
 
 const env = account && region ? { account, region } : undefined;
-
-// Full ARN of a PRE-EXISTING Secrets Manager secret holding KIRO_API_KEY
-// (ksk_). The secret is created + populated out of band and survives stack
-// rollback, so a failed deploy cannot delete the key before it can be
-// populated. Required here: without it the construct would create an EMPTY
-// secret and repoint the bridge at it.
-const kiroApiKeySecretArn = app.node.tryGetContext("kiroApiKeySecretArn") as string;
 
 // Real production assets: `-c kiroCliVersion=<ver>` (required above) builds the
 // real Lambda bridge image (Docker) AND bundles the real API Lambda code
@@ -191,7 +183,6 @@ new KiroRemoteStack(app, "KiroRemoteStack", {
     allowedRepos,
     // Kiro IDE / CLI sign in with their own CIMD document, https://kiro.dev/oauth/client-metadata.json.
     cimdAllowedHosts: ["kiro.dev"],
-    kiroApiKeySecretArn,
     ...(sesFromEmail ? { sesFromEmail } : {}),
     ...(sesVerifiedDomain ? { sesVerifiedDomain } : {}),
     ...(kiroCliVersion ? { kiroCliVersion } : {}),

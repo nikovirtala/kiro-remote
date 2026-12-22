@@ -71,7 +71,6 @@
  *    (ReportBatchItemFailures) retries only that message.
  */
 
-import { mkdir } from "node:fs/promises";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { LambdaClient } from "@aws-sdk/client-lambda";
 import { S3Client } from "@aws-sdk/client-s3";
@@ -115,13 +114,19 @@ import {
   stateOf,
   UnsupportedCloudOperationError,
 } from "./cloud-session.ts";
+import { type EngineHome, withEngineHome } from "./engine-home.ts";
 import { isKiroSessionNotFound, KasEngine, kasSpawnSpec } from "./kas-engine.ts";
+import {
+  KIRO_KEY_UNAVAILABLE,
+  type KiroKeys,
+  KiroKeyUnavailableError,
+  SecretsManagerKiroKeys,
+} from "./kiro-keys.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import { type MetricSink, Metrics, powertoolsMetricSink } from "./metrics.ts";
-import { resolveKiroApiKey } from "./secrets.ts";
 import { TurnSettler } from "./settle.ts";
 import { traced } from "./tracer.ts";
-import type { SpawnFn, SpawnSpec } from "./transport.ts";
+import type { SpawnFn } from "./transport.ts";
 
 /**
  * Detach from a running turn when less than this much invocation time is left.
@@ -219,6 +224,7 @@ export interface ConsumerDeps {
   ddb?: DynamoDBDocumentClient;
   s3?: S3Client;
   secretsManager?: SecretsManagerClient;
+  kiroKeys?: KiroKeys;
   sqs?: SQSClient;
   spawnFn?: SpawnFn;
   catchUpScheduler?: CatchUpScheduler;
@@ -283,7 +289,8 @@ export class LambdaConsumer {
   private readonly scheduler: CatchUpScheduler | undefined;
   private readonly settler: TurnSettler;
   private readonly commandQueue: CommandQueue | undefined;
-  private readonly engineSpec: SpawnSpec;
+  private readonly kiroKeys: KiroKeys;
+  private readonly env: NodeJS.ProcessEnv;
   private readonly spawnFn?: SpawnFn;
   private readonly detachMarginMs: number;
   private readonly workspaceRoot: string;
@@ -303,7 +310,8 @@ export class LambdaConsumer {
     scheduler: CatchUpScheduler | undefined;
     settler: TurnSettler;
     commandQueue: CommandQueue | undefined;
-    engineSpec: SpawnSpec;
+    kiroKeys: KiroKeys;
+    env: NodeJS.ProcessEnv;
     spawnFn?: SpawnFn;
     detachMarginMs: number;
     config: ConsumerConfig;
@@ -317,7 +325,8 @@ export class LambdaConsumer {
     this.scheduler = args.scheduler;
     this.settler = args.settler;
     this.commandQueue = args.commandQueue;
-    this.engineSpec = args.engineSpec;
+    this.kiroKeys = args.kiroKeys;
+    this.env = args.env;
     if (args.spawnFn) {
       this.spawnFn = args.spawnFn;
     }
@@ -331,9 +340,8 @@ export class LambdaConsumer {
 
   /**
    * Build the consumer: the Repository (DynamoDB + S3), Metrics, Logger, the
-   * CloudSession primitives, the catch-up scheduler, and the engine spawn
-   * spec. KIRO_API_KEY is resolved once per container and placed only in the
-   * engine's env.
+   * CloudSession primitives, the catch-up scheduler, and the reader of the
+   * logins' Kiro keys. No key is read here: each command reads its session's.
    */
   static async create(deps: ConsumerDeps): Promise<LambdaConsumer> {
     const env = deps.env ?? process.env;
@@ -344,7 +352,12 @@ export class LambdaConsumer {
     const region = deps.config.region ?? env.AWS_REGION ?? "us-east-1";
     const ddb = deps.ddb ?? DynamoDBDocumentClient.from(traced(new DynamoDBClient({ region })));
     const s3 = deps.s3 ?? traced(new S3Client({ region }));
-    const secretsManager = deps.secretsManager ?? traced(new SecretsManagerClient({ region }));
+    const kiroKeys =
+      deps.kiroKeys ??
+      new SecretsManagerKiroKeys({
+        client: deps.secretsManager ?? traced(new SecretsManagerClient({ region })),
+        logger,
+      });
 
     const repo = new Repository({
       ddb,
@@ -353,9 +366,6 @@ export class LambdaConsumer {
       bucketName: deps.config.bucketName,
       now,
     });
-
-    const apiKey = await resolveKiroApiKey({ secretsManager, logger, env });
-    const engineSpec = kasSpawnSpec({ env, apiKey });
 
     const sqs = deps.sqs ?? traced(new SQSClient({ region }));
     const scheduler =
@@ -380,16 +390,6 @@ export class LambdaConsumer {
         ? new SqsCommandQueue({ sqs, queueUrl: deps.config.commandQueueUrl })
         : undefined);
 
-    // The engine's session cwd; Lambda only allows writes under /tmp.
-    try {
-      await mkdir(deps.config.workspaceRoot, { recursive: true });
-    } catch (err) {
-      logger.warn("workspace_mkdir_failed", {
-        workspaceRoot: deps.config.workspaceRoot,
-        error: String(err),
-      });
-    }
-
     const kiroToLocal = new Map<string, string>();
     const cloud = new CloudSession({ repo, logger, metrics, now });
     const settler = new TurnSettler({
@@ -411,7 +411,8 @@ export class LambdaConsumer {
       scheduler,
       settler,
       commandQueue,
-      engineSpec,
+      kiroKeys,
+      env,
       ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
       detachMarginMs: deps.detachMarginMs ?? detachMarginFromEnv(env, logger) ?? DETACH_MARGIN_MS,
       config: deps.config,
@@ -453,19 +454,36 @@ export class LambdaConsumer {
     return { rt, item };
   }
 
-  /** Start an engine, run `fn` against it, and always stop it. */
-  private async withEngine<T>(fn: (engine: KasEngine) => Promise<T>): Promise<T> {
-    const engine = new KasEngine({
-      spec: this.engineSpec,
-      ...(this.spawnFn ? { spawnFn: this.spawnFn } : {}),
-      logger: this.logger,
+  /**
+   * The Kiro key of the login a session belongs to. The login comes from the session's record: the
+   * `sub` a command carries is not used. Throws {@link KiroKeyUnavailableError}. Callers read the
+   * key before they change anything about the session.
+   */
+  private keyOf(item: SessionMetaItem | null): Promise<string> {
+    return this.kiroKeys.forLogin(item?.createdBy);
+  }
+
+  /**
+   * Start an engine with `apiKey` in a new, empty directory, run `fn` against it, and always stop
+   * it and delete the directory.
+   */
+  private async withEngine<T>(
+    apiKey: string,
+    fn: (engine: KasEngine, home: EngineHome) => Promise<T>,
+  ): Promise<T> {
+    return withEngineHome(this.workspaceRoot, this.logger, async (home) => {
+      const engine = new KasEngine({
+        spec: kasSpawnSpec({ env: this.env, apiKey, home }),
+        ...(this.spawnFn ? { spawnFn: this.spawnFn } : {}),
+        logger: this.logger,
+      });
+      engine.start();
+      try {
+        return await fn(engine, home);
+      } finally {
+        await engine.stop();
+      }
     });
-    engine.start();
-    try {
-      return await fn(engine);
-    } finally {
-      await engine.stop();
-    }
   }
 
   /**
@@ -637,6 +655,13 @@ export class LambdaConsumer {
       await this.catchUpLeftover(item);
       return;
     }
+    let apiKey: string;
+    try {
+      apiKey = await this.keyOf(item);
+    } catch (err) {
+      await this.failLaunch(rt, err);
+      return;
+    }
     rt.launched = true;
     rt.launchStartedAt = this.now();
     rt.turnStartedAt = this.now();
@@ -650,24 +675,16 @@ export class LambdaConsumer {
       repoCount: args.repos.length,
     });
 
-    await this.withEngine(async (engine) => {
+    await this.withEngine(apiKey, async (engine, home) => {
       let kiroSessionId: string;
       try {
         await engine.initialize();
         kiroSessionId = await engine.newCloudSession({
-          cwd: this.workspaceRoot,
+          cwd: home.workspace,
           repos: args.repos,
         });
       } catch (err) {
-        // LOUD FAILURE: no cloud session. Drive the session to `failed`.
-        this.cloud.applyMachine(rt, { kind: "provision_failed" });
-        this.metrics.count("CloudLaunchFailed");
-        this.logger.error("cloud_launch_failed", { sessionId: id, error: String(err) });
-        rt.activeTurnId = null;
-        rt.turnStartedAt = null;
-        await this.repo.patchSession(id, { status: rt.machine.session, activeTurnId: null });
-        // The session is failed: any pending wake items are dropped.
-        await this.settler.settled({ sessionId: id, turnId: null, outcome: "session_failed" });
+        await this.failLaunch(rt, err);
         return;
       }
 
@@ -699,6 +716,37 @@ export class LambdaConsumer {
       }
       await this.runTurn(rt, engine, turnId, args.prompt, { afterSeq, turnOrdinal: 1 }, opts);
     });
+  }
+
+  /**
+   * LOUD FAILURE: no cloud session. Drive the session to `failed`. A login without a key is
+   * something its owner can put right, so the event log says so first.
+   */
+  private async failLaunch(rt: SessionRuntime, err: unknown): Promise<void> {
+    if (err instanceof KiroKeyUnavailableError) {
+      await this.cloud.writeEvent(
+        rt,
+        {
+          type: "session.info",
+          sessionId: rt.id,
+          turnId: null,
+          replay: false,
+          rawType: KIRO_KEY_UNAVAILABLE,
+          kind: KIRO_KEY_UNAVAILABLE,
+          payload: { error: err.message },
+        },
+        this.now(),
+      );
+    }
+    rt.launched = true;
+    this.cloud.applyMachine(rt, { kind: "provision_failed" });
+    this.metrics.count("CloudLaunchFailed");
+    this.logger.error("cloud_launch_failed", { sessionId: rt.id, error: String(err) });
+    rt.activeTurnId = null;
+    rt.turnStartedAt = null;
+    await this.repo.patchSession(rt.id, { status: rt.machine.session, activeTurnId: null });
+    // The session is failed: any pending wake items are dropped.
+    await this.settler.settled({ sessionId: rt.id, turnId: null, outcome: "session_failed" });
   }
 
   /* --------------------------- prompt / steer / cancel --------------------- */
@@ -775,7 +823,7 @@ export class LambdaConsumer {
     }
     const decision = this.cloud.classifySteer(rt, id, whenBusy, turnId, queueOpen);
     if (decision === "prompt") {
-      await this.prompt(rt, id, content, turnId, item?.eventSeq ?? 0, opts, trigger);
+      await this.prompt(rt, item, content, turnId, opts, trigger);
     } else if (decision === "reject" && trigger && turnId !== undefined) {
       await this.releaseWake(id, turnId, trigger);
     }
@@ -844,7 +892,7 @@ export class LambdaConsumer {
       await this.repo.releaseQueuedPrompt(id, turnId);
       return;
     }
-    await this.prompt(rt, id, content, turnId, item.eventSeq, opts, undefined, true);
+    await this.prompt(rt, item, content, turnId, opts, undefined, true);
   }
 
   /** Return a wake turn's inbox items to pending, or drop them when the session can no longer run. */
@@ -860,14 +908,24 @@ export class LambdaConsumer {
   /** Run a follow-up turn: load the remote session, then prompt it. */
   private async prompt(
     rt: SessionRuntime,
-    id: string,
+    item: SessionMetaItem | null,
     prompt: string,
     turnId: string | undefined,
-    afterSeq: number,
     opts: HandleOptions,
     trigger?: TurnTrigger,
     queuedPrompt = false,
   ): Promise<void> {
+    const id = rt.id;
+    const afterSeq = item?.eventSeq ?? 0;
+    // Read before anything changes. Without a key the turn still starts, and fails at once: that is
+    // how whoever sent the prompt gets to know.
+    let apiKey: string | null = null;
+    let keyError: unknown;
+    try {
+      apiKey = await this.keyOf(item);
+    } catch (err) {
+      keyError = err;
+    }
     const tid = turnId ?? ulid();
     const begun = await this.cloud.beginResume(rt, id, turnId, tid);
     if (!begun) {
@@ -882,7 +940,11 @@ export class LambdaConsumer {
       await this.failTurn(rt, new Error("no cloud session id to resume"), "turn_failed", afterSeq);
       return;
     }
-    await this.withEngine(async (engine) => {
+    if (apiKey === null) {
+      await this.failTurn(rt, keyError, KIRO_KEY_UNAVAILABLE, afterSeq);
+      return;
+    }
+    await this.withEngine(apiKey, async (engine, home) => {
       // The load replay is history the log already holds: not recorded. Its
       // turn count places the new turn for a later catch-up.
       const replay: unknown[] = [];
@@ -893,7 +955,7 @@ export class LambdaConsumer {
       });
       try {
         await engine.initialize();
-        await engine.loadRemote(cloudId, this.workspaceRoot);
+        await engine.loadRemote(cloudId, home.workspace);
       } catch (err) {
         await this.failTurn(rt, err, "turn_failed", afterSeq);
         return;
@@ -1059,7 +1121,10 @@ export class LambdaConsumer {
         replay: false,
         rawType,
         failureReason: "error",
-        payload: { source: "kas-engine", error: String(err) },
+        payload: {
+          source: "kas-engine",
+          error: err instanceof KiroKeyUnavailableError ? err.message : String(err),
+        },
       },
       this.now(),
     );
@@ -1152,14 +1217,16 @@ export class LambdaConsumer {
 
     const updates: unknown[] = [];
     try {
-      await this.withEngine(async (engine) => {
+      // Without a key this round fails like one that Kiro did not answer: the next one tries again.
+      const apiKey = await this.keyOf(item);
+      await this.withEngine(apiKey, async (engine, home) => {
         const unsubscribe = engine.onUpdate((sessionId, update) => {
           if (sessionId === msg.kiroSessionId) {
             updates.push(update);
           }
         });
         await engine.initialize();
-        await engine.loadRemote(msg.kiroSessionId, this.workspaceRoot);
+        await engine.loadRemote(msg.kiroSessionId, home.workspace);
         unsubscribe();
       });
     } catch (err) {
@@ -1240,11 +1307,12 @@ export class LambdaConsumer {
 
   /** Delete the cloud session (remote session/delete, best-effort) and mark the row deleted. */
   private async markDeleted(id: string, source: FeedSource): Promise<void> {
-    const { rt } = await this.refresh(id);
+    const { rt, item } = await this.refresh(id);
     const kiroSessionId = rt.kiroSessionId;
     if (kiroSessionId) {
       try {
-        await this.withEngine(async (engine) => {
+        const apiKey = await this.keyOf(item);
+        await this.withEngine(apiKey, async (engine) => {
           await engine.initialize();
           await engine.deleteRemote(kiroSessionId);
         });
@@ -1394,7 +1462,8 @@ export class LambdaConsumer {
    * The scheduled reconcile, second half: ask Kiro whether one idle session still exists (a
    * `session/load`, the call a follow-up makes first). Only a definite not-found closes the record;
    * a timeout, a transport or service error leaves it for the next run and is not retried, since
-   * the next run is the retry.
+   * the next run is the retry. So does a key that cannot be read. No other login's key is asked:
+   * to that one, Kiro would say that the session does not exist.
    */
   private async reconcile(id: string): Promise<void> {
     const { item } = await this.refresh(id);
@@ -1405,9 +1474,10 @@ export class LambdaConsumer {
     const kiroSessionId = item.kiroSessionId;
     this.metrics.count("SessionsReconciled");
     try {
-      await this.withEngine(async (engine) => {
+      const apiKey = await this.keyOf(item);
+      await this.withEngine(apiKey, async (engine, home) => {
         await engine.initialize();
-        await engine.loadRemote(kiroSessionId, this.workspaceRoot);
+        await engine.loadRemote(kiroSessionId, home.workspace);
       });
     } catch (err) {
       if (isKiroSessionNotFound(err, kiroSessionId)) {
@@ -1478,7 +1548,7 @@ export class LambdaConsumer {
 
 /**
  * The Lambda handler entry. The consumer is built ONCE per container (lazily,
- * on the first invocation) so the resolved API key and runtime map survive
+ * on the first invocation) so the runtime map survives
  * across warm invocations. The command queue's event-source mapping invokes
  * this handler, with ReportBatchItemFailures.
  */

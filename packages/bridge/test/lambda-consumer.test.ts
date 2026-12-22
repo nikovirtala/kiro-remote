@@ -43,7 +43,7 @@ import {
 import { createLogger, type Logger } from "../src/logger.ts";
 import { CollectingMetricSink } from "../src/metrics.ts";
 import { echoed, exited, type FakeAgentSpawner, fakeAgentSpawner } from "./fake-agent-spawn.ts";
-import { FakeDocClient, FakeS3Client } from "./fakes.ts";
+import { FakeDocClient, FakeS3Client, testKiroKeys } from "./fakes.ts";
 import { initResult } from "./scenarios.ts";
 
 const CLOUD_ID = "sess_08047063-f7b4-4ce5-b79a-2aea9a7a1d29";
@@ -188,7 +188,8 @@ async function wire(scenarios: unknown[], opts: WireOptions = {}): Promise<Wired
       ...(opts.detachMarginMs !== undefined ? { detachMarginMs: opts.detachMarginMs } : {}),
       logger,
       metricSink: metrics,
-      env: { KIRO_API_KEY: "ksk_test_key", ...opts.env },
+      env: { ...opts.env },
+      kiroKeys: testKiroKeys,
       now,
     });
 

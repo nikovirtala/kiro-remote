@@ -28,6 +28,14 @@ queued fail with reason `session_deleted_externally` (a `turn.failed` event). Th
 free again. Do not retry the prompt on that session and do not try to delete it: launch a
 new session if the work is still needed.
 
+## No Kiro key
+
+Your sessions run on the Kiro account of the login you are connected with. If the event
+log says "no Kiro key could be read for this login",
+the session or turn did not run and retrying does not help. Tell the person to connect the
+assistant to kiro-remote again: the page after the sign-in asks for the key. Then send the
+prompt again, or launch again if the session `failed`. Never ask for the key in the chat.
+
 ## Failures a tool call reports
 
 A tool that fails returns an error result (`isError: true`) with a short message:
