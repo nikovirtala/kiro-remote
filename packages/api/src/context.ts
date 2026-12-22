@@ -10,6 +10,7 @@
 import type {
   AuthorizeDeps,
   CallbackDeps,
+  ConnectDeps,
   FacadeConfig,
   RegisterDeps,
   RevokeDeps,
@@ -30,6 +31,7 @@ export interface FacadeDeps {
   config: FacadeConfig;
   authorize: AuthorizeDeps;
   callback: CallbackDeps;
+  connect: ConnectDeps;
   token: TokenDeps;
   revoke: RevokeDeps;
   register: RegisterDeps;

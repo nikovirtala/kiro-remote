@@ -42,7 +42,8 @@ flowchart TD
     created --> email["The user gets the invitation email"]
     email --> login["The user runs kiro-remote login<br/>or connects an MCP client"]
     login --> otp["Managed login: sign in with an email code"]
-    otp --> add["Open /passkeys/add and register a passkey"]
+    otp --> key["Connect page: enter the Kiro API key"]
+    key --> add["Open /passkeys/add and register a passkey"]
     add --> added["/passkeys/added confirms it"]
     added --> later["Later sign-ins use the passkey"]
     later -.->|"lost passkey or new device"| otp
@@ -99,7 +100,7 @@ known, usable password.
 
 ## 3. Register a passkey (first sign-in)
 
-1. Run `kiro-remote login` (step 5) or connect your MCP client; managed login
+1. Run `kiro-remote login` (step 6) or connect your MCP client; managed login
    opens in the browser.
 2. Enter your email, choose the **email code** option, and enter the code
    Cognito emails you.
@@ -112,7 +113,35 @@ known, usable password.
    callback, which requires a `state`).
 4. From then on, choose the passkey option at sign-in.
 
-## 4. Sign in
+## 4. Connect an assistant and enter the Kiro key
+
+After every sign-in one page comes before the assistant gets access:
+
+> **Connect Claude (claude.ai)**
+> as work@example.com
+>
+> Kiro key: none yet `[ ksk_… ]`
+>
+> `[ Connect ]` Not you? Sign out
+
+- **The first time,** paste the login's Kiro API key (from
+  [app.kiro.dev](https://app.kiro.dev) → **API Keys**) and choose **Connect**. A login
+  without a key cannot be connected.
+- **After that,** the page says since when there is a key. Choose **Connect**, or paste
+  another key to replace it.
+- **The wrong login?** Cognito keeps a browser signed in for an hour, so the page can
+  show the login you used last. Choose **Not you? Sign out**, connect again and sign in
+  as the other one.
+
+The page lasts 10 minutes and works in the browser that started the sign-in.
+
+**Several Kiro subscriptions.** A login's sessions run with its own key and are visible
+only to it. Invite one login for each subscription (an address with a plus sign, such as
+`me+work@example.com`, is a login of its own) and connect each assistant with the login it
+works for. Nothing can tell whether the key you pasted is the one you meant, so launch one
+session and look for it in that subscription's Kiro Web console.
+
+## 5. Sign in
 
 Sign in with your passkey through managed login (the Cognito hosted UI). You do
 not open the managed-login domain directly; the login flow (via
@@ -134,13 +163,13 @@ with the prefix you passed as `-c cognitoDomainPrefix=...` at deploy time.
 Sign in with the email code and register another passkey. To remove a lost
 passkey, `aws cognito-idp delete-web-authn-credential` needs an access token
 carrying `aws.cognito.signin.user.admin`, which `kiro-remote login` tokens do
-not have (they carry only `openid` and the MCP scopes), and Cognito has no
+not have (they carry only `openid`, `email` and the MCP scopes), and Cognito has no
 admin-side API for it. This is untested; the dependable path is delete and
 re-invite (below). Removing `emailOtp` after enrolment (and redeploying) closes
 the mailbox bypass but removes the email-code recovery path. If the mailbox or account is compromised, delete the user
 (`aws cognito-idp admin-delete-user`) and re-run the invite script. Note that a
 re-created user gets a new `sub`, so sessions created by the old one are no
-longer visible to them.
+longer visible to them, and is asked for a Kiro key again.
 
 ### "Login pages unavailable"
 
@@ -168,7 +197,7 @@ UI only renders at the `/login?...` / `/oauth2/authorize?...` endpoint with the
 full OAuth parameters, which `kiro-remote login` constructs for you. Use the CLI
 rather than opening the domain by hand.
 
-## 5. Get a token
+## 6. Get a token
 
 Once the user exists, obtain an access token with the CLI (the simplest path):
 
@@ -183,7 +212,7 @@ the CLI entrypoint directly. (If you manage Node/pnpm yourself, drop the
 
 This runs the OAuth authorization-code + PKCE flow against the facade, opens
 managed login in your browser, and stores the resulting tokens in your OS keychain
-(with a `0600` file fallback). Login now requests the `openid` scope plus the
+(with a `0600` file fallback). Login requests the `openid` and `email` scopes plus the
 three fully-qualified session scopes (`<host>/mcp/sessions:read|write|delete`), so
 the issued token can call `/v1`. See [rest-api.md](./rest-api.md) and
 [mcp.md](./mcp.md) for using the token.
@@ -216,10 +245,15 @@ A session is visible only to the user who created it (its `createdBy` sub).
 
 - **"Login pages unavailable"** — the app client has no managed-login branding
   style. Create one with `aws cognito-idp create-managed-login-branding` (see
-  [Sign in](#4-sign-in) above). Fresh deploys get this automatically.
+  [Sign in](#5-sign-in) above). Fresh deploys get this automatically.
 - **"Missing Authentication Token" on the bare auth domain** — expected; the root
   URL is not a page. Use `kiro-remote login`, which hits the correct
   `/oauth2/authorize` endpoint with the full OAuth parameters.
+- **"no Kiro key could be read for this login"** in a session's events — the login has
+  no key, or it was deleted. Connect the assistant again and enter it
+  ([above](#4-connect-an-assistant-and-enter-the-kiro-key)).
+- **"Nothing to connect here"** — the connect page expired (10 minutes), was used
+  already, or was opened in another browser. Start again from the assistant.
 - **`403 insufficient_scope` on `/v1`** — your token predates the scope fix and
   lacks the session scopes. Re-run `kiro-remote login` to mint a fresh token that
   carries `sessions:read|write|delete`.

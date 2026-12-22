@@ -33,6 +33,19 @@ Non-sensitive bugs, questions, and feature requests are welcome as public
   passkey (remove `emailOtp` in `packages/auth/src/construct.ts` and redeploy;
   recovery then requires deleting and re-inviting the user).
 
+## Kiro API keys
+
+- **One per login.** A session runs only with the key of the login that launched it. When
+  that key cannot be read, nothing runs.
+- **Entered on one public page.** The connect page comes after the sign-in. It can store a
+  key and cannot read one, stores it only for the login it shows, and works only in the
+  browser that started the sign-in (a `__Host-` cookie). It lasts 10 minutes, cannot be
+  framed and runs no script. It names the application and the host it sends the browser to,
+  because anyone can register an OAuth client.
+- **What the isolation is not.** The bridge's role can read every login's key, and the engine
+  runs as the same operating system user as the bridge. The keys are kept apart so that
+  accounts do not mix by accident. It is not a sandbox between people who distrust each other.
+
 ## GitHub webhook (optional feature)
 
 When the optional GitHub wake feature is deployed (`GITHUB_APP_SECRET_ARN`, see

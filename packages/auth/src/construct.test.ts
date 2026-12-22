@@ -91,6 +91,13 @@ describe("KiroRemoteAuth", () => {
     });
   });
 
+  test("the facade client may ask for the email address and return from Cognito's /logout", () => {
+    template.hasResourceProperties("AWS::Cognito::UserPoolClient", {
+      AllowedOAuthScopes: Match.arrayWith(["openid", "email"]),
+      LogoutURLs: ["https://kiro.example.com/oauth/signed-out"],
+    });
+  });
+
   test("creates the MCP resource server with three scopes", () => {
     template.hasResourceProperties("AWS::Cognito::UserPoolResourceServer", {
       Identifier: "https://kiro.example.com/mcp",

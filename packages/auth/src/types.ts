@@ -56,6 +56,10 @@ export function redirectResponse(location: string): FacadeResponse {
   };
 }
 
+/** Escape text for HTML, in content and in quoted attributes. */
+export const escapeHtml = (s: string): string =>
+  s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 /**
  * Build a minimal HTML error page. Used ONLY for errors that occur before the
  * client's redirect_uri has been validated, so we never redirect to an
@@ -66,25 +70,10 @@ export function errorPageResponse(
   error: string,
   description: string,
 ): FacadeResponse {
-  const safe = (s: string) =>
-    s.replace(/[&<>"']/g, (c) => {
-      switch (c) {
-        case "&":
-          return "&amp;";
-        case "<":
-          return "&lt;";
-        case ">":
-          return "&gt;";
-        case '"':
-          return "&quot;";
-        default:
-          return "&#39;";
-      }
-    });
   return {
     status,
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-    body: `<!doctype html><html><head><meta charset="utf-8"><title>Authorization error</title></head><body><h1>${safe(error)}</h1><p>${safe(description)}</p></body></html>`,
+    body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Authorization error</title></head><body><h1>${escapeHtml(error)}</h1><p>${escapeHtml(description)}</p></body></html>`,
   };
 }
 

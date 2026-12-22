@@ -37,7 +37,7 @@ flowchart LR
         table[("DynamoDB table")]
         bucket[("S3 payload bucket")]
         fifo[["SQS FIFO command queue"]]
-        secret[("Secrets Manager<br/>KIRO_API_KEY")]
+        secret[("Secrets Manager<br/>one Kiro API key per login")]
         subgraph bridge["Bridge (one container image)"]
             consumer["Consumer"]
             catchup["Catch-up<br/>(durable function)"]
@@ -55,13 +55,15 @@ flowchart LR
     apigw --> api
     apigw --> oauth
     oauth <--> cognito
+    oauth -->|"stores keys"| secret
     api --> table
     api --> bucket
     api -->|"commands"| fifo
     fifo --> consumer
     consumer -->|"async invoke<br/>on detach"| catchup
     bridge -->|"events and<br/>session state"| table
-    bridge -->|"reads at runtime"| secret
+    consumer -->|"reads the key<br/>of the session's login"| secret
+    catchup --> secret
     bridge <-->|"ACP through the<br/>bundled engine"| kiro
     github -.->|"webhook"| apigw
     apigw -.-> github_fns
@@ -71,8 +73,8 @@ flowchart LR
 
 Every client reaches the stack through one API Gateway HTTP API. The API
 Lambda serves `/v1`, `/mcp`, the discovery documents and most of `/oauth/*`;
-two small Lambdas handle the OAuth callback and the token exchange with
-Cognito. Requests to `/v1` and `/mcp` carry a Cognito access token, which the
+two small Lambdas handle the OAuth callback with the connect page, where a login
+enters its Kiro API key, and the token exchange with Cognito. Requests to `/v1` and `/mcp` carry a Cognito access token, which the
 API Lambda verifies itself. Writes become commands on the FIFO queue, and the
 bridge consumer runs them against Kiro cloud through the engine bundled in its
 image. A turn that outlives one consumer invocation is finished by the durable
@@ -84,8 +86,8 @@ The dashed path is the optional [GitHub wake](./github.md).
 If you have just merged or checked out this project and want to get it running,
 work through the guides in this order:
 
-1. **[Deploy the control plane](./deploy.md)** — install the toolchain, supply
-   your `KIRO_API_KEY`, and `cdk deploy` the stack into your AWS account. This is
+1. **[Deploy the control plane](./deploy.md)** — install the toolchain and
+   `cdk deploy` the stack into your AWS account. This is
    the prerequisite for everything else; the REST API and MCP server only exist
    once the stack is deployed. The maintainer's deployment then deploys itself
    from `main` through the **[deploy pipeline](./pipeline.md)**.
@@ -93,7 +95,8 @@ work through the guides in this order:
    driven (there is no public signup): you invite yourself with
    `scripts/invite-user.sh`, bootstrap a passkey from the emailed code, and sign
    in with that passkey from then on (no password is ever issued; the email-code
-   factor stays usable, see [users.md](./users.md)).
+   factor stays usable, see [users.md](./users.md)). Your Kiro API key is entered on
+   the page after the sign-in.
 3. **[Try the REST API](./rest-api.md)** — log in to get a token, then call
    `/v1/capabilities`, launch a session, and long-poll its events with `curl`.
 4. **[Use the MCP server](./mcp.md)** — run `kiro-remote login` once, then wire
@@ -114,13 +117,13 @@ All Lambdas share one Powertools for AWS Lambda setup (structured redacted logs,
 kiro-remote involves two unrelated secrets. Keeping them straight avoids most of
 the confusion:
 
-| Credential                 | What it is                                                                          | Where it lives                                                      | Used for                                                                                       |
-| -------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `KIRO_API_KEY` (`ksk_...`) | Your personal Kiro API key from [app.kiro.dev](https://app.kiro.dev) → **API Keys** | AWS Secrets Manager, read at runtime by the bridge Lambda functions | The bridge's own credential for Kiro, used by the bundled engine. **Never** a REST/MCP bearer. |
-| Cognito OAuth access token | A short-lived (15 min) bearer minted by the Cognito facade after you log in         | Your machine's keychain (via `kiro-remote login`)                   | The `Authorization: Bearer <token>` you send to `/v1/*` and `/mcp`.                            |
+| Credential                 | What it is                                                                          | Where it lives                                                           | Used for                                                                        |
+| -------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| Kiro API key (`ksk_...`)   | A login's own Kiro API key from [app.kiro.dev](https://app.kiro.dev) → **API Keys** | AWS Secrets Manager, one secret per login, read at runtime by the bridge | Running that login's sessions on its Kiro account. **Never** a REST/MCP bearer. |
+| Cognito OAuth access token | A short-lived (15 min) bearer minted by the Cognito facade after you log in         | Your machine's keychain (via `kiro-remote login`)                        | The `Authorization: Bearer <token>` you send to `/v1/*` and `/mcp`.             |
 
-The `ksk_` key never leaves the server side and is never passed to the REST API or
-MCP. The OAuth token is what _you_ present to the API.
+You enter the `ksk_` key once, on the page that connects an assistant. It is never
+shown again and never passed to the REST API or MCP. The OAuth token is what _you_ present to the API.
 
 ## Regions
 

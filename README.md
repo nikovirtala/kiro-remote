@@ -23,14 +23,15 @@ How sign-in works:
 
 - The user pool is invite-only, and users sign in with a passkey.
 - The email-code factor used to bootstrap the first passkey stays usable afterwards. Cognito cannot enforce passkey-only sign-in.
+- Every connection ends on a page that shows the application and the login, and asks for the login's Kiro API key when it has none. Each login's sessions run on its own Kiro account.
 
 The API and OAuth callback Lambdas run on the Node 26 runtime, the latest LTS Node.js (the bridge Lambdas are container images). See [Registering a user](./docs/users.md), [SECURITY.md](./SECURITY.md) and [Toolchain](#toolchain).
 
 ## Quick start
 
-1. [Deploy the control plane](./docs/deploy.md) into your AWS account (needs your Kiro API key).
+1. [Deploy the control plane](./docs/deploy.md) into your AWS account.
 2. [Invite a user](./docs/users.md) with `scripts/invite-user.sh` (sign-up is operator driven; you then add a passkey).
-3. Connect an MCP client: [Using the MCP server](./docs/mcp.md), or try the [REST API](./docs/rest-api.md) with `curl`.
+3. Connect an MCP client: [Using the MCP server](./docs/mcp.md) (this is where you enter your Kiro API key), or try the [REST API](./docs/rest-api.md) with `curl`.
 
 ## What's in the box?
 

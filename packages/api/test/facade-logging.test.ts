@@ -194,7 +194,13 @@ const fakeKms: KmsPort = {
   },
 };
 
+/** What Cognito says about who signed in (only the payload is read). */
+const ID_TOKEN = `h.${Buffer.from(
+  JSON.stringify({ sub: "sub-1", email: "me@example.com", aud: "cognito-app-client" }),
+).toString("base64url")}.s`;
+
 const DEFAULT_TOKEN_SET: CognitoTokenSet = {
+  id_token: ID_TOKEN,
   access_token: "A",
   token_type: "Bearer",
   expires_in: 900,
@@ -233,19 +239,20 @@ function authorizeReq(query: Record<string, string>): HttpRequest {
 }
 
 /** Build a GET /oauth/callback request. */
-function callbackReq(query: Record<string, string>): HttpRequest {
+function callbackReq(query: Record<string, string>, cookie = ""): HttpRequest {
   return {
     method: "GET",
     path: "/oauth/callback",
     query,
-    headers: {},
+    headers: { cookie },
     params: {},
     host: "kiro.example.com",
   };
 }
 
 /** The literal secret values used in these tests; none may appear in a log. */
-const SECRETS = ["cognito-code", "our-code", "up-state", "client-code-verifier"];
+const KIRO_KEY = "ksk_0123456789abcdef";
+const SECRETS = ["cognito-code", "our-code", "up-state", "client-code-verifier", KIRO_KEY];
 
 /** Assert no secret literal leaked into any recorded log attribute. */
 function assertNoSecrets(calls: LogCall[]): void {
@@ -354,10 +361,11 @@ describe("dispatchFacade emits OAuth INFO breadcrumbs", () => {
     expect(log?.attrs?.resource_defaulted).toBe(false);
   });
 
-  async function seedTx(h: ReturnType<typeof buildHarness>): Promise<void> {
+  /** Returns the cookie that the browser sends from then on. */
+  async function seedTx(h: ReturnType<typeof buildHarness>): Promise<string> {
     wireAuthorize(h);
     // Drive a real authorize to persist the OAUTH#TX under "up-state".
-    await dispatchFacade(
+    const res = await dispatchFacade(
       h.ctx,
       authorizeReq({
         response_type: "code",
@@ -368,13 +376,14 @@ describe("dispatchFacade emits OAuth INFO breadcrumbs", () => {
         scope: "openid",
       }),
     );
+    return res?.headers["set-cookie"]?.split(";")[0] ?? "";
   }
 
-  test("callback success logs oauth_callback branch=success (no secrets)", async () => {
+  test("a whole connection logs each step's branch and no secret, the Kiro key included", async () => {
     const h = buildHarness();
-    const { obs, infos } = spyObs();
+    const { obs, infos, warns } = spyObs();
     h.ctx.obs = obs;
-    await seedTx(h);
+    const cookie = await seedTx(h);
     h.ctx.facade.callback = {
       config: h.ctx.facade.config,
       repo: h.repo,
@@ -382,23 +391,47 @@ describe("dispatchFacade emits OAuth INFO breadcrumbs", () => {
       kms: fakeKms,
       generateCode: () => "our-code",
     };
+    const stored: string[] = [];
+    h.ctx.facade.connect = {
+      config: h.ctx.facade.config,
+      repo: h.repo,
+      kiroKeys: {
+        status: async () => ({ stored: false }),
+        store: async (_userId, key) => void stored.push(key),
+      },
+      generateState: () => "up-state",
+    };
+    const callback = () =>
+      dispatchFacade(h.ctx, callbackReq({ code: "cognito-code", state: "up-state" }, cookie));
 
-    const res = await dispatchFacade(
-      h.ctx,
-      callbackReq({ code: "cognito-code", state: "up-state" }),
-    );
-    expect(res?.status).toBe(302);
-    const log = infos.find((i) => i.message === "oauth_callback");
-    expect(log?.attrs?.branch).toBe("success");
-    expect(log?.attrs?.status).toBe(302);
-    assertNoSecrets(infos);
+    const page = new URL((await callback())?.headers.location ?? "");
+    const submit = (key: string) =>
+      dispatchFacade(h.ctx, {
+        ...callbackReq({}, cookie),
+        method: "POST",
+        path: page.pathname,
+        body: new URLSearchParams({ id: page.searchParams.get("id") ?? "", key }).toString(),
+      });
+    await submit(`bad ${KIRO_KEY}`);
+    expect((await submit(KIRO_KEY))?.status).toBe(303);
+    expect(stored).toEqual([KIRO_KEY]);
+    expect((await callback())?.headers.location).toContain("code=our-code");
+
+    const steps = infos.filter((i) => i.message !== "oauth_authorize");
+    expect(steps.map((i) => i.attrs?.branch)).toEqual([
+      "connect_page",
+      "key_malformed",
+      "key_stored",
+      "success",
+    ]);
+    assertNoSecrets([...infos, ...warns]);
   });
 
   test("callback with an upstream Cognito error logs branch=upstream_error", async () => {
     const h = buildHarness();
     const { obs, infos } = spyObs();
     h.ctx.obs = obs;
-    await seedTx(h);
+    const cookie = await seedTx(h);
     h.ctx.facade.callback = {
       config: h.ctx.facade.config,
       repo: h.repo,
@@ -408,7 +441,7 @@ describe("dispatchFacade emits OAuth INFO breadcrumbs", () => {
 
     const res = await dispatchFacade(
       h.ctx,
-      callbackReq({ state: "up-state", error: "access_denied" }),
+      callbackReq({ state: "up-state", error: "access_denied" }, cookie),
     );
     expect(res?.status).toBe(302);
     expect(infos.find((i) => i.message === "oauth_callback")?.attrs?.branch).toBe("upstream_error");
@@ -434,7 +467,7 @@ describe("dispatchFacade emits OAuth INFO breadcrumbs", () => {
     const h = buildHarness();
     const { obs, infos } = spyObs();
     h.ctx.obs = obs;
-    await seedTx(h);
+    const cookie = await seedTx(h);
     h.ctx.facade.callback = {
       config: h.ctx.facade.config,
       repo: h.repo,
@@ -444,7 +477,7 @@ describe("dispatchFacade emits OAuth INFO breadcrumbs", () => {
 
     const res = await dispatchFacade(
       h.ctx,
-      callbackReq({ code: "cognito-code", state: "up-state" }),
+      callbackReq({ code: "cognito-code", state: "up-state" }, cookie),
     );
     expect(res?.status).toBe(302);
     expect(infos.find((i) => i.message === "oauth_callback")?.attrs?.branch).toBe(
@@ -456,7 +489,7 @@ describe("dispatchFacade emits OAuth INFO breadcrumbs", () => {
     const h = buildHarness();
     const { obs, infos } = spyObs();
     h.ctx.obs = obs;
-    await seedTx(h);
+    const cookie = await seedTx(h);
     h.ctx.facade.callback = {
       config: h.ctx.facade.config,
       repo: h.repo,
@@ -464,7 +497,7 @@ describe("dispatchFacade emits OAuth INFO breadcrumbs", () => {
       kms: fakeKms,
     };
 
-    const res = await dispatchFacade(h.ctx, callbackReq({ state: "up-state" }));
+    const res = await dispatchFacade(h.ctx, callbackReq({ state: "up-state" }, cookie));
     expect(res?.status).toBe(400);
     expect(infos.find((i) => i.message === "oauth_callback")?.attrs?.branch).toBe("missing_code");
   });

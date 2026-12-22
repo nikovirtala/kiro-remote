@@ -250,7 +250,14 @@ export async function route(ctx: ApiContext, req: HttpRequest): Promise<HttpResp
 
 /** Serialize an {@link HttpResponse} to the API Gateway v2 result shape. */
 function toProxyResult(res: HttpResponse): APIGatewayProxyStructuredResultV2 {
-  return { statusCode: res.status, headers: res.headers, body: res.body };
+  // Payload format 2.0 takes cookies apart from the headers.
+  const { "set-cookie": cookie, ...headers } = res.headers;
+  return {
+    statusCode: res.status,
+    headers,
+    ...(cookie ? { cookies: [cookie] } : {}),
+    body: res.body,
+  };
 }
 
 /**

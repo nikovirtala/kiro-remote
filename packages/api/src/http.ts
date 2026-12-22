@@ -51,6 +51,10 @@ function normalizeHeaders(
 /** Parse an API Gateway HTTP API v2 event into an {@link HttpRequest}. */
 export function parseEvent(event: APIGatewayProxyEventV2): HttpRequest {
   const headers = normalizeHeaders(event.headers);
+  // Payload format 2.0 delivers the cookies apart from the headers.
+  if (event.cookies?.length) {
+    headers.cookie = event.cookies.join("; ");
+  }
   const method = event.requestContext?.http?.method ?? "GET";
   const rawPath = event.requestContext?.http?.path ?? event.rawPath ?? "/";
   const body =
