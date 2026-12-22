@@ -151,21 +151,27 @@ export class KiroRemoteAuth extends Construct {
       // second factor inherent to the passkey and does not conflict with MFA.
       passkeyUserVerification: PasskeyUserVerification.REQUIRED,
       passkeyRelyingPartyId: relyingPartyId,
-      // The invitation tells the user to register a passkey. The temporary
-      // password placeholder is mandatory in the template but is invalidated by
-      // the invite script immediately after the user is created.
+      // The steps, in the order an invited person meets them (docs/users.md). A
+      // sign-in starts from the assistant, never from a page on this host;
+      // packages/cdk/src/invitation.test.ts holds every address here to that.
+      // Cognito requires {username} and {####} in both texts. The temporary
+      // password is invalidated by the invite script right after the user is
+      // created. Limits: 20,000 characters for the email, 140 for the SMS.
       userInvitation: {
-        emailSubject: "You are invited to kiro-remote: set up your passkey",
+        emailSubject: "You are invited to kiro-remote: connect your assistant",
         emailBody: [
-          `<p>You have been invited to kiro-remote ({username}).</p>`,
-          `<p>There is no password to set. Sign in at ${base}/ (or connect your MCP client),`,
-          `choose the email code option and enter the code Cognito emails you.`,
-          `Cognito does not prompt for a passkey on its own: once signed in, add one at`,
-          `${base}/passkeys/add (it forwards to the Cognito passkey page). From then on, sign in with the passkey.</p>`,
-          `<p>Ignore the legacy temporary password {####}: it is disabled and cannot be used.</p>`,
-        ].join(" "),
+          `<p>You have been invited to kiro-remote ({username}). It lets your AI assistant start and follow Kiro coding sessions.</p>`,
+          `<ol>`,
+          `<li><b>Connect your assistant.</b> In its settings, add this address as a connector (also called an MCP server): ${this.mcpResourceIdentifier}<br>`,
+          `The address is for the assistant, not a page to open. If you use the kiro-remote command line, run <code>kiro-remote login</code> instead.</li>`,
+          `<li><b>Sign in.</b> Your browser opens a sign-in page. Enter the email address above, choose the email code, and type the code that arrives. There is no password.</li>`,
+          `<li><b>Enter your Kiro API key.</b> The page after the sign-in asks for it, and waits 10 minutes. Get the key from https://app.kiro.dev under API Keys, paste it and choose Connect.</li>`,
+          `<li><b>Add a passkey</b> to sign in without a code from then on. The sign-in does not offer it, so open this page yourself, in the same browser and within an hour of signing in: ${base}/passkeys/add</li>`,
+          `</ol>`,
+          `<p>Ignore the temporary password {####}: it is disabled and cannot be used.</p>`,
+        ].join("\n"),
         smsMessage:
-          "kiro-remote invite for {username}. Sign in with an email code, then add a passkey (/passkeys/add). {####} is disabled.",
+          "kiro-remote invite for {username}: connect your assistant and sign in with an emailed code. Password {####} is disabled.",
       },
       email: props.email,
       signInCaseSensitive: false,

@@ -40,7 +40,7 @@ The steps below take a user from invitation to passkey sign-in:
 flowchart TD
     invite["Operator runs scripts/invite-user.sh"] --> created["Cognito creates the user;<br/>the script sets a random password and discards it"]
     created --> email["The user gets the invitation email"]
-    email --> login["The user runs kiro-remote login<br/>or connects an MCP client"]
+    email --> login["The user connects an assistant to /mcp<br/>or runs kiro-remote login"]
     login --> otp["Managed login: sign in with an email code"]
     otp --> key["Connect page: enter the Kiro API key"]
     key --> add["Open /passkeys/add and register a passkey"]
@@ -90,9 +90,20 @@ in SES in the stack region; see [deploy.md](./deploy.md#3-choose-your-deploy-con
 or the email-code bootstrap will not work. The app clients enable
 `ALLOW_USER_AUTH` (choice-based sign-in), which email code and passkey need.
 
-The invitation email says to ignore the legacy temporary password (Cognito
-requires that placeholder in the template; it is invalid once the script
-finishes).
+The invitation email has the user's steps, in this order:
+
+1. Connect an assistant: add `<host>/mcp` as a connector (MCP server) in it, or run
+   `kiro-remote login`.
+2. Sign in with the invited email address and an emailed code. There is no password.
+3. Enter the Kiro API key on the page that follows
+   ([section 4](#4-connect-an-assistant-and-enter-the-kiro-key)).
+4. Add a passkey at `<host>/passkeys/add`, in the same browser and within an hour of
+   signing in ([section 3](#3-register-a-passkey-first-sign-in)).
+
+There is no page to sign in on by hand: a sign-in starts from the assistant or from
+`kiro-remote login`, and `<host>/` only redirects to the README. The email also says to
+ignore the temporary password (Cognito requires that placeholder in the template; it is
+invalid once the script finishes).
 
 Do **not** create users with `aws cognito-idp admin-create-user` and
 `admin-set-user-password` by hand with a password you choose: that leaves a
@@ -100,18 +111,21 @@ known, usable password.
 
 ## 3. Register a passkey (first sign-in)
 
-1. Run `kiro-remote login` (step 6) or connect your MCP client; managed login
-   opens in the browser.
+1. Connect your assistant to `<host>/mcp`, or run `kiro-remote login`
+   ([section 6](#6-get-a-token)); managed login opens in the browser.
 2. Enter your email, choose the **email code** option, and enter the code
    Cognito emails you.
-3. Cognito does **not** prompt admin-created users to register a passkey. After
-   signing in, open
-   `https://<cognitoDomainPrefix>.auth.<region>.amazoncognito.com/passkeys/add?client_id=<facade-client-id>&redirect_uri=<host>/passkeys/added`
-   (the invitation email links to `<host>/passkeys/add`, which redirects to this page with the right `client_id` and `redirect_uri`) while the session is active,
-   and complete the biometric/PIN prompt. Cognito then returns you to
+3. Enter your Kiro API key on the page that follows and choose **Connect**
+   ([section 4](#4-connect-an-assistant-and-enter-the-kiro-key)).
+4. Cognito does **not** prompt admin-created users to register a passkey. Open
+   `<host>/passkeys/add` in the same browser and complete the biometric/PIN prompt.
+   Cognito keeps a browser signed in for an hour, and the page needs that; later, sign in
+   again first. The address redirects to
+   `https://<cognitoDomainPrefix>.auth.<region>.amazoncognito.com/passkeys/add` with the
+   right `client_id` and `redirect_uri`. Cognito then returns you to
    `<host>/passkeys/added`, a static confirmation page (it is not the OAuth
    callback, which requires a `state`).
-4. From then on, choose the passkey option at sign-in.
+5. From then on, choose the passkey option at sign-in.
 
 ## 4. Connect an assistant and enter the Kiro key
 
@@ -165,7 +179,7 @@ with the prefix you passed as `-c cognitoDomainPrefix=...` at deploy time.
 
 ### Lost passkey / new device
 
-Sign in with the email code and register another passkey. To remove a lost
+Sign in with the email code and register another passkey at `<host>/passkeys/add`. To remove a lost
 passkey, `aws cognito-idp delete-web-authn-credential` needs an access token
 carrying `aws.cognito.signin.user.admin`, which `kiro-remote login` tokens do
 not have (they carry only `openid`, `email` and the MCP scopes), and Cognito has no
@@ -239,11 +253,13 @@ A session is visible only to the user who created it (its `createdBy` sub).
 
 - **No invitation email**: check spam; the default Cognito sender is rate
   limited (about 50/day). The user exists once the script succeeds, so you can
-  also just ask them to start `kiro-remote login` and request an email code.
+  also just ask them to connect an assistant to `<host>/mcp` (or run
+  `kiro-remote login`) and request an email code.
 - **Passkey registration fails or is not offered**: passkeys are bound to the
-  relying-party id (`<prefix>.auth.<region>.amazoncognito.com`); open managed
-  login from that host (via `kiro-remote login`), not a different domain, and
-  use a browser/authenticator that supports user verification.
+  relying-party id (`<prefix>.auth.<region>.amazoncognito.com`), and only a signed-in
+  browser can add one. Sign in from the assistant or with `kiro-remote login`, open
+  `<host>/passkeys/add` in the same browser within an hour, and use a
+  browser/authenticator that supports user verification.
 - **Password prompt appears**: managed login still lists the password option
   because Cognito cannot disable it; nobody knows a password, so use the passkey
   or email code instead.

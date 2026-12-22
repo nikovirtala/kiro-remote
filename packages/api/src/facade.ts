@@ -97,7 +97,7 @@ export function passkeyAddedPage(query: Record<string, string>): HttpResponse {
   const body = error
     ? `<h1>Passkey not added</h1><p>${escapeHtml(error)}${
         query.error_description ? `: ${escapeHtml(query.error_description)}` : ""
-      }</p><p>Open the invitation link again to retry.</p>`
+      }</p><p>Open /passkeys/add again to retry. It works for an hour after a sign-in, in the same browser.</p>`
     : "<h1>Passkey added</h1><p>You can close this tab and sign in with your passkey using <code>kiro-remote login</code> or your MCP client.</p>";
   return {
     status: error ? 400 : 200,
