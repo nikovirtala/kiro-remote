@@ -48,7 +48,11 @@ export const REMOTE_SOURCE_META = { kiro: { sessionSource: "remote" } } as const
 /** Default bound on initialize/new/load/delete requests. */
 const DEFAULT_RPC_TIMEOUT_MS = 60_000;
 
-/** The variables of the function that an engine gets too, when they are set. */
+/**
+ * The variables of the function that an engine gets too, when they are set. It works without them;
+ * they keep it finding system tools (PATH) and writing text and times as the function does (LANG,
+ * TZ).
+ */
 const PASSED_ON = ["PATH", "LANG", "TZ"] as const;
 
 /**
@@ -63,10 +67,13 @@ export function kasSpawnSpec(args: {
 }): SpawnSpec {
   const { env, apiKey, home } = args;
   const childEnv: Record<string, string> = {
+    // Where it writes: only its own directory.
     HOME: home.home,
     KIRO_HOME: home.kiroHome,
     TMPDIR: home.tmp,
+    // Who it is at Kiro.
     KIRO_API_KEY: apiKey,
+    // Where Kiro is, trusting the system's certificates as kiro-cli has it do.
     CLOUD_CONFIG_ENDPOINT: KIRO_APP_ENDPOINT,
     KIRO_REMOTE_SESSIONS_ENDPOINT: KIRO_APP_ENDPOINT,
     NODE_USE_SYSTEM_CA: "1",

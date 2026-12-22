@@ -1,7 +1,9 @@
 import type { EventItem } from "@nikovirtala/kiro-remote-core";
 import { describe, expect, it } from "vitest";
 import type { PullInfo } from "../src/app-client.ts";
+import { handleQueueMessage } from "../src/consumer.ts";
 import { extractCandidates, harvestTurn } from "../src/harvest.ts";
+import { consumerConfigFromEnv } from "../src/lambda/runtime.ts";
 import { coreFixture, type World, world } from "./helpers.ts";
 
 const { events: FIXTURE_EVENTS } = coreFixture<{ events: Array<Record<string, unknown>> }>(
@@ -422,10 +424,9 @@ describe("with the trailer on, a session links only the pull request that names 
   const OWN = "SESSION-OF-W";
   const line = (id: string) => `Fixes it.\n\nKiro-Remote-Session: ${id}\n`;
 
-  async function harvested(body: string | null, requireTrailer = true) {
-    const w = world();
-    w.seedSession(OWN, { repos: ["octo/repo"] });
-    await w.repo.appendEvent(OWN, {
+  /** The turn printed the address of a pull request. */
+  const appendUrl = (w: World) =>
+    w.repo.appendEvent(OWN, {
       turnId: "T1",
       ts: "2026-02-01T10:00:00.000Z",
       type: "tool.update",
@@ -433,6 +434,11 @@ describe("with the trailer on, a session links only the pull request that names 
       replay: false,
       payload: { rawOutput: { output: "https://github.com/octo/repo/pull/7" } },
     });
+
+  async function harvested(body: string | null, requireTrailer = true) {
+    const w = world();
+    w.seedSession(OWN, { repos: ["octo/repo"] });
+    await appendUrl(w);
     w.github.pulls.set("octo/repo#7", pull({ body }));
     const result = await harvestTurn(
       { ...harvestDeps(w), requireTrailer },
@@ -455,6 +461,28 @@ describe("with the trailer on, a session links only the pull request that names 
     const { result, link } = await harvested(body);
     expect(link).toBeNull();
     expect(result.rejected).toEqual([{ pr: "octo/repo#7", reason: "trailer_not_for_session" }]);
+  });
+
+  it.each([
+    [undefined, true],
+    ["on", true],
+    ["off", false],
+  ])("GITHUB_PR_TRAILER=%s requires the line: %s", (value, required) => {
+    const env = value === undefined ? {} : { GITHUB_PR_TRAILER: value };
+    expect(consumerConfigFromEnv(env).requireTrailer).toBe(required);
+  });
+
+  it("a harvest from the queue goes by the setting", async () => {
+    const w = world({ requireTrailer: true });
+    w.seedSession(OWN, { repos: ["octo/repo"] });
+    await appendUrl(w);
+    w.github.pulls.set("octo/repo#7", pull({ body: line("SESSION-OF-H") }));
+    const harvest = { kind: "harvest", sessionId: OWN, turnId: "T1", afterSeq: 0 } as const;
+    await handleQueueMessage(w.deps, harvest);
+    expect(await w.repo.getPrLink("octo/repo#7")).toBeNull();
+    w.github.pulls.set("octo/repo#7", pull({ body: line(OWN) }));
+    await handleQueueMessage(w.deps, harvest);
+    expect(await w.repo.getPrLink("octo/repo#7")).toMatchObject({ sessionId: OWN });
   });
 
   it("with the trailer off there is no line to go by", async () => {

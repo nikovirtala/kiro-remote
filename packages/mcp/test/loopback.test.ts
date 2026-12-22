@@ -14,7 +14,7 @@
  */
 
 import { get } from "node:http";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createLoopbackRoundtrip, type UrlOpener } from "../src/loopback.ts";
 
 const STATE = "state-abc";
@@ -80,6 +80,27 @@ describe("createLoopbackRoundtrip against a real loopback server", () => {
       state: STATE,
     });
     expect(result.code).toBe("happy-code");
+  });
+
+  it("waits 15 minutes for the browser: the connect page may ask for a Kiro key first", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let failed = false;
+      const waiting = createLoopbackRoundtrip({ open: () => {} })({
+        authorizeUrl,
+        loopbackHost: "http://127.0.0.1",
+        state: STATE,
+      }).catch(() => {
+        failed = true;
+      });
+      await vi.advanceTimersByTimeAsync(15 * 60_000 - 1);
+      expect(failed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await waiting;
+      expect(failed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does NOT tear down or reject on a state mismatch; it keeps listening until timeout", async () => {

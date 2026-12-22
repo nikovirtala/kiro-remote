@@ -242,9 +242,17 @@ export class Repository {
     );
   }
 
+  /**
+   * The session, strongly consistent: the bridge reads it right after the API wrote it, and takes
+   * the login whose Kiro key it uses from it.
+   */
   async getSession(id: string): Promise<SessionMetaItem | null> {
     const res = await this.ddb.send(
-      new GetCommand({ TableName: this.table, Key: { PK: sessionPk(id), SK: META_SK } }),
+      new GetCommand({
+        TableName: this.table,
+        Key: { PK: sessionPk(id), SK: META_SK },
+        ConsistentRead: true,
+      }),
     );
     return (res.Item as SessionMetaItem | undefined) ?? null;
   }

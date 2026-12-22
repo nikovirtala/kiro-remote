@@ -75,6 +75,21 @@ describe("Lambda handler over API Gateway HTTP API v2 events", () => {
     expect(ended.headers?.location).toContain("https://c.example/cb?error=access_denied");
   });
 
+  test("the connect page and the page after signing out are served without a token", async () => {
+    const h = buildHarness();
+    const { config } = h.ctx.facade;
+    // biome-ignore lint/suspicious/noExplicitAny: without a page the key store is not asked.
+    h.ctx.facade.connect = { config, repo: h.repo, kiroKeys: {} as any };
+    const handler = createHandler(h.ctx);
+    const get = (path: string) => handler(makeEvent({ method: "GET", path }));
+    const refused = await get("/oauth/connect");
+    expect(refused.statusCode).toBe(400);
+    expect(refused.body).toContain("Nothing to connect here");
+    const out = await get("/oauth/signed-out");
+    expect(out.statusCode).toBe(200);
+    expect(out.body).toContain("Connect the assistant again");
+  });
+
   test("GET / redirects unauthenticated to the README", async () => {
     const h = buildHarness();
     const handler = createHandler(h.ctx);

@@ -5,7 +5,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import type { Command } from "@nikovirtala/kiro-remote-core";
@@ -13,6 +13,7 @@ import { sessionItem } from "@nikovirtala/kiro-remote-core/testing";
 import { describe, expect, test } from "vitest";
 import { SecretsManagerKiroKeys } from "../src/kiro-keys.ts";
 import { createLogger } from "../src/logger.ts";
+import { echoed } from "./fake-agent-spawn.ts";
 import {
   DETACHED_DONE,
   detachedFirstTurn,
@@ -44,12 +45,14 @@ function secretsManager(stored: Record<string, string>) {
     stored,
     fail: null as string | null,
     reads: [] as string[],
+    onRead: async () => {},
     logs: [] as string[],
   };
   const client = {
     async send(command: { input: { SecretId: string } }) {
       const id = command.input.SecretId;
       state.reads.push(id);
+      await state.onRead();
       const value = state.stored[id.replace("kiro-remote/kiro-api-key/", "")];
       if (state.fail || value === undefined) {
         throw Object.assign(new Error("no"), { name: state.fail ?? "ResourceNotFoundException" });
@@ -89,6 +92,8 @@ describe("every engine of a session has the key of the login that launched it", 
   test("a launch", async () => {
     const w = await deployed([LAUNCH], {});
     await w.send(launch());
+    const created = echoed(w.logLines, "fakeAgentNewSessionParams") as Array<{ cwd: string }>;
+    expect(created.map((c) => c.cwd)).toEqual(w.specs.map((s) => s.cwd));
     expect((await w.repo.getSession(SID))?.status).toBe("idle");
     expect(w.keys()).toEqual(["ksk_of_work"]);
     expect(w.secrets.reads).toEqual([`kiro-remote/kiro-api-key/${WORK}`]);
@@ -192,6 +197,75 @@ describe.each([
   });
 });
 
+describe("the key is read before anything about the session changes", () => {
+  test.each([
+    ["a launch", LAUNCH, {}, () => launch()],
+    ["a follow-up", FOLLOW_UP, IDLE, () => prompt("t2", "reject")],
+    ["a delete", FOLLOW_UP, IDLE, () => command("delete")],
+  ])("%s", async (_what, scenario, session, cmd) => {
+    const w = await deployed([scenario], session);
+    const before = await w.repo.getSession(SID);
+    const seen: unknown[] = [];
+    w.secrets.onRead = async () => {
+      seen.push(await w.repo.getSession(SID), await w.events());
+    };
+    await w.send(cmd());
+    expect(seen).toEqual([before, []]);
+    expect(await w.repo.getSession(SID)).not.toEqual(before);
+  });
+});
+
+test("the login is read consistently: the launch follows right behind the session's record", async () => {
+  const w = await deployed([LAUNCH], {});
+  const send = w.ddb.send.bind(w.ddb);
+  // DynamoDB may answer an eventually consistent read as if the record were not there yet.
+  w.ddb.send = (async (c: { constructor: { name: string }; input: Record<string, unknown> }) =>
+    c.constructor.name === "GetCommand" && !c.input.ConsistentRead
+      ? {}
+      : send(c as never)) as never;
+  await w.send(launch());
+  expect(w.keys()).toEqual(["ksk_of_work"]);
+  expect((await w.repo.getSession(SID))?.status).toBe("idle");
+});
+
+describe("when the engine's directory cannot be made", () => {
+  /** A file where the directories go: every attempt to make one fails. */
+  const broken = async (scenarios: unknown[], session: Record<string, unknown>) => {
+    const w = await deployed(scenarios, session);
+    await rm(w.workspaceRoot, { recursive: true });
+    await writeFile(w.workspaceRoot, "");
+    return w;
+  };
+
+  test("a launch fails the session, and a redelivery changes nothing", async () => {
+    const w = await broken([LAUNCH], {});
+    for (const id of ["m1", "m1"]) {
+      expect((await w.send(launch(), id)).batchItemFailures).toEqual([]);
+      expect((await w.repo.getSession(SID))?.status).toBe("failed");
+    }
+    expect(w.specs).toEqual([]);
+  });
+
+  test("a follow-up fails its turn, and no catch-up takes an older turn for it", async () => {
+    const w = await broken([FOLLOW_UP], IDLE);
+    for (const id of ["m1", "m1"]) {
+      expect((await w.send(prompt("t2", "reject"), id)).batchItemFailures).toEqual([]);
+      expect((await w.repo.getTurn(SID, "t2"))?.status).toBe("failed");
+    }
+    expect((await w.repo.getSession(SID))?.status).toBe("idle");
+    expect(w.scheduler.scheduled).toEqual([]);
+    expect(w.specs).toEqual([]);
+  });
+
+  test("the reconcile and a delete go on as without a key", async () => {
+    const w = await broken([GONE], IDLE);
+    await w.send(command("reconcile"));
+    expect((await w.repo.getSession(SID))?.status).toBe("idle");
+    await w.send(command("delete"));
+    expect((await w.repo.getSession(SID))?.status).toBe("deleted");
+  });
+});
+
 test("the log names the login and the reason, and never a key", async () => {
   const w = await deployed([LAUNCH, FOLLOW_UP], {});
   await w.send(launch());
@@ -214,6 +288,9 @@ describe("an engine starts with nothing of another one", () => {
     await w.send(prompt("t3", "reject"));
     const homes = w.specs.map((s) => s.env.HOME as string);
     expect(new Set(homes).size).toBe(2);
+    // The sessions are loaded with that directory too, not with a shared one.
+    const loaded = echoed(w.logLines, "fakeAgentLoadParams") as Array<{ cwd: string }>;
+    expect(loaded.map((l) => l.cwd)).toEqual(w.specs.map((s) => s.cwd));
     expect(await readdir(engines)).toEqual([]);
   });
 
@@ -244,7 +321,12 @@ describe("an engine starts with nothing of another one", () => {
       child.stdout.pipe(process.stdout);`;
     const { stdout } = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
       encoding: "utf8",
-      env: { AWS_SECRET_ACCESS_KEY: "s", AWS_SESSION_TOKEN: "t" },
+      env: {
+        AWS_ACCESS_KEY_ID: "a",
+        AWS_SECRET_ACCESS_KEY: "s",
+        AWS_SESSION_TOKEN: "t",
+        TABLE_NAME: "t",
+      },
     });
     expect(JSON.parse(stdout)).toEqual({ KIRO_API_KEY: "ksk_own" });
   });

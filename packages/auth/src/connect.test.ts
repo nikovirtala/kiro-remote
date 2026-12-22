@@ -95,6 +95,9 @@ class Deployment {
       }),
     );
     expect(res.status).toBe(302);
+    // Without it Cognito does not tell the address that the page has to show.
+    const scope = new URL(res.headers.location as string).searchParams.get("scope");
+    expect(scope?.split(" ")).toEqual(expect.arrayContaining(["openid", "email"]));
     return { cognito: res.headers.location as string, verifier };
   }
 
@@ -181,7 +184,7 @@ describe("connecting an assistant", () => {
     const { page, verifier } = await d.toPage(browser);
     const shown = await d.open(browser, page);
     expect(shown.status).toBe(200);
-    expect(shown.body).toContain("Connect Claude (claude.ai)");
+    expect(shown.body).toContain("<h1>Connect <bdi>Claude</bdi> <bdi>(claude.ai)</bdi></h1>");
     expect(shown.body).toContain("work@example.com");
     expect(shown.body).toContain("Kiro key: none yet");
 
@@ -284,6 +287,16 @@ describe("only the browser that started the sign-in", () => {
     expect(refused.status).toBe(400);
     expect(refused.body).not.toContain("<form");
     expect((await d.callback(stranger, cognito)).status).toBe(302);
+  });
+
+  test("the cookie counts by its value, not by its name", async () => {
+    const { page } = await d.toPage(browser);
+    const forged = new FakeBrowser();
+    for (const name of browser.cookies.keys()) {
+      forged.cookies.set(name, "guessed");
+    }
+    expect((await d.submit(forged, page, KEY)).status).toBe(400);
+    expect(d.keys.keys.size).toBe(0);
   });
 
   test("a page opened or submitted in another browser stores nothing", async () => {
@@ -421,6 +434,19 @@ describe("what the page gives away", () => {
     expect(body).not.toContain("<img");
     expect(body).toContain("(claude.ai)");
     expect(body).not.toContain("A".repeat(100));
+  });
+
+  test.each([
+    ["turns the writing direction", "Claude\u202e", "Claude"],
+    ["isolates and marks", "\u2066Claude\u2069\u200f", "Claude"],
+    ["breaks the line", "Claude\u2028\nwants\tin", "Claude wants in"],
+    ["shows nothing at all", "\u200b\u202e", "an application without a name"],
+  ])("a name that %s cannot reorder the host next to it", async (_what, name, shown) => {
+    const { page } = await d.toPage(browser, {}, name);
+    const { body } = await d.open(browser, page);
+    expect(body).toContain(`<bdi>${shown}</bdi> <bdi>(claude.ai)</bdi>`);
+    // Nothing invisible is left anywhere on the page, its title included.
+    expect(body.replaceAll("\n", "")).not.toMatch(/[\p{C}\p{Zl}\p{Zp}]/u);
   });
 
   test("the CLI is shown as this computer", async () => {

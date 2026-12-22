@@ -127,6 +127,7 @@ export async function wire(scenarios: unknown[], options: WireOptions = {}) {
   const scheduler = new Scheduler();
   const workspaceRoot = await mkdtemp(join(tmpdir(), "kiro-remote-queue-loss-"));
   const { spawnFn, specs } = fakeAgentSpawner(scenarios);
+  const logLines: string[] = [];
   const consumer = await LambdaConsumer.create({
     config: { tableName: "t", bucketName: "b", workspaceRoot, region: "us-east-1" },
     ddb: ddb as never,
@@ -136,7 +137,7 @@ export async function wire(scenarios: unknown[], options: WireOptions = {}) {
     commandQueue: commands,
     githubQueue,
     detachMarginMs: 100,
-    logger: createLogger({ level: "debug", sink: () => {} }),
+    logger: createLogger({ level: "debug", sink: (l) => logLines.push(l) }),
     metricSink: new CollectingMetricSink(),
     env: options.env ?? {},
     kiroKeys: options.kiroKeys ?? testKiroKeys,
@@ -155,6 +156,8 @@ export async function wire(scenarios: unknown[], options: WireOptions = {}) {
     consumer,
     /** What each engine was started with, in order. */
     specs,
+    logLines,
+    ddb,
     workspaceRoot,
     repo,
     commands,
