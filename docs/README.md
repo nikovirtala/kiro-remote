@@ -93,10 +93,10 @@ work through the guides in this order:
    from `main` through the **[deploy pipeline](./pipeline.md)**.
 2. **[Register a user](./users.md)** — a user **is** required. Sign-up is operator
    driven (there is no public signup): you invite yourself with
-   `scripts/invite-user.sh`, bootstrap a passkey from the emailed code, and sign
-   in with that passkey from then on (no password is ever issued; the email-code
-   factor stays usable, see [users.md](./users.md)). Your Kiro API key is entered on
-   the page after the sign-in.
+   `scripts/invite-user.sh`, connect an assistant (or run `kiro-remote login`), sign in
+   with an emailed code, and enter your Kiro API key on the page after the sign-in. Then
+   you add a passkey and sign in with it from then on (no password is ever issued; the
+   email-code factor stays usable, see [users.md](./users.md)).
 3. **[Try the REST API](./rest-api.md)** — log in to get a token, then call
    `/v1/capabilities`, launch a session, and long-poll its events with `curl`.
 4. **[Use the MCP server](./mcp.md)** — run `kiro-remote login` once, then wire

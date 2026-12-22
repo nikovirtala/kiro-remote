@@ -9,7 +9,7 @@
 #   1. reads AWS_PROFILE / AWS_REGION from deploy.env (same file deploy.sh uses),
 #   2. reads the UserPoolId output of KiroRemoteStack,
 #   3. admin-create-user with the email as username, email_verified=true and an
-#      invitation EMAIL (explains passkey registration),
+#      invitation EMAIL (the steps from connecting an assistant to a passkey),
 #   4. IMMEDIATELY replaces the emailed temporary password with a random 64+
 #      character permanent password that is never printed or stored. Cognito
 #      requires the password first factor to stay enabled, so this is what
@@ -19,8 +19,9 @@
 #      step finishes (seconds); Cognito offers no way to create a user with an
 #      emailed invitation that omits it.
 #
-# The invitee then signs in with an emailed one-time code and adds a
-# passkey at <host>/passkeys/add (Cognito does not prompt admin-created users). See docs/users.md.
+# The invitee then connects an assistant to <host>/mcp, signs in with an emailed
+# one-time code, enters their Kiro API key and adds a passkey at
+# <host>/passkeys/add (Cognito does not prompt admin-created users). See docs/users.md.
 #
 # If step 4 fails or the script is interrupted (INT/TERM) the user is deleted again, so no user is ever left holding
 # the emailed temporary password.
@@ -125,4 +126,4 @@ INPUT_FILE=""
 DISCARDED=1
 trap - EXIT INT TERM
 
-printf 'Invited %s. They have no password: they sign in with the emailed code, then add a passkey at the passkeys/add page.\n' "$EMAIL"
+printf 'Invited %s. The email has their steps: connect an assistant to <host>/mcp, sign in with an emailed code (there is no password), enter their Kiro API key, add a passkey.\n' "$EMAIL"

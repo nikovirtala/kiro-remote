@@ -39,7 +39,8 @@ The package is a private workspace package, so run its bin through pnpm:
 ```bash
 export KIRO_REMOTE_URL=https://<host>
 
-# Log in once (opens managed login in your browser, sign in with your passkey).
+# Log in once (opens managed login in your browser, sign in with your passkey,
+# or with an emailed code the first time).
 mise exec -- pnpm --filter @nikovirtala/kiro-remote-mcp exec kiro-remote login
 
 # Confirm who you are.

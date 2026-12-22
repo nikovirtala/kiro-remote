@@ -953,6 +953,6 @@ id, so do not change the prefix or region after users register passkeys.
 
 ## Next
 
-- [Invite a user](./users.md) (`./scripts/invite-user.sh <email>`; sign in with a passkey, see the note on the email-code factor there)
+- [Invite a user](./users.md) (`./scripts/invite-user.sh <email>`; the first sign-in uses an emailed code, a passkey comes after it)
 - [Try the REST API](./rest-api.md)
 - [Use the MCP server](./mcp.md)

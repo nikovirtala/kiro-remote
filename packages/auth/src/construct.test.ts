@@ -41,7 +41,6 @@ describe("KiroRemoteAuth", () => {
       AdminCreateUserConfig: Match.objectLike({
         AllowAdminCreateUserOnly: true,
         InviteMessageTemplate: Match.objectLike({
-          EmailSubject: Match.stringLikeRegexp("passkey"),
           EmailMessage: Match.stringLikeRegexp("https://kiro\\.example\\.com/passkeys/add"),
         }),
       }),
@@ -54,6 +53,40 @@ describe("KiroRemoteAuth", () => {
       AccountRecoverySetting: {
         RecoveryMechanisms: [{ Name: "admin_only", Priority: 1 }],
       },
+    });
+  });
+
+  describe("the invitation", () => {
+    const [invitation = {}] = Object.values(template.findResources("AWS::Cognito::UserPool")).map(
+      (pool) => pool.Properties.AdminCreateUserConfig.InviteMessageTemplate,
+    );
+    const { EmailMessage, EmailSubject, SMSMessage } = invitation as Record<string, string>;
+
+    test.each([
+      ["email", EmailMessage],
+      ["SMS", SMSMessage],
+    ])("the %s has both placeholders and says the password is disabled", (_, text) => {
+      expect(text).toContain("{username}");
+      expect(text).toMatch(/password \{####\}.* is disabled/i);
+    });
+
+    // https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_MessageTemplateType.html
+    test("every text is within Cognito's limit", () => {
+      expect(EmailMessage.length).toBeLessThanOrEqual(20_000);
+      expect(EmailSubject.length).toBeLessThanOrEqual(140);
+      expect(SMSMessage.length).toBeLessThanOrEqual(140);
+    });
+
+    test("the email goes from the assistant to the sign-in, the Kiro API key and the passkey", () => {
+      const steps = [
+        "https://kiro.example.com/mcp",
+        "email code",
+        "Kiro API key",
+        "https://app.kiro.dev",
+        "https://kiro.example.com/passkeys/add",
+      ].map((step) => EmailMessage.indexOf(step));
+      expect(steps).not.toContain(-1);
+      expect(steps).toEqual(steps.toSorted((a, b) => a - b));
     });
   });
 

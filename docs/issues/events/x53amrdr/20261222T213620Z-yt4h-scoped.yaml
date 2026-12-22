@@ -1,0 +1,19 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAFTY4JDQGSZECQGC1A0YT4H
+subject: x53amrdr
+type: scoped
+at: 2026-12-22T21:36:20Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  set:
+    - docs/users.md
+    - packages/auth/src/construct.ts
+    - packages/cdk/src/invitation.test.ts
+    - scripts/invite-user.sh

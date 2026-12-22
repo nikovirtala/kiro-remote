@@ -30,8 +30,8 @@ The API and OAuth callback Lambdas run on the Node 26 runtime, the latest LTS No
 ## Quick start
 
 1. [Deploy the control plane](./docs/deploy.md) into your AWS account.
-2. [Invite a user](./docs/users.md) with `scripts/invite-user.sh` (sign-up is operator driven; you then add a passkey).
-3. Connect an MCP client: [Using the MCP server](./docs/mcp.md) (this is where you enter your Kiro API key), or try the [REST API](./docs/rest-api.md) with `curl`.
+2. [Invite a user](./docs/users.md) with `scripts/invite-user.sh` (sign-up is operator driven).
+3. Connect an MCP client: [Using the MCP server](./docs/mcp.md) (this is where you sign in with an emailed code and enter your Kiro API key; [add a passkey](./docs/users.md#3-register-a-passkey-first-sign-in) after that), or try the [REST API](./docs/rest-api.md) with `curl`.
 
 ## What's in the box?
 
