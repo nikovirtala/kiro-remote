@@ -35,8 +35,8 @@
 #   Lambda runtime. The CDK construct selects WHICH handler each function runs
 #   by overriding the image CMD (the `<file>.handler` string), so one image
 #   serves the consumer, the publisher and the durable catch-up.
-# - KIRO_API_KEY is NEVER baked into the image: the functions resolve it at
-#   runtime from Secrets Manager via KIRO_API_KEY_SECRET_ARN (resolveKiroApiKey).
+# - No Kiro API key is baked into the image: the bridge reads the key of a
+#   session's login at runtime (packages/bridge/src/kiro-keys.ts).
 
 # NODE_VERSION pins the Node base image for the deps/bundle stage. It must be a
 # REAL, published Docker tag (node:<version>-bookworm-slim). node:26-bookworm-slim

@@ -19,10 +19,12 @@ import {
 } from "@nikovirtala/kiro-remote-core";
 import { MemoryDdb, MemoryS3, sessionItem } from "@nikovirtala/kiro-remote-core/testing";
 import type { CatchUpMessage, CatchUpScheduler } from "../src/catch-up.ts";
+import type { KiroKeys } from "../src/kiro-keys.ts";
 import { LambdaConsumer, type SQSEvent } from "../src/lambda-consumer.ts";
 import { createLogger } from "../src/logger.ts";
 import { CollectingMetricSink } from "../src/metrics.ts";
 import { fakeAgentSpawner } from "./fake-agent-spawn.ts";
+import { testKiroKeys } from "./fakes.ts";
 import { initResult } from "./scenarios.ts";
 
 const CLOUD_ID = "sess_08047063-f7b4-4ce5-b79a-2aea9a7a1d29";
@@ -99,7 +101,14 @@ export const ev = (c: Command | CatchUpMessage, id = "m"): SQSEvent => ({
   Records: [{ messageId: id, body: JSON.stringify(c) }],
 });
 
-export async function wire(scenarios: unknown[]) {
+/** What a test changes about the deployment and the session. */
+export interface WireOptions {
+  env?: Record<string, string>;
+  kiroKeys?: KiroKeys;
+  session?: Record<string, unknown>;
+}
+
+export async function wire(scenarios: unknown[], options: WireOptions = {}) {
   const ddb = new MemoryDdb();
   const s3 = new MemoryS3();
   // One clock for the test's repository and the consumer's, so the order records were written in
@@ -117,24 +126,36 @@ export async function wire(scenarios: unknown[]) {
   const githubQueue = new GithubQ();
   const scheduler = new Scheduler();
   const workspaceRoot = await mkdtemp(join(tmpdir(), "kiro-remote-queue-loss-"));
+  const { spawnFn, specs } = fakeAgentSpawner(scenarios);
   const consumer = await LambdaConsumer.create({
     config: { tableName: "t", bucketName: "b", workspaceRoot, region: "us-east-1" },
     ddb: ddb as never,
     s3: s3 as never,
-    spawnFn: fakeAgentSpawner(scenarios).spawnFn,
+    spawnFn,
     catchUpScheduler: scheduler,
     commandQueue: commands,
     githubQueue,
     detachMarginMs: 100,
     logger: createLogger({ level: "debug", sink: () => {} }),
     metricSink: new CollectingMetricSink(),
-    env: { KIRO_API_KEY: "ksk_test_key" },
+    env: options.env ?? {},
+    kiroKeys: options.kiroKeys ?? testKiroKeys,
     now,
   });
-  ddb.put(sessionItem(SID, { status: "provisioning", kiroSessionId: null, repos: ["octo/repo"] }));
+  ddb.put(
+    sessionItem(SID, {
+      status: "provisioning",
+      kiroSessionId: null,
+      repos: ["octo/repo"],
+      ...options.session,
+    }),
+  );
   let delivered = 0;
   return {
     consumer,
+    /** What each engine was started with, in order. */
+    specs,
+    workspaceRoot,
     repo,
     commands,
     githubQueue,

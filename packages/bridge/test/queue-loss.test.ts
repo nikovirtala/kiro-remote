@@ -37,6 +37,7 @@ import { LambdaConsumer, type SQSEvent } from "../src/lambda-consumer.ts";
 import { createLogger } from "../src/logger.ts";
 import { CollectingMetricSink } from "../src/metrics.ts";
 import { fakeAgentSpawner } from "./fake-agent-spawn.ts";
+import { testKiroKeys } from "./fakes.ts";
 import { initResult } from "./scenarios.ts";
 
 const CLOUD_ID = "sess_08047063-f7b4-4ce5-b79a-2aea9a7a1d29";
@@ -129,7 +130,8 @@ async function wire(scenarios: unknown[]) {
     detachMarginMs: 100,
     logger: createLogger({ level: "debug", sink: () => {} }),
     metricSink: new CollectingMetricSink(),
-    env: { KIRO_API_KEY: "ksk_test_key" },
+    env: {},
+    kiroKeys: testKiroKeys,
     now: () => (clock += 1),
   });
   ddb.put(sessionItem(SID, { status: "provisioning", kiroSessionId: null, repos: ["octo/repo"] }));

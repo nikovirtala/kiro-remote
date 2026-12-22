@@ -47,10 +47,6 @@ name = "KiroRemoteStack"
 
 [[preflight]]
 kind = "secret"
-setting = "KIRO_API_KEY_SECRET_ARN"
-
-[[preflight]]
-kind = "secret"
 setting = "GITHUB_APP_SECRET_ARN"
 
 [target]
@@ -125,13 +121,6 @@ key = "CERTIFICATE_ARN"
 context = "certificateArn"
 pattern = "^arn:aws:acm:"
 pattern_hint = "an ACM certificate ARN"
-
-[[settings.keys]]
-key = "KIRO_API_KEY_SECRET_ARN"
-context = "kiroApiKeySecretArn"
-required = "Without it the stack creates an empty Kiro API key secret, which is deleted on rollback."
-pattern = "^arn:aws:secretsmanager:eu-north-1:\\d{12}:secret:"
-pattern_hint = "a Secrets Manager secret ARN in eu-north-1"
 
 [[settings.keys]]
 key = "SES_FROM_EMAIL"

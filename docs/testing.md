@@ -176,8 +176,7 @@ cd packages/cdk
 mise exec -- pnpm exec cdk synth --quiet -o /tmp/kiro-remote-synth \
   -c kiroCliVersion=3.8.0 \
   -c publicBaseUrl=https://kiro-remote.nikovirtala.dev \
-  -c cognitoDomainPrefix=kiro-remote -c 'allowedRepos=*/*' \
-  -c kiroApiKeySecretArn=arn:aws:secretsmanager:eu-north-1:827333031966:secret:kiro-api-key-AbCdEf
+  -c cognitoDomainPrefix=kiro-remote -c 'allowedRepos=*/*'
 ```
 
 `/tmp/kiro-remote-synth/KiroRemoteStack.template.json` then holds the
@@ -213,7 +212,7 @@ sandbox user, can run `/opt/kiro`.
 ## Live-test checklist (Lambda direct engine)
 
 The unit tests drive a fake engine. These checks need a deployed stack
-and a real Kiro API key:
+and a login with a real Kiro API key:
 
 - **Launch, follow-up and delete.** `pnpm e2e` (see
   [the live end-to-end harness](#the-live-end-to-end-harness)) covers these
@@ -292,14 +291,14 @@ the exit code non-zero.
   harness holds it in memory only, reports just whether it is set, and
   replaces it with `[REDACTED]` in every line it prints.
 
-`KIRO_API_KEY` is not used. It is the bridge's credential, never a REST or MCP
-bearer.
+No Kiro API key is used. The login you sign in with has one, or is asked for it on the
+connect page.
 
 ### Sign-in
 
 A run asks for up to four browser sign-ins: one for each of the three
 Inspector steps (`mcp-inspector`, `mcp-skills`, `mcp-modern-tools`) and one for
-the login step:
+the login step. Each ends on the connect page: choose **Connect**.
 
 1. **Each Inspector step** always opens one. The harness runs the Inspector with
    its in-memory secret store and a temporary storage directory that it

@@ -56,6 +56,7 @@ import { LambdaConsumer } from "../src/lambda-consumer.ts";
 import { createLogger } from "../src/logger.ts";
 import { CollectingMetricSink } from "../src/metrics.ts";
 import { fakeAgentSpawner } from "./fake-agent-spawn.ts";
+import { testKiroKeys } from "./fakes.ts";
 import { DETACHED_DONE, FOLLOW_UP, LAUNCH_NEVER_ENDS } from "./queue-harness.ts";
 
 const ENABLED = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
@@ -176,7 +177,8 @@ describe.skipIf(!ENABLED)("the prompt queue against the AWS Emulator", () => {
       detachMarginMs: 100,
       logger: createLogger({ level: "debug", sink: () => {} }),
       metricSink: new CollectingMetricSink(),
-      env: { KIRO_API_KEY: "ksk_test_key" },
+      env: {},
+      kiroKeys: testKiroKeys,
     });
     const handled: Array<{ kind: Command["kind"]; turnId?: string }> = [];
     return {

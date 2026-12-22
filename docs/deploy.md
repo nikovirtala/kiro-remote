@@ -19,10 +19,9 @@ a running bridge.
   compatible builder). The bridge image
   ([`packages/bridge/Dockerfile.lambda`](../packages/bridge/Dockerfile.lambda)) is
   built as part of a production deploy. See [Building the bridge image](#building-the-bridge-image).
-- Your personal **Kiro API key** (`ksk_...`) from
-  [app.kiro.dev](https://app.kiro.dev) → **API Keys**. It becomes the bridge's
-  credential for Kiro and is stored in Secrets Manager, never on the command
-  line or in the image.
+- A **Kiro API key** (`ksk_...`) from [app.kiro.dev](https://app.kiro.dev) →
+  **API Keys**. The deploy does not need it: you enter it in the browser when you
+  [connect an assistant](./users.md#4-connect-an-assistant-and-enter-the-kiro-key).
 
 ## 1. Install dependencies
 
@@ -53,7 +52,7 @@ deploys nothing. Set up `deploy.env` first (see
 
 The CDK app has **no defaults** for its deploy context. It refuses to synthesize
 (so `cdk deploy`/`cdk diff` refuse to run) unless `publicBaseUrl`,
-`cognitoDomainPrefix`, `allowedRepos`, `kiroApiKeySecretArn` and `kiroCliVersion`
+`cognitoDomainPrefix`, `allowedRepos` and `kiroCliVersion`
 are all set. This stops a context-free `cdk deploy` from replacing a live stack
 with placeholders.
 
@@ -73,9 +72,8 @@ toolchain pinned in [`.mise.toml`](../.mise.toml):
 ## 3. Choose your deploy context
 
 The CDK app ([`packages/cdk/bin/app.ts`](../packages/cdk/bin/app.ts)) reads its
-deploy context from `-c key=value` flags. Five keys are required:
-`publicBaseUrl`, `cognitoDomainPrefix`, `allowedRepos`, `kiroApiKeySecretArn`
-and `kiroCliVersion`. The rest are optional:
+deploy context from `-c key=value` flags. Four keys are required:
+`publicBaseUrl`, `cognitoDomainPrefix`, `allowedRepos` and `kiroCliVersion`. The rest are optional:
 
 > **Real assets, `-c kiroCliVersion=<ver>` (required).** This flag drives BOTH
 > real production assets: the bridge Dockerfile's `KIRO_CLI_VERSION` build arg
@@ -164,7 +162,6 @@ You can still pass `-c key=value` directly to the CDK CLI for one-off synths.
 | `HOSTED_ZONE_ID`             | `hostedZoneId`           |
 | `HOSTED_ZONE_NAME`           | `hostedZoneName`         |
 | `CERTIFICATE_ARN`            | `certificateArn`         |
-| `KIRO_API_KEY_SECRET_ARN`    | `kiroApiKeySecretArn`    |
 | `SES_FROM_EMAIL`             | `sesFromEmail`           |
 | `SES_VERIFIED_DOMAIN`        | `sesVerifiedDomain`      |
 | `GITHUB_APP_SECRET_ARN`      | `githubAppSecretArn`     |
@@ -194,11 +191,10 @@ entrypoint wires only the context keys above; to set the props below you edit
 | Prop                   | Default                                   | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cimdAllowedHosts`     | facade host + `claude.ai` always included | Extra hosts permitted as CIMD `client_id` URL hosts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `maxCloudSessions`     | `10`                                      | Concurrent cloud-session cap (includes IDE/Web usage).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `maxCloudSessions`     | `30`                                      | How many sessions of all logins together the bridge works on at once (the consumer's reserved concurrency). Each login has its own limit of 10 sessions.                                                                                                                                                                                                                                                                                                                                                                                           |
 | `eventTtlDays`         | `30`                                      | Event TTL in days.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `kiroCliVersion`       | —                                         | The `kiro-cli` version baked into the Lambda bridge image via the `KIRO_CLI_VERSION` build arg (which has no default). Also the single opt-in trigger for the real assets (see the [real-asset opt-in callout](#3-choose-your-deploy-context)). Operator-supplied, never hardcoded; required for a real deploy.                                                                                                                                                                                                                                    |
 | `preRegisteredClients` | —                                         | A list of `{ name, callbackUrls }` public OAuth clients (e.g. Claude Code, VS Code) that authorize through the facade without a CIMD document. The list is an allow-list the facade checks: each client presents its `name` as the `client_id` at `/oauth/authorize` and may only use the listed `callbackUrls` as `redirect_uri`. It is propagated into the API Lambda (`PREREGISTERED_CLIENTS`); the stack creates **no** Cognito app client for these clients, because the facade authorizes every client against its single facade app client. |
-| `kiroApiKeySecretArn`  | — (construct creates an empty secret)     | Full ARN of a **pre-existing** Secrets Manager secret holding the `ksk_` key. **Recommended for real deploys:** the construct imports it and grants the bridge functions read; they resolve it at runtime via `KIRO_API_KEY_SECRET_ARN`. Because it is external it **survives a stack rollback**. Omit it and the construct creates an empty secret (synth/dev only) that you must populate and that is destroyed on rollback. Also wired from the `kiroApiKeySecretArn` context key. See [Store the Kiro API key](#4-store-the-kiro-api-key).     |
 | `customDomain`         | — (default execute-api domain only)       | `{ domainName, certificateArn?, hostedZoneId?, zoneName? }`. When set, the stack creates (or imports) a regional ACM cert and an API Gateway v2 custom domain mapped to the HTTP API. Supply `hostedZoneId` + `zoneName` to validate the cert against a Route 53 zone and create alias `A`/`AAAA` records in it (no manual DNS); omit them for the zone-less manual-CNAME path. See [Pointing `publicBaseUrl` at the API](#pointing-publicbaseurl-at-the-api).                                                                                     |
 | `lambdaImage`          | placeholder ECR image                     | Override the bridge Lambda container image. A factory `(cmd) => DockerImageCode` called once per function (consumer, catch-up, caps publisher) so each runs its own handler from the one image. Production deploys pass a factory wrapping `DockerImageCode.fromImageAsset(repoRoot, { file: "packages/bridge/Dockerfile.lambda", buildArgs: { KIRO_CLI_VERSION }, platform: linux/arm64, cmd })`. Gated behind `-c kiroCliVersion`.                                                                                                               |
 | `apiLambdaCode`        | inline placeholder                        | Override the API Lambda code with your bundled asset.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -251,7 +247,7 @@ There is no VPC and no long-running task. Operational details:
   gets the alias ARN as `CATCH_UP_FUNCTION_ARN` and `lambda:InvokeFunction` on
   that alias only. Versions are retained (`RemovalPolicy.RETAIN`) because an
   execution stays pinned to the version that started it for up to 6 h 30 min.
-  The role gets the table, bucket, Kiro API key secret, the right to send to the
+  The role gets the table, bucket, read access to the logins' Kiro API keys, the right to send to the
   command queue and, with the GitHub feature, the GitHub queue, plus
   `lambda:CheckpointDurableExecution` and `lambda:GetDurableExecutionState`
   scoped to the function's own ARN with a version wildcard (`<arn>:*`). It uses
@@ -260,17 +256,21 @@ There is no VPC and no long-running task. Operational details:
 - **Concurrency.** `maxCloudSessions` maps to the consumer function's RESERVED
   CONCURRENCY. Because the queue is FIFO and the producer sets
   `MessageGroupId = sessionId`, SQS already serializes work per session; the
-  reserved concurrency caps how many DISTINCT sessions run in parallel.
+  reserved concurrency caps how many DISTINCT sessions run in parallel, for all
+  logins together. The default of 30 is enough for three logins with ten running
+  turns each. It comes out of the region's Lambda concurrency quota, which has
+  to have room for it.
 - **Visibility timeout.** The command queue's visibility timeout is 15 minutes
   (the consumer's timeout), so a long cloud turn is not redelivered mid-flight.
 - **Capabilities publish.** Until the first publish succeeds,
   `GET /capabilities` and `GET /models` return the empty-capabilities fallback
   (see the CONFIG#CAPS caveat above). A transient failure self-heals on the
   next scheduled run.
-- **Secret.** The functions resolve `KIRO_API_KEY` at runtime from Secrets
-  Manager via the `KIRO_API_KEY_SECRET_ARN` environment variable; the function
-  roles are granted read on that exact secret. `AWS_REGION` is a reserved
-  Lambda variable and is never set by the construct.
+- **Kiro API keys.** The consumer and the catch-up function read the key of a
+  session's login from Secrets Manager for every command (see
+  [Kiro API keys](#4-kiro-api-keys)). The caps publisher reads none: `initialize`
+  answers with a dummy key. `AWS_REGION` is a reserved Lambda variable and is
+  never set by the construct.
 
 ### Operations cloud sessions do not support
 
@@ -336,10 +336,13 @@ copy unpacked into the image:
   --transport=stdio
 ```
 
-with `KIRO_API_KEY` (resolved from Secrets Manager), `HOME=/tmp`,
-`KIRO_HOME=/tmp/.kiro`, `CLOUD_CONFIG_ENDPOINT` and
+with `KIRO_API_KEY` (the key of the session's login), `CLOUD_CONFIG_ENDPOINT` and
 `KIRO_REMOTE_SESSIONS_ENDPOINT` set to `https://app.kiro.dev`,
-`NODE_USE_SYSTEM_CA=1` and `KIRO_LOG_LEVEL` (default `debug`). `KAS_NODE` and
+`NODE_USE_SYSTEM_CA=1`, `KIRO_LOG_LEVEL` (default `debug`), and the function's
+`PATH`, `LANG` and `TZ`. It gets no other variable of the function, its AWS
+credentials included. `HOME`, `KIRO_HOME`, `TMPDIR` and the working directory are
+in a new directory under `/tmp/workspace/engines`, which is deleted when the
+engine stops. `KAS_NODE` and
 `KAS_SERVER` override the two paths for local runs
 ([`packages/bridge/src/kas-engine.ts`](../packages/bridge/src/kas-engine.ts)).
 
@@ -745,8 +748,8 @@ so there is no bare `@nikovirtala` import and no `.ts` under `node_modules` at
 runtime. This mirrors the API Lambda's build-time bundling in
 [`packages/cdk/src/api-asset.ts`](../packages/cdk/src/api-asset.ts).
 
-`KIRO_API_KEY` is **never** baked into the image. The functions resolve it at
-runtime from Secrets Manager via `KIRO_API_KEY_SECRET_ARN`.
+No Kiro API key is ever baked into the image: the bridge reads each login's key at
+runtime.
 
 `bin/app.ts` wires this image automatically: the required
 `-c kiroCliVersion=<ver>` makes the app pass the construct a `lambdaImage`
@@ -776,66 +779,58 @@ machine (`cdk synth` only stages the build context). The app requires
 value is operator-supplied (in `deploy.env`) and never hardcoded in the CDK
 code.
 
-## 4. Store the Kiro API key
+## 4. Kiro API keys
 
-The bridge needs a **valid** `ksk_` key in Secrets Manager to start. The
-recommended flow is to create and populate that secret **once, out of band**,
-and point the deploy at it by its **full ARN** (`-c kiroApiKeySecretArn=...`).
-The stack then **imports** the secret and grants the bridge functions read
-access; they read it at runtime. Because the secret is external, it
-**survives a stack rollback**, so iterating on a failed deploy never destroys
-your key.
+Each login has a Kiro API key of its own, and its sessions run with that key and no
+other. There is nothing to set up for it before or during the deploy: the key is
+entered on the page that connects an assistant
+([users.md](./users.md#4-connect-an-assistant-and-enter-the-kiro-key)). To use several
+Kiro subscriptions on one deployment, invite one login for each and connect each
+assistant with the login of its subscription.
 
-> **Why this matters.** If the stack _creates_ the secret itself (the fallback
-> below), a failed deploy rolls back and **deletes** that secret before you have
-> any window to populate it: a chicken-and-egg where a first deploy can never
-> succeed. Referencing a pre-existing secret removes that trap.
+A login's key is the secret `kiro-remote/kiro-api-key/<user id>` in the stack's region.
+The stack does not create it and does not list it.
 
-1. **Create and populate the secret once** (capture the returned full ARN):
+| Function                                      | Access to these secrets                     |
+| --------------------------------------------- | ------------------------------------------- |
+| Consumer, catch-up                            | Read                                        |
+| OAuth callback, which serves the connect page | Create, replace, restore, describe. No read |
+| All others, the API included                  | None                                        |
 
-   ```bash
-   aws secretsmanager create-secret \
-     --name kiro-remote/kiro-api-key \
-     --secret-string 'ksk_xxxxxxxx' \
-     --region eu-north-1
-   ```
+**When a key cannot be read,** because there is none, it was deleted, or Secrets
+Manager does not answer, no engine starts and no other key is used. A launch fails
+the session and a prompt fails its turn; both say "no Kiro key could be read for this
+login" in the event log. The bridge logs `kiro_key_unavailable` with the user id and the
+reason. A session whose login has no key can still be deleted, but it may remain in
+Kiro: delete it in the Kiro Web console.
 
-   The response includes the full ARN, e.g.
-   `arn:aws:secretsmanager:eu-north-1:<account>:secret:kiro-remote/kiro-api-key-<suffix>`
-   (the trailing `-<suffix>` is the random 6-char suffix Secrets Manager adds,
-   and it is part of the ARN the deploy expects).
+**To replace a key,** connect the assistant again and enter the new one. It applies to
+the next command. **To take a key away,** delete the secret:
 
-2. **Deploy pointing at the ARN.** Set it in `deploy.env`:
+```bash
+aws secretsmanager list-secrets --region eu-north-1 \
+  --filters Key=name,Values=kiro-remote/kiro-api-key/ --query 'SecretList[].Name'
+aws secretsmanager delete-secret --region eu-north-1 \
+  --secret-id kiro-remote/kiro-api-key/<user id>
+```
 
-   ```bash
-   KIRO_API_KEY_SECRET_ARN=arn:aws:secretsmanager:eu-north-1:<account>:secret:kiro-remote/kiro-api-key-<suffix>
-   ```
+Never commit or echo a real key; use the placeholder `ksk_xxxxxxxx` in notes.
 
-   The ARN is not a secret value, but it is account/region-specific, so it
-   stays in the gitignored `deploy.env`. This repo's CDK app refuses to
-   synthesize without it, and `scripts/deploy.sh` also refuses an ARN from a
-   different region or account.
+### Coming from the single key
 
-> **Fallback for your own thin app (NOT recommended for real deploys).** The
-> `KiroRemote` construct still accepts no `kiroApiKeySecretArn`; it then creates
-> an **empty** secret for `KIRO_API_KEY`. You then have to populate it, and it is
-> **destroyed on rollback** (the exact chicken-and-egg above). If you go this
-> route anyway, set the value after the stack exists:
->
-> ```bash
-> aws secretsmanager put-secret-value \
->   --secret-id <kiro-api-key-secret-id> \
->   --secret-string 'ksk_xxxxxxxx'
-> ```
->
-> and find `<kiro-api-key-secret-id>` from the stack's resources:
->
-> ```bash
-> aws cloudformation list-stack-resources --stack-name KiroRemoteStack \
->   --query "StackResourceSummaries[?ResourceType=='AWS::SecretsManager::Secret']"
-> ```
+Earlier versions ran every session with one key, named by `KIRO_API_KEY_SECRET_ARN`.
+That setting is gone, and nothing takes its place.
 
-Never commit or echo the real key; use the placeholder `ksk_xxxxxxxx` in notes.
+1. Before the deploy, see that `kiro_list_sessions` shows no `running` session. A turn
+   that is followed by the catch-up function at that moment can no longer read its key
+   and stays `running` until the session is deleted.
+2. Deploy.
+3. Connect an assistant again with the login you have, and paste the key its sessions
+   were launched with. They go on from there. Until then nothing runs for that login.
+4. Delete the old secret and the old line in `deploy.env`.
+
+A deploy from the commit before needs the old setting again, so the pipeline cannot
+roll this change back.
 
 ## 5. Bootstrap and deploy
 
@@ -858,7 +853,7 @@ gitignored `deploy.env` at the repo root (template:
 
 ```bash
 cp deploy.env.example deploy.env
-$EDITOR deploy.env                 # AWS_PROFILE, KIRO_API_KEY_SECRET_ARN, HOSTED_ZONE_ID, ...
+$EDITOR deploy.env                 # AWS_PROFILE, HOSTED_ZONE_ID, ...
 ./scripts/deploy.sh --dry-run      # verify profile, account, region and the cdk command
 ./scripts/deploy.sh --diff         # cdk diff against the deployed stacks (or: pnpm run diff)
 ./scripts/deploy.sh                # or: mise exec -- pnpm run deploy
@@ -871,8 +866,8 @@ Before building anything the script:
   profile's own default region is never used;
 - refuses to deploy if `KiroRemoteStack` does not already exist in that region,
   unless you pass `--first-deploy` for a brand-new environment;
-- refuses a `KIRO_API_KEY_SECRET_ARN` from another region or account, a missing
-  `KIRO_CLI_VERSION`, and `DNS_ZONE_NAME` without `HOSTED_ZONE_ID`.
+- refuses a missing `KIRO_CLI_VERSION`, and `DNS_ZONE_NAME` without
+  `HOSTED_ZONE_ID`.
 
 It then runs `pnpm install --frozen-lockfile` (skip with `--skip-install`) and
 `cdk deploy --all` with the mapped `-c` flags. `--diff` runs `cdk diff` with the

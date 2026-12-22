@@ -214,3 +214,6 @@ export class FakeS3Client {
     throw new Error(`FakeS3Client: unsupported command ${name}`);
   }
 }
+
+/** Every login's Kiro key, for tests that are not about keys. */
+export const testKiroKeys = { forLogin: async () => "ksk_test_key" };

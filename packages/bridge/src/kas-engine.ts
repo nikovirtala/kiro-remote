@@ -21,6 +21,7 @@
  * The API key travels only in the child env; nothing here logs the env.
  */
 
+import type { EngineHome } from "./engine-home.ts";
 import type { Logger } from "./logger.ts";
 import {
   JsonRpcResponseError,
@@ -47,29 +48,41 @@ export const REMOTE_SOURCE_META = { kiro: { sessionSource: "remote" } } as const
 /** Default bound on initialize/new/load/delete requests. */
 const DEFAULT_RPC_TIMEOUT_MS = 60_000;
 
+/** The variables of the function that an engine gets too, when they are set. */
+const PASSED_ON = ["PATH", "LANG", "TZ"] as const;
+
 /**
- * Build the spawn spec for the engine. `KAS_NODE` / `KAS_SERVER` in `env`
- * override the image paths (for local runs); `KIRO_API_KEY` is set only when
- * a key was resolved.
+ * Build the spawn spec for one engine: the key and directories it is given, the endpoints, and
+ * {@link PASSED_ON}. It gets no other variable of the function. `KAS_NODE` / `KAS_SERVER` in `env`
+ * override the image paths (for local runs), and `KIRO_LOG_LEVEL` the engine's log level.
  */
-export function kasSpawnSpec(args: { env: NodeJS.ProcessEnv; apiKey: string | null }): SpawnSpec {
-  const { env, apiKey } = args;
-  const home = env.HOME ?? "/tmp";
+export function kasSpawnSpec(args: {
+  env: NodeJS.ProcessEnv;
+  apiKey: string;
+  home: EngineHome;
+}): SpawnSpec {
+  const { env, apiKey, home } = args;
   const childEnv: Record<string, string> = {
-    HOME: home,
-    KIRO_HOME: env.KIRO_HOME ?? `${home}/.kiro`,
+    HOME: home.home,
+    KIRO_HOME: home.kiroHome,
+    TMPDIR: home.tmp,
+    KIRO_API_KEY: apiKey,
     CLOUD_CONFIG_ENDPOINT: KIRO_APP_ENDPOINT,
     KIRO_REMOTE_SESSIONS_ENDPOINT: KIRO_APP_ENDPOINT,
     NODE_USE_SYSTEM_CA: "1",
     KIRO_LOG_LEVEL: env.KIRO_LOG_LEVEL ?? "debug",
   };
-  if (apiKey !== null) {
-    childEnv.KIRO_API_KEY = apiKey;
+  for (const name of PASSED_ON) {
+    const value = env[name];
+    if (value) {
+      childEnv[name] = value;
+    }
   }
   return {
     command: env.KAS_NODE ?? KAS_NODE_PATH,
     args: ["--experimental-wasm-modules", env.KAS_SERVER ?? KAS_SERVER_PATH, "--transport=stdio"],
     env: childEnv,
+    cwd: home.workspace,
   };
 }
 

@@ -245,6 +245,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: ^3.1181.0
         version: 3.1181.0
+      '@aws-sdk/client-secrets-manager':
+        specifier: ^3.1181.0
+        version: 3.1181.0
       '@aws-sdk/client-sqs':
         specifier: ^3.1181.0
         version: 3.1181.0
@@ -265,6 +268,9 @@ importers:
   packages/auth:
     dependencies:
       '@aws-sdk/client-kms':
+        specifier: ^3.1181.0
+        version: 3.1181.0
+      '@aws-sdk/client-secrets-manager':
         specifier: ^3.1181.0
         version: 3.1181.0
       '@nikovirtala/kiro-remote-core':
@@ -289,9 +295,6 @@ importers:
       '@aws-lambda-powertools/metrics':
         specifier: ^2.37.0
         version: 2.37.0
-      '@aws-lambda-powertools/parameters':
-        specifier: ^2.37.0
-        version: 2.37.0(@aws-sdk/client-dynamodb@3.1181.0)(@aws-sdk/client-secrets-manager@3.1181.0)(@aws-sdk/client-ssm@3.1173.0)(@aws-sdk/util-dynamodb@3.996.9(@aws-sdk/client-dynamodb@3.1181.0))
       '@aws-lambda-powertools/tracer':
         specifier: ^2.37.0
         version: 2.37.0

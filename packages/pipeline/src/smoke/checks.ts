@@ -350,6 +350,15 @@ export const CHECKS: readonly SmokeCheck[] = [
           : "FAIL",
         `HTTP ${as.status}`,
       );
+      // The connect page belongs to a sign-in. Without one it answers (the function is up and its
+      // route is there) and offers nothing.
+      const connect = await http(ctx, `${origin}/oauth/connect`);
+      ctx.add(
+        "api",
+        "GET /oauth/connect without a sign-in is refused",
+        connect.status === 400 ? "PASS" : "FAIL",
+        `HTTP ${connect.status}`,
+      );
       for (const path of ["/v1/sessions", "/mcp"]) {
         const r = await http(ctx, `${origin}${path}`);
         ctx.add(
@@ -416,44 +425,19 @@ export const CHECKS: readonly SmokeCheck[] = [
   },
   {
     task: "secrets",
-    name: "the Kiro API key lives in Secrets Manager",
+    name: "no function holds a Kiro API key",
     run: ({ aws, add }) => {
-      const fns = serviceFunctions(aws);
-      const arns = new Set(
-        fns
-          .map((f) => f.config.Environment?.Variables?.KIRO_API_KEY_SECRET_ARN)
-          .filter((a): a is string => Boolean(a)),
-      );
-      const plain = fns
+      // Each login's key is a secret named after its user id, entered on the connect page. Which
+      // logins have one is not known here, and none is a healthy deploy too.
+      const plain = serviceFunctions(aws)
         .filter((f) => f.config.Environment?.Variables?.KIRO_API_KEY !== undefined)
         .map((f) => f.logicalId);
       add(
         "secrets",
-        "no function has the Kiro API key as a plain variable",
+        "no function has a Kiro API key as a plain variable",
         plain.length === 0 ? "PASS" : "FAIL",
         plain.join(", "),
       );
-      if (arns.size !== 1)
-        return add(
-          "secrets",
-          "the bridge reads one Kiro API key secret",
-          "FAIL",
-          `${arns.size} secret ARN(s)`,
-        );
-      const [arn] = [...arns] as [string];
-      try {
-        // Its metadata, never its value: the smoke role may not read one.
-        aws("secretsmanager", "describe-secret", ["--secret-id", arn, "--query", "Name"]);
-        add(
-          "secrets",
-          "the bridge's Kiro API key secret exists",
-          "PASS",
-          arn.split(":").at(-1) ?? "",
-        );
-      } catch (err) {
-        if (!isNotFound(err)) throw err;
-        add("secrets", "the bridge's Kiro API key secret exists", "FAIL", "not found");
-      }
     },
   },
   {

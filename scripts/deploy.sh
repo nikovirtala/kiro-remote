@@ -163,7 +163,6 @@ DNS_ZONE_NAME="${DNS_ZONE_NAME-$DEFAULT_DOMAIN}"
 HOSTED_ZONE_ID="${HOSTED_ZONE_ID:-}"
 HOSTED_ZONE_NAME="${HOSTED_ZONE_NAME:-}"
 CERTIFICATE_ARN="${CERTIFICATE_ARN:-}"
-KIRO_API_KEY_SECRET_ARN="${KIRO_API_KEY_SECRET_ARN:-}"
 SES_FROM_EMAIL="${SES_FROM_EMAIL:-}"
 SES_VERIFIED_DOMAIN="${SES_VERIFIED_DOMAIN:-}"
 # Optional GitHub wake feature (docs/github.md). Blank GITHUB_APP_SECRET_ARN = off.
@@ -181,13 +180,6 @@ fi
 
 [ -n "$KIRO_CLI_VERSION" ] || die "KIRO_CLI_VERSION is not set in $CONFIG_FILE.
 It pins the kiro-cli version baked into the bridge image."
-[ -n "$KIRO_API_KEY_SECRET_ARN" ] || die "KIRO_API_KEY_SECRET_ARN is not set in $CONFIG_FILE.
-Without it the stack creates an empty Kiro API key secret that is deleted on rollback."
-case "$KIRO_API_KEY_SECRET_ARN" in
-  arn:aws:secretsmanager:"$AWS_REGION":"$AWS_ACCOUNT_ID":secret:*) ;;
-  *) die "KIRO_API_KEY_SECRET_ARN is not a secret in $AWS_REGION / $AWS_ACCOUNT_ID:
-    $KIRO_API_KEY_SECRET_ARN" ;;
-esac
 if [ -n "$DNS_ZONE_NAME" ] && [ -n "$CUSTOM_DOMAIN_NAME" ] && [ -z "$HOSTED_ZONE_ID" ]; then
   die "DNS_ZONE_NAME is set but HOSTED_ZONE_ID is not.
 Without HOSTED_ZONE_ID the custom domain switches to manual-CNAME mode. Set it to
@@ -210,7 +202,6 @@ add_opt dnsZoneName          "$DNS_ZONE_NAME"
 add_opt hostedZoneId         "$HOSTED_ZONE_ID"
 add_opt hostedZoneName       "$HOSTED_ZONE_NAME"
 add_opt certificateArn       "$CERTIFICATE_ARN"
-add_opt kiroApiKeySecretArn  "$KIRO_API_KEY_SECRET_ARN"
 add_opt sesFromEmail         "$SES_FROM_EMAIL"
 add_opt sesVerifiedDomain    "$SES_VERIFIED_DOMAIN"
 add_opt githubAppSecretArn   "$GITHUB_APP_SECRET_ARN"

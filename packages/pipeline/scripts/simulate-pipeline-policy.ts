@@ -48,12 +48,12 @@ const OTHER_RULE = arn("events", "rule/some-other-teams-rule");
 const TOPIC = arn("sns", NOTIFY_TOPIC_NAME);
 const OTHER_TOPIC = arn("sns", "somebody-elses-topic");
 const FREEZE = arn("ssm", `parameter${FREEZE_PARAMETER}`);
-const SETTING = arn("ssm", `parameter${SETTINGS_PREFIX}KIRO_API_KEY_SECRET_ARN`);
+const SETTING = arn("ssm", `parameter${SETTINGS_PREFIX}GITHUB_APP_SECRET_ARN`);
 const SETTINGS_PATH = arn("ssm", `parameter${SETTINGS_PREFIX.replace(/\/$/, "")}`);
 const OTHER_PARAMETER = arn("ssm", "parameter/longplay/pipeline/frozen");
 const CDK = (kind: string, region = REGION): string =>
   role(`cdk-hnb659fds-${kind}-role-${ACCOUNT}-${region}`);
-const KIRO_KEY = arn("secretsmanager", "secret:kiro-remote/kiro-api-key-AbC123");
+const KIRO_KEY = arn("secretsmanager", "secret:kiro-remote/kiro-api-key/0a1b2c3d-AbC123");
 const GITHUB_APP = arn("secretsmanager", "secret:kiro-remote/github-app-AbC123");
 const GITHUB_TOKEN = arn("secretsmanager", `secret:${GITHUB_TOKEN_SECRET}-AbC123`);
 const OTHER_SECRET = arn("secretsmanager", "secret:spotify-new-releases-poller/token-AbC123");
@@ -287,7 +287,7 @@ const SMOKE_CASES: RoleCase[] = [
   ),
   deny(SMOKE, "cognito-idp:ListUsers", POOL, "a user is session data: no list of users"),
   deny(SMOKE, "cognito-idp:AdminGetUser", POOL, "and no user"),
-  allow(SMOKE, "secretsmanager:DescribeSecret", KIRO_KEY, "the Kiro API key secret exists"),
+  allow(SMOKE, "secretsmanager:DescribeSecret", KIRO_KEY, "a secret's metadata"),
   deny(SMOKE, "secretsmanager:GetSecretValue", KIRO_KEY, "never its value"),
   deny(SMOKE, "secretsmanager:GetSecretValue", GITHUB_APP, "never the GitHub App's key"),
   deny(SMOKE, "secretsmanager:DescribeSecret", OTHER_SECRET, "only kiro-remote's secrets"),

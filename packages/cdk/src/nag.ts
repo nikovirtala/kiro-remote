@@ -15,7 +15,8 @@
  * resource beneath it; nothing is blanket-suppressed beyond the listed ids.
  */
 
-import { Validations } from "aws-cdk-lib";
+import { KIRO_KEY_SECRET_PREFIX } from "@nikovirtala/kiro-remote-core";
+import { Stack, Token, Validations } from "aws-cdk-lib";
 import { AwsSolutionsChecks } from "cdk-nag";
 import type { IConstruct } from "constructs";
 
@@ -31,6 +32,10 @@ export function applyAwsSolutionsChecks(scope: IConstruct): void {
  * the stack's resources.
  */
 export function suppressIntentionalFindings(scope: IConstruct): void {
+  // As cdk-nag writes them into a finding's id.
+  const stack = Stack.of(scope);
+  const region = Token.isUnresolved(stack.region) ? "<AWS::Region>" : stack.region;
+  const account = Token.isUnresolved(stack.account) ? "<AWS::AccountId>" : stack.account;
   Validations.of(scope).acknowledge(
     // Lambda runtime pinned to Node 26 (the newest Node runtime).
     {
@@ -98,12 +103,12 @@ export function suppressIntentionalFindings(scope: IConstruct): void {
       reason:
         "Emitted by the scoped KMS grantEncrypt on this construct's OWN OAUTH#CODE key (callback handler only).",
     },
-    // SMG4: the Kiro API key is a long-lived personal token (ksk_) that is
-    // rotated out-of-band by the operator, not by Secrets Manager rotation.
+    // IAM5: one secret per login, named after its user id, which exists only once
+    // somebody signs in.
     {
-      id: "AwsSolutions-SMG4",
+      id: `AwsSolutions-IAM5[Resource::arn:<AWS::Partition>:secretsmanager:${region}:${account}:secret:${KIRO_KEY_SECRET_PREFIX}*]`,
       reason:
-        "KIRO_API_KEY (ksk_) is a long-lived personal token rotated out-of-band by the operator; automatic Secrets Manager rotation is not applicable to a user API key.",
+        "Each login's Kiro API key is a secret named after its user id, which is not known at deploy time, so the resource is that name prefix. The bridge may only read them (GetSecretValue); the connect page's function may create, replace, restore and describe them and cannot read one.",
     },
     // COG8: the user pool stays on the Essentials feature plan (passkeys);
     // the Plus tier is not warranted for a single-tenant personal control plane.
@@ -169,7 +174,7 @@ export function suppressIntentionalFindings(scope: IConstruct): void {
     // nodejs:26 base) rather than a CDK `runtime:` prop,
     // so they carry no `runtime`. Their scoped grants
     // (table.grantReadWriteData / bucket.grantReadWrite /
-    // commandQueue.grantConsumeMessages / kiroApiKeySecret.grantRead) emit the
+    // commandQueue.grantConsumeMessages) emit the
     // EXACT same wildcard shapes already acknowledged above (the S3
     // object-level / action wildcards, the DynamoDB GSI index wildcard), and
     // their execution roles use the same AWS-managed basic-execution policy

@@ -9,10 +9,18 @@
  * fake ACP agent as a real child.
  */
 
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { capabilities as deriveCapabilities, Repository } from "@nikovirtala/kiro-remote-core";
 import { describe, expect, test } from "vitest";
-import { CAPS_CLIENT_CAPABILITIES, publishCaps, runCapsPublish } from "../src/caps-publisher.ts";
+import {
+  CAPS_CLIENT_CAPABILITIES,
+  CAPS_DUMMY_KEY,
+  publishCaps,
+  runCapsPublish,
+} from "../src/caps-publisher.ts";
 import { KAS_NODE_PATH, KAS_SERVER_PATH } from "../src/kas-engine.ts";
 import { createLogger } from "../src/logger.ts";
 import { echoed, exited, fakeAgentSpawner } from "./fake-agent-spawn.ts";
@@ -130,16 +138,18 @@ describe("caps-publisher runCapsPublish lifecycle", () => {
     ]);
 
     await runCapsPublish({
-      config: { tableName: "kiro-remote-test", bucketName: "kiro-remote-test-bucket" },
+      config: {
+        tableName: "kiro-remote-test",
+        bucketName: "kiro-remote-test-bucket",
+        workspaceRoot: await mkdtemp(join(tmpdir(), "kiro-remote-caps-")),
+      },
       ddb: ddb as unknown as DynamoDBDocumentClient,
       // biome-ignore lint/suspicious/noExplicitAny: fake S3 client (unused on the publish path).
       s3: new FakeS3Client() as any,
       // The real engine client and transport run; only the child process is faked.
       spawnFn,
       logger,
-      // No real Secrets Manager: resolveKiroApiKey falls back to the env key so
-      // the publish runs fully offline (the key is still placed in the child env).
-      env: { KIRO_API_KEY: "ksk_test_key" },
+      env: {},
     });
 
     // The child was actually spawned (the real transport ran against it).
@@ -154,8 +164,8 @@ describe("caps-publisher runCapsPublish lifecycle", () => {
       "--transport=stdio",
     ]);
     expect(spec?.env?.CLOUD_CONFIG_ENDPOINT).toBe("https://app.kiro.dev");
-    // Compare, never print: the resolved key reaches the child env.
-    expect(spec?.env?.KIRO_API_KEY !== undefined).toBe(true);
+    // The function can read no login's key: the engine gets a dummy one.
+    expect(spec?.env?.KIRO_API_KEY).toBe(CAPS_DUMMY_KEY);
 
     // The engine received the publisher's client capabilities on initialize.
     const initParams = echoed(logLines, "fakeAgentInitializeParams") as {

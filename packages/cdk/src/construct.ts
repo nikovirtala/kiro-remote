@@ -15,7 +15,8 @@
  *     kiro-cli's bundled engine, a durable catch-up function for turns that
  *     outlive one consumer invocation, and a CONFIG#CAPS publisher run on
  *     deploy and every 6 h. Their roles are scoped to this construct's own
- *     resources and read the KIRO_API_KEY secret at runtime,
+ *     resources. The first two read each login's Kiro API key at runtime; the
+ *     function behind /oauth/callback and the connect page stores them,
  *   - the API Gateway HTTP API at base path /v1 fronting the api Lambdas,
  *   - a WAFv2 web ACL with rate-based rules on /oauth/* and /mcp, and
  *   - the Cognito facade via the reusable {@link KiroRemoteAuth} construct.
@@ -34,8 +35,12 @@ import {
   KiroRemoteAuth,
   type PreRegisteredClientProps,
 } from "@nikovirtala/kiro-remote-auth/construct";
-import { RECONCILE_INTERVAL_HOURS, SWEEP_INTERVAL_MINUTES } from "@nikovirtala/kiro-remote-core";
-import { Annotations, Duration, RemovalPolicy, Validations } from "aws-cdk-lib";
+import {
+  KIRO_KEY_SECRET_PREFIX,
+  RECONCILE_INTERVAL_HOURS,
+  SWEEP_INTERVAL_MINUTES,
+} from "@nikovirtala/kiro-remote-core";
+import { Annotations, ArnFormat, Duration, RemovalPolicy, Stack, Validations } from "aws-cdk-lib";
 import { type CfnStage, DomainName, HttpApi, HttpMethod } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import {
@@ -85,7 +90,7 @@ import {
 } from "aws-cdk-lib/aws-route53";
 import { ApiGatewayv2DomainProperties } from "aws-cdk-lib/aws-route53-targets";
 import { BlockPublicAccess, Bucket, BucketEncryption } from "aws-cdk-lib/aws-s3";
-import { type ISecret, Secret } from "aws-cdk-lib/aws-secretsmanager";
+import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import { Queue, QueueEncryption } from "aws-cdk-lib/aws-sqs";
 import { Trigger } from "aws-cdk-lib/triggers";
 import { Construct, type IConstruct } from "constructs";
@@ -93,7 +98,7 @@ import { Construct, type IConstruct } from "constructs";
 /** Default CIMD-allowed host besides the facade's own host. */
 export const DEFAULT_CIMD_ALLOWED_HOST = "claude.ai";
 /** Default concurrent cloud-session cap (includes IDE/Web usage). */
-export const DEFAULT_MAX_CLOUD_SESSIONS = 10;
+export const DEFAULT_MAX_CLOUD_SESSIONS = 30;
 /** Default event TTL in days. */
 export const DEFAULT_EVENT_TTL_DAYS = 30;
 /**
@@ -151,7 +156,11 @@ export interface KiroRemoteProps {
    */
   cimdAllowedHosts?: string[];
 
-  /** Concurrent cloud-session cap. Defaults to {@link DEFAULT_MAX_CLOUD_SESSIONS}. */
+  /**
+   * How many sessions of all logins together the bridge works on at the same time (the consumer's
+   * reserved concurrency). Each login has its own limit of 10 sessions on top. Defaults to
+   * {@link DEFAULT_MAX_CLOUD_SESSIONS}, enough for three logins.
+   */
   maxCloudSessions?: number;
 
   /** Event TTL in days. Defaults to {@link DEFAULT_EVENT_TTL_DAYS}. */
@@ -170,17 +179,6 @@ export interface KiroRemoteProps {
    * created for them.
    */
   preRegisteredClients?: PreRegisteredClientProps[];
-
-  /**
-   * Full ARN of a PRE-EXISTING Secrets Manager secret holding the Kiro API
-   * key (ksk_). Strongly recommended for real deploys: the secret is created
-   * and populated out of band and survives stack rollback, avoiding the
-   * chicken-and-egg where an in-stack (empty) secret is deleted on a failed
-   * deploy before it can be populated. When omitted, the construct creates an
-   * (empty) secret -- fine for synth/dev, but it must be populated and will be
-   * destroyed on rollback.
-   */
-  kiroApiKeySecretArn?: string;
 
   /**
    * Optional API Gateway v2 custom domain fronting the HTTP API. When set, the
@@ -287,7 +285,8 @@ export interface KiroRemoteProps {
    * Ask the agent (one line appended to the launch prompt) to put a
    * `Kiro-Remote-Session: <id>` trailer in its PR body. Defaults to "on": the
    * trailer is the link method that does not depend on the PR URL appearing in
-   * the event log (see docs/github.md).
+   * the event log, and with it on a session links only the pull requests that
+   * name it (see docs/github.md). Turn it off only with a single login.
    */
   githubPrTrailer?: "on" | "off";
 
@@ -385,8 +384,6 @@ export class KiroRemote extends Construct {
   readonly commandQueue: Queue;
   /** The KMS key used ONLY by the OAUTH#CODE callback/token handlers. */
   readonly oauthCodeKey: Key;
-  /** The Secrets Manager secret holding KIRO_API_KEY (ksk_). */
-  readonly kiroApiKeySecret: ISecret;
   /** The Cognito facade (user pool, resource server, facade client). */
   readonly auth: KiroRemoteAuth;
   /** The bridge's SQS FIFO command consumer (container-image Lambda). */
@@ -490,24 +487,6 @@ export class KiroRemote extends Construct {
       visibilityTimeout: Duration.minutes(15),
       enforceSSL: true,
     });
-
-    /* ------------------------------- Secret ------------------------------ */
-
-    // KIRO_API_KEY (ksk_) lives ONLY in Secrets Manager; the bridge functions
-    // read it at runtime via KIRO_API_KEY_SECRET_ARN -- never a plain env var,
-    // never baked into the image, never in synthesized output.
-    //
-    // Prefer a PRE-EXISTING secret referenced by its full ARN: it is created
-    // and populated out of band and survives stack rollback, so a failed
-    // deploy cannot delete the key before it can be populated. The created
-    // fallback (no ARN) keeps today's synth/dev behaviour but is destroyed on
-    // rollback, so it must be populated out of band and is NOT recommended for
-    // real deploys.
-    this.kiroApiKeySecret = props.kiroApiKeySecretArn
-      ? Secret.fromSecretCompleteArn(this, "KiroApiKeySecret", props.kiroApiKeySecretArn)
-      : new Secret(this, "KiroApiKeySecret", {
-          description: "Kiro API key (ksk_) read by the bridge Lambda functions at runtime",
-        });
 
     /* ------------------------------- KMS key ----------------------------- */
 
@@ -641,6 +620,32 @@ export class KiroRemote extends Construct {
     this.oauthCodeKey.grantEncrypt(this.callbackFn);
     this.oauthCodeKey.grantDecrypt(this.tokenFn);
 
+    // Each login's Kiro API key is a secret named after its user id (core's kiro-keys.ts). The
+    // connect page stores them and says whether one exists; its role cannot read one. The stack
+    // creates no secret and knows none by name.
+    const kiroKeySecrets = Stack.of(this).formatArn({
+      service: "secretsmanager",
+      resource: "secret",
+      resourceName: `${KIRO_KEY_SECRET_PREFIX}*`,
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+    });
+    this.callbackFn.addToRolePolicy(
+      new PolicyStatement({
+        actions: [
+          "secretsmanager:CreateSecret",
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:PutSecretValue",
+          "secretsmanager:RestoreSecret",
+        ],
+        resources: [kiroKeySecrets],
+      }),
+    );
+    const readKiroKeys = () =>
+      new PolicyStatement({
+        actions: ["secretsmanager:GetSecretValue"],
+        resources: [kiroKeySecrets],
+      });
+
     /* --------------------------- HTTP API (/v1) -------------------------- */
 
     const integration = new HttpLambdaIntegration("ApiIntegration", this.apiFn);
@@ -739,6 +744,12 @@ export class KiroRemote extends Construct {
       methods: [HttpMethod.GET],
       integration: callbackIntegration,
     });
+    // The connect page: the only place a login's Kiro API key is entered.
+    this.httpApi.addRoutes({
+      path: "/oauth/connect",
+      methods: [HttpMethod.GET, HttpMethod.POST],
+      integration: callbackIntegration,
+    });
     this.httpApi.addRoutes({
       path: "/oauth/token",
       methods: [HttpMethod.POST],
@@ -793,18 +804,18 @@ export class KiroRemote extends Construct {
 
     // CRITICALLY, AWS_REGION is a RESERVED Lambda environment variable and MUST
     // NOT be set here (the handlers read the region from the ambient Lambda env
-    // / AWS SDK default). KIRO_API_KEY is NOT a plain env var: the functions
-    // resolve it at RUNTIME from Secrets Manager via KIRO_API_KEY_SECRET_ARN
-    // (resolveKiroApiKey), and the function roles are granted read on that
-    // exact secret below. Both log levels are verbose while the engine's
-    // behaviour on Lambda is still being diagnosed; dial back to "info" once
-    // stable.
+    // / AWS SDK default). No Kiro API key is named here either: the consumer and
+    // the catch-up function read the key of a session's login for every command.
+    // Both log levels are verbose while the engine's behaviour on Lambda is
+    // still being diagnosed; dial back to "info" once stable.
     const bridgeLambdaEnv: Record<string, string> = {
       TABLE_NAME: this.table.tableName,
       BUCKET_NAME: this.bucket.bucketName,
       EVENT_TTL_DAYS: String(eventTtlDays),
       ALLOWED_REPOS: props.allowedRepos.join(","),
-      KIRO_API_KEY_SECRET_ARN: this.kiroApiKeySecret.secretArn,
+      // On Lambda only /tmp is writable, so each engine's directory is made there
+      // (durable state is in DynamoDB/S3, never on local disk).
+      WORKSPACE_ROOT: "/tmp/workspace",
       KIRO_LOG_LEVEL: "debug",
       BRIDGE_LOG_LEVEL: "debug",
       ...powertoolsEnv("kiro-remote-bridge", "DEBUG"),
@@ -860,10 +871,6 @@ export class KiroRemote extends Construct {
       tracing: Tracing.ACTIVE,
       environment: {
         ...bridgeLambdaEnv,
-        // On Lambda only /tmp is writable, so the per-turn working directory
-        // lives under it (durable state is in DynamoDB/S3, never on local
-        // disk).
-        WORKSPACE_ROOT: "/tmp/workspace",
         // Consumer only: the caps publisher never detaches a turn. Set below,
         // once the alias exists.
         // The consumer sends prompt commands to the command queue itself: when
@@ -932,7 +939,6 @@ export class KiroRemote extends Construct {
       },
       environment: {
         ...bridgeLambdaEnv,
-        WORKSPACE_ROOT: "/tmp/workspace",
         // A catch-up that settles a turn starts the next queued prompt (and wakes).
         COMMAND_QUEUE_URL: this.commandQueue.queueUrl,
         ...(this.githubQueue ? { GITHUB_QUEUE_URL: this.githubQueue.queueUrl } : {}),
@@ -981,14 +987,14 @@ export class KiroRemote extends Construct {
     });
 
     // Scoped IAM grants: the consumer reads/writes the table + bucket,
-    // consumes the command queue, reads the secret, and invokes the catch-up
-    // alias (granted above). The publisher only needs table write + secret read
-    // (it writes CONFIG#CAPS and starts the engine).
+    // consumes the command queue, reads the logins' Kiro keys, and invokes the
+    // catch-up alias (granted above). The publisher only needs table write: it
+    // starts the engine with a dummy key and writes CONFIG#CAPS.
     this.table.grantReadWriteData(this.consumerFn);
     this.bucket.grantReadWrite(this.consumerFn);
     this.commandQueue.grantConsumeMessages(this.consumerFn);
     this.commandQueue.grantSendMessages(this.consumerFn);
-    this.kiroApiKeySecret.grantRead(this.consumerFn);
+    this.consumerFn.addToRolePolicy(readKiroKeys());
     if (this.githubQueue) {
       this.githubQueue.grantSendMessages(this.consumerFn);
     }
@@ -997,7 +1003,7 @@ export class KiroRemote extends Construct {
     // settle a turn (no command-queue consumption).
     this.table.grantReadWriteData(this.catchUpFn);
     this.bucket.grantReadWrite(this.catchUpFn);
-    this.kiroApiKeySecret.grantRead(this.catchUpFn);
+    this.catchUpFn.addToRolePolicy(readKiroKeys());
     this.commandQueue.grantSendMessages(this.catchUpFn);
     if (this.githubQueue) {
       this.githubQueue.grantSendMessages(this.catchUpFn);
@@ -1015,7 +1021,6 @@ export class KiroRemote extends Construct {
     }
 
     this.table.grantReadWriteData(this.capsPublisherFn);
-    this.kiroApiKeySecret.grantRead(this.capsPublisherFn);
 
     // Publish CONFIG#CAPS on a schedule so a transient failure self-heals on
     // the next run; the API serves the empty-caps fallback until the first
@@ -1115,6 +1120,7 @@ export class KiroRemote extends Construct {
           GITHUB_AGENT_LOGINS: (props.githubAgentLogins ?? []).join(","),
           GITHUB_AUTO_CLOSE_ON_MERGE: props.githubAutoCloseOnMerge ?? "off",
           GITHUB_WAKE_ON_BEHIND: props.githubWakeOnBehind ?? "off",
+          GITHUB_PR_TRAILER: props.githubPrTrailer ?? "on",
         },
       });
       this.githubConsumerFn = consumerFn;
@@ -1160,6 +1166,7 @@ export class KiroRemote extends Construct {
           GITHUB_AGENT_LOGINS: (props.githubAgentLogins ?? []).join(","),
           GITHUB_AUTO_CLOSE_ON_MERGE: props.githubAutoCloseOnMerge ?? "off",
           GITHUB_WAKE_ON_BEHIND: props.githubWakeOnBehind ?? "off",
+          GITHUB_PR_TRAILER: props.githubPrTrailer ?? "on",
         },
       });
       this.githubSweepFn = sweepFn;

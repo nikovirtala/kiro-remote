@@ -1,0 +1,251 @@
+/**
+ * A session runs only with the Kiro key of the login that launched it (docs/design/kiro-accounts.md,
+ * KA-1 to KA-10). There is a test for every command that starts an engine, with the key and without.
+ */
+
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
+import type { Command } from "@nikovirtala/kiro-remote-core";
+import { sessionItem } from "@nikovirtala/kiro-remote-core/testing";
+import { describe, expect, test } from "vitest";
+import { SecretsManagerKiroKeys } from "../src/kiro-keys.ts";
+import { createLogger } from "../src/logger.ts";
+import {
+  DETACHED_DONE,
+  detachedFirstTurn,
+  FOLLOW_UP,
+  LAUNCH,
+  LAUNCH_NEVER_ENDS,
+  launch,
+  prompt,
+  SID,
+  SUB,
+  wire,
+} from "./queue-harness.ts";
+import { initResult } from "./scenarios.ts";
+
+const CLOUD_ID = "sess_08047063-f7b4-4ce5-b79a-2aea9a7a1d29";
+const WORK = "work-login";
+const HOBBY = "hobby-login";
+const IDLE = { status: "idle", kiroSessionId: CLOUD_ID };
+const MISSING = "no Kiro key could be read for this login";
+/** Kiro's answer to a key that does not own the session: the same as for a deleted one. */
+const GONE = {
+  initialize: initResult(),
+  onLoad: { error: { code: -32000, message: `Session '${CLOUD_ID}' not found` } },
+};
+
+/** Secrets Manager with the keys in `stored`; `fail` makes every read fail with that error. */
+function secretsManager(stored: Record<string, string>) {
+  const state = {
+    stored,
+    fail: null as string | null,
+    reads: [] as string[],
+    logs: [] as string[],
+  };
+  const client = {
+    async send(command: { input: { SecretId: string } }) {
+      const id = command.input.SecretId;
+      state.reads.push(id);
+      const value = state.stored[id.replace("kiro-remote/kiro-api-key/", "")];
+      if (state.fail || value === undefined) {
+        throw Object.assign(new Error("no"), { name: state.fail ?? "ResourceNotFoundException" });
+      }
+      return { SecretString: value };
+    },
+  } as unknown as SecretsManagerClient;
+  const logger = createLogger({ level: "debug", sink: (line) => state.logs.push(line) });
+  return { state, kiroKeys: new SecretsManagerKiroKeys({ client, logger }) };
+}
+
+async function deployed(
+  scenarios: unknown[],
+  session: Record<string, unknown>,
+  stored: Record<string, string> = { [WORK]: "ksk_of_work", [HOBBY]: "ksk_of_hobby" },
+) {
+  const { state, kiroKeys } = secretsManager(stored);
+  const w = await wire(scenarios, {
+    // A key in the function's own environment is nobody's.
+    env: { KIRO_API_KEY: "ksk_stray", KIRO_API_KEY_SECRET_ARN: "arn:old" },
+    kiroKeys,
+    session: { createdBy: WORK, ...session },
+  });
+  return {
+    ...w,
+    secrets: state,
+    keys: () => w.specs.map((s) => s.env.KIRO_API_KEY),
+    events: async () => (await w.repo.queryEvents(SID, 0)).map((e) => e.payload),
+  };
+}
+
+const command = (kind: "reconcile" | "delete"): Command =>
+  ({ kind, sub: SUB, sessionId: SID, commandId: `c-${kind}` }) as Command;
+
+describe("every engine of a session has the key of the login that launched it", () => {
+  // Every command below carries `sub: SUB`, which is not the session's login: only createdBy counts.
+  test("a launch", async () => {
+    const w = await deployed([LAUNCH], {});
+    await w.send(launch());
+    expect((await w.repo.getSession(SID))?.status).toBe("idle");
+    expect(w.keys()).toEqual(["ksk_of_work"]);
+    expect(w.secrets.reads).toEqual([`kiro-remote/kiro-api-key/${WORK}`]);
+  });
+
+  test("a follow-up, a check and a delete", async () => {
+    const w = await deployed([FOLLOW_UP], IDLE);
+    await w.send(prompt("t2", "reject"));
+    await w.send(command("reconcile"));
+    await w.send(command("delete"));
+    expect((await w.repo.getTurn(SID, "t2"))?.status).toBe("completed");
+    expect(w.keys()).toEqual(["ksk_of_work", "ksk_of_work", "ksk_of_work"]);
+  });
+
+  test("the catch-up of a detached turn", async () => {
+    const w = await deployed([LAUNCH_NEVER_ENDS, DETACHED_DONE], {});
+    await detachedFirstTurn(w);
+    const [msg] = w.scheduler.scheduled;
+    await w.consumer.catchUpOnce(msg as NonNullable<typeof msg>);
+    expect((await w.repo.getSession(SID))?.status).toBe("idle");
+    expect(w.keys()).toEqual(["ksk_of_work", "ksk_of_work"]);
+  });
+
+  test("two logins in one warm container", async () => {
+    const w = await deployed([FOLLOW_UP], IDLE);
+    await w.repo.putSession(sessionItem("OTHER", { ...IDLE, createdBy: HOBBY }) as never);
+    await w.send(prompt("t2", "reject"));
+    await w.send({ ...prompt("t3", "reject"), sessionId: "OTHER" } as Command);
+    expect(w.keys()).toEqual(["ksk_of_work", "ksk_of_hobby"]);
+  });
+
+  test("a key that was replaced or deleted applies to the next command", async () => {
+    const w = await deployed([FOLLOW_UP], IDLE);
+    await w.send(prompt("t2", "reject"));
+    w.secrets.stored[WORK] = "ksk_new";
+    await w.send(prompt("t3", "reject"));
+    delete w.secrets.stored[WORK];
+    await w.send(prompt("t4", "reject"));
+    expect(w.keys()).toEqual(["ksk_of_work", "ksk_new"]);
+    expect((await w.repo.getTurn(SID, "t4"))?.status).toBe("failed");
+  });
+});
+
+describe.each([
+  ["there is no key", {}, null],
+  ["the key is empty", { [WORK]: "" }, null],
+  ["the secret was deleted", { [WORK]: "ksk_of_work" }, "InvalidRequestException"],
+  ["Secrets Manager does not answer", { [WORK]: "ksk_of_work" }, "TimeoutError"],
+])("nothing runs when %s", (_what, own, fail) => {
+  const without = async (scenarios: unknown[], session: Record<string, unknown>) => {
+    const w = await deployed(scenarios, session, { ...own, [HOBBY]: "ksk_of_hobby" });
+    w.secrets.fail = fail;
+    return w;
+  };
+
+  test("a launch fails the session and says why", async () => {
+    const w = await without([LAUNCH], {});
+    expect((await w.send(launch())).batchItemFailures).toEqual([]);
+    expect(w.specs).toEqual([]);
+    expect((await w.repo.getSession(SID))?.status).toBe("failed");
+    expect(JSON.stringify(await w.events())).toContain(MISSING);
+  });
+
+  test("a follow-up fails its turn, says why, and the session stays", async () => {
+    const w = await without([FOLLOW_UP], IDLE);
+    expect((await w.send(prompt("t2", "reject"))).batchItemFailures).toEqual([]);
+    expect(w.specs).toEqual([]);
+    expect((await w.repo.getTurn(SID, "t2"))?.status).toBe("failed");
+    const failed = (await w.events()).find((e) => (e as { type: string }).type === "turn.failed");
+    expect(failed).toMatchObject({ turnId: "t2", rawType: "kiro_key_unavailable" });
+    expect(JSON.stringify(failed)).toContain(MISSING);
+    expect((await w.repo.getSession(SID))?.status).toBe("idle");
+    expect(w.secrets.reads).not.toContain(`kiro-remote/kiro-api-key/${HOBBY}`);
+  });
+
+  test("a catch-up leaves the turn running for its next round", async () => {
+    const w = await deployed([LAUNCH_NEVER_ENDS, DETACHED_DONE], {});
+    await detachedFirstTurn(w);
+    w.secrets.stored = { ...own };
+    w.secrets.fail = fail;
+    const [msg] = w.scheduler.scheduled as [NonNullable<(typeof w.scheduler.scheduled)[0]>];
+    expect(await w.consumer.catchUpOnce(msg)).toMatchObject({ state: "load_failed" });
+    expect((await w.repo.getSession(SID))?.status).toBe("running");
+    w.secrets.stored = { [WORK]: "ksk_of_work" };
+    w.secrets.fail = null;
+    expect(await w.consumer.catchUpOnce(msg)).toMatchObject({ state: "completed" });
+  });
+
+  test("the reconcile leaves the session alone", async () => {
+    const w = await without([GONE], IDLE);
+    await w.send(command("reconcile"));
+    expect(w.specs).toEqual([]);
+    expect((await w.repo.getSession(SID))?.status).toBe("idle");
+  });
+
+  test("a delete closes the record", async () => {
+    const w = await without([FOLLOW_UP], IDLE);
+    await w.send(command("delete"));
+    expect(w.specs).toEqual([]);
+    expect((await w.repo.getSession(SID))?.status).toBe("deleted");
+  });
+});
+
+test("the log names the login and the reason, and never a key", async () => {
+  const w = await deployed([LAUNCH, FOLLOW_UP], {});
+  await w.send(launch());
+  w.secrets.fail = "ThrottlingException";
+  await w.send(prompt("t2", "reject"));
+  const logs = w.secrets.logs.join("\n");
+  expect(logs).toContain(WORK);
+  expect(logs).toContain("ThrottlingException");
+  expect(logs).not.toContain("ksk_");
+});
+
+describe("an engine starts with nothing of another one", () => {
+  test("each gets a new directory, which is gone afterwards", async () => {
+    const w = await deployed([FOLLOW_UP], IDLE);
+    const engines = join(w.workspaceRoot, "engines");
+    // What a crash left behind.
+    await mkdir(join(engines, "engine-old"), { recursive: true });
+    await writeFile(join(engines, "engine-old", "credentials"), "x");
+    await w.send(prompt("t2", "reject"));
+    await w.send(prompt("t3", "reject"));
+    const homes = w.specs.map((s) => s.env.HOME as string);
+    expect(new Set(homes).size).toBe(2);
+    expect(await readdir(engines)).toEqual([]);
+  });
+
+  test("the directory is new, empty and holds everything the engine writes", async () => {
+    const { withEngineHome } = await import("../src/engine-home.ts");
+    const w = await deployed([LAUNCH], {});
+    const logger = createLogger({ level: "error", sink: () => {} });
+    const old = join(w.workspaceRoot, "engines", "engine-old");
+    await mkdir(old, { recursive: true });
+    const root = await withEngineHome(w.workspaceRoot, logger, async (home) => {
+      expect(existsSync(old)).toBe(false);
+      for (const dir of [home.home, home.kiroHome, home.workspace, home.tmp]) {
+        expect(dir.startsWith(`${home.root}/`)).toBe(true);
+        expect((await stat(dir)).isDirectory()).toBe(true);
+      }
+      expect(await readdir(home.kiroHome)).toEqual([]);
+      expect(await readdir(home.workspace)).toEqual([]);
+      return home.root;
+    });
+    expect(existsSync(root)).toBe(false);
+  });
+
+  test("the child process inherits no variable of the function", async () => {
+    // A real child, with the function's credentials around it.
+    const script = `
+      const { defaultSpawn } = await import(${JSON.stringify(new URL("../src/transport.ts", import.meta.url).href)});
+      const child = defaultSpawn({ command: process.execPath, args: ["-p", "JSON.stringify(process.env)"], env: { KIRO_API_KEY: "ksk_own" } });
+      child.stdout.pipe(process.stdout);`;
+    const { stdout } = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      encoding: "utf8",
+      env: { AWS_SECRET_ACCESS_KEY: "s", AWS_SESSION_TOKEN: "t" },
+    });
+    expect(JSON.parse(stdout)).toEqual({ KIRO_API_KEY: "ksk_own" });
+  });
+});

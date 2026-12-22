@@ -6,7 +6,9 @@
  * single ACP `initialize`, so no long-running ACP host is needed: this
  * publisher starts the bundled KAS engine through {@link KasEngine} (see
  * {@link kasSpawnSpec}), `initialize`s it to obtain the REAL initializeResult,
- * writes CONFIG#CAPS via {@link persistCaps}, then stops the engine. It is
+ * writes CONFIG#CAPS via {@link persistCaps}, then stops the engine. That answer
+ * describes the engine and no Kiro account, so it is asked for with a dummy key:
+ * this function can read none of the real ones. It is
  * invoked once on deploy and on a schedule (EventBridge), so a transient
  * failure self-heals on the next run and the API's empty-caps fallback is the
  * only impact until a publish succeeds.
@@ -14,13 +16,12 @@
 
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { S3Client } from "@aws-sdk/client-s3";
-import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { type InitializeResult, Repository } from "@nikovirtala/kiro-remote-core";
+import { withEngineHome } from "./engine-home.ts";
 import { KasEngine, kasSpawnSpec } from "./kas-engine.ts";
 import { createLogger, type Logger } from "./logger.ts";
 import { type PersistCapsOptions, persistCaps } from "./persist-caps.ts";
-import { resolveKiroApiKey } from "./secrets.ts";
 import { traced } from "./tracer.ts";
 import type { SpawnFn } from "./transport.ts";
 
@@ -30,9 +31,14 @@ import type { SpawnFn } from "./transport.ts";
  */
 export const CAPS_CLIENT_CAPABILITIES = { _meta: { kiro: { openExternalUrl: true } } };
 
+/** `initialize` answers without asking Kiro about the key, so any value does. */
+export const CAPS_DUMMY_KEY = "dummy";
+
 export interface CapsPublisherConfig {
   tableName: string;
   bucketName: string;
+  /** Where the engine's directory is made. */
+  workspaceRoot: string;
   region?: string;
 }
 
@@ -41,7 +47,6 @@ export interface CapsPublisherDeps {
   /** Overrides for tests: injected AWS clients, spawner, sinks, env. */
   ddb?: DynamoDBDocumentClient;
   s3?: S3Client;
-  secretsManager?: SecretsManagerClient;
   spawnFn?: SpawnFn;
   logger?: Logger;
   env?: NodeJS.ProcessEnv;
@@ -63,6 +68,7 @@ export function capsPublisherConfigFromEnv(
   return {
     tableName: requireEnv(env, "TABLE_NAME"),
     bucketName: requireEnv(env, "BUCKET_NAME"),
+    workspaceRoot: env.WORKSPACE_ROOT ?? "/tmp/workspace",
     ...(env.AWS_REGION ? { region: env.AWS_REGION } : {}),
   };
 }
@@ -103,7 +109,6 @@ export async function runCapsPublish(deps: CapsPublisherDeps): Promise<void> {
   const region = deps.config.region ?? env.AWS_REGION ?? "us-east-1";
   const ddb = deps.ddb ?? DynamoDBDocumentClient.from(traced(new DynamoDBClient({ region })));
   const s3 = deps.s3 ?? traced(new S3Client({ region }));
-  const secretsManager = deps.secretsManager ?? traced(new SecretsManagerClient({ region }));
 
   const repo = new Repository({
     ddb,
@@ -113,24 +118,22 @@ export async function runCapsPublish(deps: CapsPublisherDeps): Promise<void> {
     now,
   });
 
-  // The engine needs KIRO_API_KEY in its env (never logged).
-  const apiKey = await resolveKiroApiKey({ secretsManager, logger, env });
-
-  const engine = new KasEngine({
-    spec: kasSpawnSpec({ env, apiKey }),
-    ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
-    logger,
-  });
-
-  engine.start();
-  try {
-    await publishCaps(repo, engine, logger, {
-      ...(env.KIRO_CLI_VERSION ? { kiroCliVersion: env.KIRO_CLI_VERSION } : {}),
+  await withEngineHome(deps.config.workspaceRoot, logger, async (home) => {
+    const engine = new KasEngine({
+      spec: kasSpawnSpec({ env, apiKey: CAPS_DUMMY_KEY, home }),
+      ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
+      logger,
     });
-  } finally {
-    // Always stop the short-lived engine so the invocation returns.
-    await engine.stop();
-  }
+    engine.start();
+    try {
+      await publishCaps(repo, engine, logger, {
+        ...(env.KIRO_CLI_VERSION ? { kiroCliVersion: env.KIRO_CLI_VERSION } : {}),
+      });
+    } finally {
+      // Always stop the short-lived engine so the invocation returns.
+      await engine.stop();
+    }
+  });
 }
 
 /**

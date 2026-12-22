@@ -16,7 +16,8 @@ export * from "./cloud-session.ts";
 // (each exports a `handler`), not composable library pieces, so they are NOT
 // re-exported through this barrel (two `handler` exports would be ambiguous).
 // Tests and the bundle entrypoints import them directly by module path.
+export * from "./engine-home.ts";
+export * from "./kiro-keys.ts";
 export * from "./logger.ts";
 export * from "./metrics.ts";
-export * from "./secrets.ts";
 export * from "./transport.ts";

@@ -13,8 +13,8 @@
  *     durable catch-up, caps publisher), the command-queue event-source
  *     mapping, the caps schedule, and the consumer role scoped to its own
  *     table/bucket/queues/secret,
- *   - KIRO_API_KEY is resolved at runtime from Secrets Manager via
- *     KIRO_API_KEY_SECRET_ARN (never a plain env var),
+ *   - each login's Kiro API key is read at runtime from Secrets Manager (never
+ *     an env var),
  *   - the HTTP API stage is throttled via native API Gateway rate limiting and
  *     carries no WAFv2 web ACL (WAFv2 cannot attach to an HTTP API),
  *   - the Cognito pool has self-sign-up off + passwordless passkey-first sign-in and the resource
@@ -35,7 +35,6 @@ function synth(
     hostedZoneId?: string;
     zoneName?: string;
   },
-  kiroApiKeySecretArn?: string,
 ): { template: Template; stack: Stack } {
   const app = new App();
   const stack = new Stack(app, "TestStack", { env: { account: "111111111111", region } });
@@ -47,7 +46,6 @@ function synth(
       { name: "ClaudeCode", callbackUrls: ["https://claude.ai/api/mcp/auth_callback"] },
     ],
     ...(customDomain ? { customDomain } : {}),
-    ...(kiroApiKeySecretArn ? { kiroApiKeySecretArn } : {}),
   });
   return { template: Template.fromStack(stack), stack };
 }
@@ -242,64 +240,56 @@ describe("KiroRemote", () => {
     }
   });
 
-  test("without kiroApiKeySecretArn the construct CREATES the KIRO_API_KEY secret (synth/dev fallback)", () => {
-    // Today's behaviour: one in-stack secret is created and wired. This is the
-    // fallback the recommended ARN path replaces (the created secret is deleted
-    // on rollback).
-    template.resourceCountIs("AWS::SecretsManager::Secret", 1);
-    template.hasResourceProperties("AWS::SecretsManager::Secret", {
-      Description: "Kiro API key (ksk_) read by the bridge Lambda functions at runtime",
-    });
+  test("the stack holds no Kiro key secret and no setting about one", () => {
+    template.resourceCountIs("AWS::SecretsManager::Secret", 0);
+    for (const fn of Object.values(template.findResources("AWS::Lambda::Function"))) {
+      const names = Object.keys(envOf(fn as { Properties: Record<string, unknown> }));
+      expect(names.filter((n) => n.startsWith("KIRO_API_KEY"))).toEqual([]);
+    }
   });
 
-  test("with kiroApiKeySecretArn the construct IMPORTS the pre-existing secret: no created secret, bridge functions + roles reference THAT ARN", () => {
-    // A failed deploy must NOT delete the key, so a real deploy points at a
-    // pre-existing secret by its full ARN. The construct imports it (no
-    // AWS::SecretsManager::Secret resource), passes it to the bridge functions
-    // as KIRO_API_KEY_SECRET_ARN, and grants GetSecretValue on THAT exact ARN
-    // -- never a wildcard.
-    const arn =
-      "arn:aws:secretsmanager:eu-north-1:111122223333:secret:kiro-remote/kiro-api-key-AbCdEf";
-    const { template: t } = synth("eu-north-1", undefined, arn);
-
-    // The secret is imported, not created.
-    t.resourceCountIs("AWS::SecretsManager::Secret", 0);
-
-    // Both bridge functions resolve the key from the provided ARN.
-    const images = imageFunctions(t);
-    expect(images.length).toBe(3);
-    for (const fn of images) {
-      expect(envOf(fn).KIRO_API_KEY_SECRET_ARN).toBe(arn);
-    }
-
-    // Exactly the consumer, durable catch-up and caps-publisher roles are granted GetSecretValue
-    // on the exact imported ARN (no created secret Ref, no wildcard resource).
-    const policies = t.findResources("AWS::IAM::Policy");
-    const secretGrantRoles = new Set<string>();
-    for (const policy of Object.values(policies)) {
+  test("only the bridge can read a login's Kiro key, and only the connect page's function can store one", () => {
+    const granted: Record<string, string[]> = {};
+    for (const policy of Object.values(template.findResources("AWS::IAM::Policy"))) {
       const props = policy.Properties as {
         PolicyDocument: { Statement: Array<{ Action?: string | string[]; Resource?: unknown }> };
         Roles?: Array<{ Ref?: string }>;
       };
       for (const stmt of props.PolicyDocument.Statement) {
-        const actions = ([] as string[]).concat(stmt.Action ?? []);
-        if (actions.includes("secretsmanager:GetSecretValue")) {
-          const resources = ([] as unknown[]).concat(stmt.Resource ?? []);
-          // The grant is scoped to exactly the imported ARN -- no wildcard.
-          expect(resources).toContain(arn);
-          expect(resources).not.toContain("*");
-          for (const role of props.Roles ?? []) {
-            if (role.Ref) {
-              secretGrantRoles.add(role.Ref);
-            }
-          }
+        const actions = ([] as string[])
+          .concat(stmt.Action ?? [])
+          .filter((a) => a.startsWith("secretsmanager:") || a === "*");
+        if (actions.length === 0) {
+          continue;
+        }
+        // One name prefix, and nothing else.
+        expect(JSON.stringify(stmt.Resource)).toMatch(
+          /:secretsmanager:eu-west-1:111111111111:secret:kiro-remote\/kiro-api-key\/\*"\]\]\}$/,
+        );
+        for (const role of props.Roles ?? []) {
+          const fn = ["BridgeConsumerFn", "CatchUpFn", "OAuthCallbackFn"].find((n) =>
+            role.Ref?.includes(n),
+          );
+          granted[fn ?? String(role.Ref)] = actions.map((a) => a.split(":")[1] ?? a).sort();
         }
       }
     }
-    expect(secretGrantRoles.size).toBe(3);
-    expect([...secretGrantRoles].some((r) => r.includes("CatchUpFn"))).toBe(true);
-    expect([...secretGrantRoles].some((r) => r.includes("BridgeConsumerFn"))).toBe(true);
-    expect([...secretGrantRoles].some((r) => r.includes("BridgeCapsPublisherFn"))).toBe(true);
+    expect(granted).toEqual({
+      BridgeConsumerFn: ["GetSecretValue"],
+      CatchUpFn: ["GetSecretValue"],
+      OAuthCallbackFn: ["CreateSecret", "DescribeSecret", "PutSecretValue", "RestoreSecret"],
+    });
+  });
+
+  test("the connect page is served by the callback's function, not by the API's", () => {
+    const routes = Object.values(template.findResources("AWS::ApiGatewayV2::Route")).map(
+      (r) => r.Properties as { RouteKey: string; Target: unknown },
+    );
+    const target = (key: string) =>
+      JSON.stringify(routes.find((r) => r.RouteKey === key)?.Target ?? key);
+    expect(target("GET /oauth/connect")).toBe(target("GET /oauth/callback"));
+    expect(target("POST /oauth/connect")).toBe(target("GET /oauth/callback"));
+    expect(target("GET /oauth/connect")).not.toBe(target("ANY /oauth/{proxy+}"));
   });
 
   test("the HTTP API stage is throttled (native API Gateway rate limiting; WAFv2 cannot attach to an HTTP API)", () => {
@@ -501,10 +491,10 @@ describe("KiroRemote Lambda bridge", () => {
     }
 
     // The consumer has the 15-minute timeout and the reserved-concurrency cap
-    // that maps maxCloudSessions (default 10).
+    // that maps maxCloudSessions (default 30: ten for each of three logins).
     const consumer = images.find((fn) => (fn.Properties.Timeout as number) === 900);
     expect(consumer).toBeDefined();
-    expect(consumer?.Properties.ReservedConcurrentExecutions).toBe(10);
+    expect(consumer?.Properties.ReservedConcurrentExecutions).toBe(30);
     // No function opts out of Lambda's recursive loop detection.
     for (const fn of Object.values(t.findResources("AWS::Lambda::Function"))) {
       expect([undefined, "Terminate"]).toContain(
@@ -744,16 +734,11 @@ describe("KiroRemote Lambda bridge", () => {
     expect(svc.has("*")).toBe(false);
   });
 
-  test("resolves KIRO_API_KEY at runtime from Secrets Manager (ARN env, never a plain key)", () => {
-    const images = imageFunctions(t);
-    for (const fn of images) {
-      const env = (fn.Properties.Environment as { Variables?: Record<string, unknown> })?.Variables;
-      // The secret ARN is passed so resolveKiroApiKey can read it at runtime.
-      expect(env?.KIRO_API_KEY_SECRET_ARN).toBeDefined();
+  test("the bridge functions get no reserved variable, and a writable place for their engines", () => {
+    for (const fn of imageFunctions(t)) {
       // AWS_REGION is a RESERVED Lambda env var and must never be set here.
-      expect(env?.AWS_REGION).toBeUndefined();
-      // The key itself is never a plain env var.
-      expect(env?.KIRO_API_KEY).toBeUndefined();
+      expect(envOf(fn).AWS_REGION).toBeUndefined();
+      expect(envOf(fn).WORKSPACE_ROOT).toBe("/tmp/workspace");
     }
   });
 
