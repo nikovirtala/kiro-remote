@@ -95,6 +95,13 @@ candidate is recorded on the session as a `session.info` event
 - `pr_not_found`: the PR exists (read with an installation token)
 - `created_before_session`: the PR was created after the session was
 - `already_linked`: it is not linked to another session
+- `trailer_not_for_session`: with `GITHUB_PR_TRAILER` on, its body has the
+  `Kiro-Remote-Session` line that names this session
+
+The last one matters as soon as two logins work on the same repository: a session also
+prints pull requests that are not its own (`gh pr list`), and a link to one would run its
+reviews on the wrong login's Kiro account. A pull request whose agent forgot the line is
+linked to nobody until you link it by hand.
 
 A trailer is accepted only if the named session exists and is not deleted, the PR's
 repo is in its `repos[]`, the PR was created after the session, and (when
@@ -112,7 +119,8 @@ matching `ALLOWED_REPOS`, so you can link them by hand.
 > also wrote the trailer. See [the audit](#the-link-method-audit). Both methods
 > stay on, and the trailer is **on by default** (`GITHUB_PR_TRAILER=on`). To
 > turn it off set `GITHUB_PR_TRAILER=off`; the launch prompt then gets no extra
-> line.
+> line, and `harvest` links by the other rules alone. That fits a deployment with
+> one login only.
 
 ## What wakes a session
 

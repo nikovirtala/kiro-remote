@@ -8,6 +8,10 @@
  *   - the PR is not already linked to ANOTHER session         (already_linked)
  *   - the PR exists, as the App reads it                      (pr_not_found)
  *   - the PR was created after the session was created        (created_before_session)
+ *   - with the trailer on (GITHUB_PR_TRAILER), its body has the `Kiro-Remote-Session` line that
+ *     names this session                                       (trailer_not_for_session)
+ * The last one keeps logins apart: a session also prints the pull requests of others (a
+ * `gh pr list`), and a link to one would run its reviews on this session's Kiro subscription.
  * No branch-name or title matching, ever.
  */
 
@@ -15,6 +19,7 @@ import {
   type EventItem,
   findPrUrls,
   type PrRef,
+  parseTrailer,
   prKeyOf,
   type Repository,
   repoOf,
@@ -27,7 +32,8 @@ export type RejectReason =
   | "repo_not_in_session"
   | "already_linked"
   | "pr_not_found"
-  | "created_before_session";
+  | "created_before_session"
+  | "trailer_not_for_session";
 
 export interface HarvestDeps {
   repo: Repository;
@@ -35,6 +41,8 @@ export interface HarvestDeps {
   metrics: Metrics;
   logger: Logger;
   now: () => number;
+  /** The launch prompt asks for the trailer, so a pull request without this session's is not its own. */
+  requireTrailer: boolean;
 }
 
 /** The event types scanned as a whole (message.chunk is handled separately, see extractCandidates). */
@@ -177,6 +185,10 @@ export async function harvestTurn(
     }
     if (Date.parse(pull.createdAt) < Date.parse(session.createdAt)) {
       await reject("created_before_session");
+      continue;
+    }
+    if (deps.requireTrailer && parseTrailer(pull.body) !== msg.sessionId) {
+      await reject("trailer_not_for_session");
       continue;
     }
     const created = await deps.repo.createLink({

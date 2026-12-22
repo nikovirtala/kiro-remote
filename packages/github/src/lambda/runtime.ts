@@ -58,6 +58,7 @@ export function consumerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Con
     conflictRecheckDelaysSec: [40, 80],
     wakeOnBehind: env.GITHUB_WAKE_ON_BEHIND === "on",
     allowedRepos: splitList(env.ALLOWED_REPOS),
+    requireTrailer: env.GITHUB_PR_TRAILER !== "off",
   };
 }
 
