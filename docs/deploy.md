@@ -822,8 +822,9 @@ Never commit or echo a real key; use the placeholder `ksk_xxxxxxxx` in notes.
 Earlier versions ran every session with one key, named by `KIRO_API_KEY_SECRET_ARN`.
 That setting is gone, and nothing takes its place.
 
-1. Before the deploy, see that the region has room for 30 reserved executions (AWS keeps
-   100 unreserved), and that `kiro_list_sessions` shows no `running` session. A turn
+1. Before the deploy, see that the region has room for 20 more reserved executions
+   (`aws lambda get-account-settings` prints an `UnreservedConcurrentExecutions` of at least
+   120), and that `kiro_list_sessions` shows no `running` session. A turn
    that is followed by the catch-up function at that moment can no longer read its key
    and stays `running` until the session is deleted.
 2. Deploy.

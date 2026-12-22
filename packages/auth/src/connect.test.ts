@@ -184,7 +184,8 @@ describe("connecting an assistant", () => {
     const { page, verifier } = await d.toPage(browser);
     const shown = await d.open(browser, page);
     expect(shown.status).toBe(200);
-    expect(shown.body).toContain("<h1>Connect <bdi>Claude</bdi> <bdi>(claude.ai)</bdi></h1>");
+    expect(shown.body).toContain("<h1>Connect <bdi>Claude</bdi></h1>");
+    expect(shown.body).toContain("<p>Sends you on to <strong>claude.ai</strong></p>");
     expect(shown.body).toContain("work@example.com");
     expect(shown.body).toContain("Kiro key: none yet");
 
@@ -432,7 +433,7 @@ describe("what the page gives away", () => {
     const { page } = await d.toPage(browser, {}, name);
     const { body } = await d.open(browser, page);
     expect(body).not.toContain("<img");
-    expect(body).toContain("(claude.ai)");
+    expect(body).toContain("<p>Sends you on to <strong>claude.ai</strong></p>");
     expect(body).not.toContain("A".repeat(100));
   });
 
@@ -441,17 +442,22 @@ describe("what the page gives away", () => {
     ["isolates and marks", "\u2066Claude\u2069\u200f", "Claude"],
     ["breaks the line", "Claude\u2028\nwants\tin", "Claude wants in"],
     ["shows nothing at all", "\u200b\u202e", "an application without a name"],
-  ])("a name that %s cannot reorder the host next to it", async (_what, name, shown) => {
+    ["pads with letters that are blank", `Claude${"\u3164\u2800".repeat(40)}x`, "Claude x"],
+    ["names another host", "Claude (chatgpt.com)", "Claude (chatgpt.com)"],
+  ])("a name that %s does not touch the host", async (_what, name, shown) => {
     const { page } = await d.toPage(browser, {}, name);
     const { body } = await d.open(browser, page);
-    expect(body).toContain(`<bdi>${shown}</bdi> <bdi>(claude.ai)</bdi>`);
+    expect(body).toContain(`<h1>Connect <bdi>${shown}</bdi></h1>`);
+    expect(body).toContain("<p>Sends you on to <strong>claude.ai</strong></p>");
     // Nothing invisible is left anywhere on the page, its title included.
     expect(body.replaceAll("\n", "")).not.toMatch(/[\p{C}\p{Zl}\p{Zp}]/u);
   });
 
   test("the CLI is shown as this computer", async () => {
     const { page } = await d.toPage(browser, { redirect_uri: "http://127.0.0.1:54321/callback" });
-    expect((await d.open(browser, page)).body).toContain("(127.0.0.1, this computer)");
+    expect((await d.open(browser, page)).body).toContain(
+      "<strong>127.0.0.1</strong> (this computer)",
+    );
   });
 });
 

@@ -84,6 +84,10 @@ async function deployed(
   };
 }
 
+/** The working directory that each `session/load` named. */
+const loadedIn = (w: { logLines: string[] }) =>
+  (echoed(w.logLines, "fakeAgentLoadParams") as Array<{ cwd: string }>).map((l) => l.cwd);
+
 const command = (kind: "reconcile" | "delete"): Command =>
   ({ kind, sub: SUB, sessionId: SID, commandId: `c-${kind}` }) as Command;
 
@@ -106,6 +110,8 @@ describe("every engine of a session has the key of the login that launched it", 
     await w.send(command("delete"));
     expect((await w.repo.getTurn(SID, "t2"))?.status).toBe("completed");
     expect(w.keys()).toEqual(["ksk_of_work", "ksk_of_work", "ksk_of_work"]);
+    // The follow-up and the check load the session, each in its own engine's directory.
+    expect(loadedIn(w)).toEqual(w.specs.slice(0, 2).map((s) => s.cwd));
   });
 
   test("the catch-up of a detached turn", async () => {
@@ -115,6 +121,7 @@ describe("every engine of a session has the key of the login that launched it", 
     await w.consumer.catchUpOnce(msg as NonNullable<typeof msg>);
     expect((await w.repo.getSession(SID))?.status).toBe("idle");
     expect(w.keys()).toEqual(["ksk_of_work", "ksk_of_work"]);
+    expect(loadedIn(w)).toEqual([w.specs[1]?.cwd]);
   });
 
   test("two logins in one warm container", async () => {
@@ -289,8 +296,7 @@ describe("an engine starts with nothing of another one", () => {
     const homes = w.specs.map((s) => s.env.HOME as string);
     expect(new Set(homes).size).toBe(2);
     // The sessions are loaded with that directory too, not with a shared one.
-    const loaded = echoed(w.logLines, "fakeAgentLoadParams") as Array<{ cwd: string }>;
-    expect(loaded.map((l) => l.cwd)).toEqual(w.specs.map((s) => s.cwd));
+    expect(loadedIn(w)).toEqual(w.specs.map((s) => s.cwd));
     expect(await readdir(engines)).toEqual([]);
   });
 
