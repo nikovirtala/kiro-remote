@@ -1,6 +1,6 @@
 # Design document: A Kiro key for each login
 
-Status: draft, to be accepted before it is built. The decision is recorded in the proposed ADR `a1c1q43y`.
+Status: accepted on 2026-12-22, not built yet. The decision is recorded in ADR `a1c1q43y`.
 
 ## 1. Context and scope
 
