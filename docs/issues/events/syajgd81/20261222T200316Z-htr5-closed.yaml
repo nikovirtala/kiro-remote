@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAFNKQ5W6K2VKWSVYE72HTR5
+subject: syajgd81
+type: closed
+at: 2026-12-22T20:03:16Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+reason: Tests cover every command that starts an engine, with the key, without it and with one that cannot be read (packages/bridge/test/kiro-keys.test.ts), and the whole connection (packages/auth/src/connect.test.ts). The page was also gone through in Chromium. The engine of kiro-cli 3.1.0 answers initialize with a dummy key exactly as the deployed one does with a real key.
+data:
+  resolution: done
