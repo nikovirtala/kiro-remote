@@ -1,6 +1,6 @@
 # Design document: A Kiro key for each login
 
-Status: accepted on 2026-12-22, not built yet. The decision is recorded in ADR `a1c1q43y`.
+Status: accepted on 2026-12-22, built in #49. The decision is recorded in ADR `a1c1q43y`.
 
 ## 1. Context and scope
 
@@ -124,7 +124,7 @@ The key goes from the browser to the facade and never through an assistant or a 
 
 For every command (launch, follow-up, wake, catch-up, reconcile and delete) the bridge takes the login from the session record. It does not use the user id that the command carries too.
 
-Each engine gets a new, empty directory for its home, Kiro home, working and temporary files. It is deleted when the engine stops, and what a crash left behind is deleted before the next one starts. A remote session needs no local state, so nothing is lost. The engine gets a fixed list of variables instead of everything the function has: those of the image smoke, and `PATH`, `LANG` and `TZ`. That closes issue `gte8pc82`.
+Each engine gets a new, empty directory for its home, Kiro home, working and temporary files. It is deleted when the engine stops, and what a crash left behind is deleted before the next one starts. A remote session needs no local state, so nothing is lost. The engine gets a fixed list of variables instead of everything the function has: those of the image smoke, the temporary directory, the engine's log level, and `PATH`, `LANG` and `TZ`. That closes issue `gte8pc82`.
 
 **When the key cannot be read,** no engine starts and there is no fallback. The reason makes no difference: no secret, a deleted one, or Secrets Manager not answering after the SDK's own retries. The bridge finds out before it changes anything about the session.
 
@@ -156,7 +156,7 @@ A login that is deleted and invited again is a new login with a new id. It is as
 
 The limit of 10 sessions already counts per login. The consumer's reserved concurrency is 10 for all logins together, so one login's ten running turns would hold up another's. It becomes 30, enough for three logins, and stays an option of the construct. The deployment does not know how many logins there are, so the number is a choice and not derived.
 
-`CONFIG#CAPS` describes the engine in the image. Its publisher starts an engine, makes one `initialize` call and stops. That call answers without a valid key, so the publisher gets a dummy one. The answer has to be the same as with a real key, which is compared once while this is built (KA-12). Today's published answer lists no models and no modes, so there is little in it that could depend on an account.
+`CONFIG#CAPS` describes the engine in the image. Its publisher starts an engine, makes one `initialize` call and stops. That call answers without a valid key, so the publisher gets a dummy one. The answer has to be the same as with a real key, which was compared once while this was built (KA-12): the engine of kiro-cli 3.1.0 gave the same answer with a dummy key as the deployed one with the real key. Today's published answer lists no models and no modes, so there is little in it that could depend on an account.
 
 ### 5.5 Pull requests
 
