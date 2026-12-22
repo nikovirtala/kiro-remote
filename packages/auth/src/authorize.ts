@@ -5,8 +5,9 @@
  * (CIMD URL or pre-registered), enforces exact redirect_uri + S256 PKCE,
  * defaults a missing RFC 8707 `resource` to the facade's sole MCP resource (and
  * rejects a present-but-mismatched one), stores an OAUTH#TX item (10 min TTL) carrying the
- * client's challenge AND the facade's OWN upstream PKCE verifier/state, then
- * redirects the user-agent to Cognito managed login.
+ * client's challenge AND the facade's OWN upstream PKCE verifier/state, sets the
+ * cookie that ties the sign-in to this browser (sign-in.ts), then redirects the
+ * user-agent to Cognito managed login.
  *
  * Errors that occur BEFORE redirect_uri is validated render an error page and
  * never redirect (open-redirection mitigation). Errors AFTER validation
@@ -17,7 +18,7 @@ import type { Repository } from "@nikovirtala/kiro-remote-core";
 import { CimdError } from "./cimd.ts";
 import { type ClientResolver, redirectUriAllowed } from "./clients.ts";
 import type { FacadeConfig } from "./config.ts";
-import { generateCodeVerifier, generateOpaqueToken, s256Challenge } from "./pkce.ts";
+import { appendQuery, newBrowserBinding, type SignInSecrets, startRound } from "./sign-in.ts";
 import {
   errorPageResponse,
   type FacadeRequest,
@@ -25,31 +26,10 @@ import {
   redirectResponse,
 } from "./types.ts";
 
-export interface AuthorizeDeps {
+export interface AuthorizeDeps extends SignInSecrets {
   config: FacadeConfig;
   repo: Repository;
   clients: ClientResolver;
-  /** Injectable secret generators for deterministic tests. */
-  generateState?: () => string;
-  generateVerifier?: () => string;
-}
-
-/** The data persisted in the OAUTH#TX item. */
-export interface AuthorizeTxData {
-  clientId: string;
-  redirectUri: string;
-  clientState: string | null;
-  clientCodeChallenge: string;
-  /**
-   * The EFFECTIVE upstream scope string actually sent to Cognito (the resolved
-   * set the facade forwarded), NOT the raw scope the downstream client asked
-   * for. See {@link effectiveUpstreamScope}.
-   */
-  scope: string;
-  resource: string;
-  /** The facade's OWN verifier used for the upstream Cognito code exchange. */
-  cognitoVerifier: string;
-  createdAt: number;
 }
 
 /**
@@ -57,28 +37,21 @@ export interface AuthorizeTxData {
  * the (often minimal, e.g. just `openid`) scope the downstream client requests.
  *
  * The facade fronts exactly ONE resource server and the Cognito app client's
- * AllowedOAuthScopes are exactly `openid` plus the three fully-qualified
- * `${mcpResource}/${short}` resource scopes. The resource server
+ * AllowedOAuthScopes are exactly `openid`, `email` (the connect page shows who
+ * is signed in) and the three fully-qualified `${mcpResource}/${short}` resource
+ * scopes. The resource server
  * (packages/core authenticate) rejects any /mcp call whose access token lacks
  * those qualified scopes, so we ALWAYS request the full required set rather
  * than forwarding the client's scope verbatim. Requesting a scope outside
  * Cognito's AllowedOAuthScopes would make Cognito error, so we never add
  * unknown scopes the client may have asked for -- we only ever request
- * `openid` + the three qualified resource scopes, deduplicated and
+ * `openid`, `email` and the three qualified resource scopes, deduplicated and
  * space-joined, `openid` first.
  */
 export function effectiveUpstreamScope(config: FacadeConfig): string {
   const base = config.mcpResource.replace(/\/+$/, "");
-  const scopes = ["openid", ...config.scopesSupported.map((s) => `${base}/${s}`)];
+  const scopes = ["openid", "email", ...config.scopesSupported.map((s) => `${base}/${s}`)];
   return [...new Set(scopes)].join(" ");
-}
-
-function appendQuery(uri: string, params: Record<string, string>): string {
-  const url = new URL(uri);
-  for (const [k, v] of Object.entries(params)) {
-    url.searchParams.set(k, v);
-  }
-  return url.toString();
 }
 
 /** Redirect back to the client's validated redirect_uri with an OAuth error. */
@@ -152,41 +125,28 @@ export async function handleAuthorize(
     return clientError(redirectUri, "invalid_target", "resource is not recognized", state);
   }
 
-  // --- Build the transaction and the upstream Cognito authorization URL.
-  const cognitoState = (deps.generateState ?? generateOpaqueToken)();
-  const cognitoVerifier = (deps.generateVerifier ?? generateCodeVerifier)();
-
   // ALWAYS forward the full required resource-scope set (fully-qualified) +
   // openid, regardless of the client's requested scope. A minimal client scope
   // (e.g. just `openid`) would otherwise mint a token the resource server
   // rejects for insufficient_scope.
   const scope = effectiveUpstreamScope(deps.config);
 
-  const txData: AuthorizeTxData = {
-    clientId,
-    redirectUri,
-    clientState: state,
-    clientCodeChallenge: codeChallenge,
-    // Store the EFFECTIVE forwarded upstream scope (what we actually requested).
-    scope,
-    resource,
-    cognitoVerifier,
-    createdAt: Date.now(),
-  };
-  // The TX id is bound to the upstream state so /oauth/callback can locate it.
-  await deps.repo.putOAuthTx(cognitoState, txData as unknown as Record<string, unknown>);
-
-  const authorizeUrl = appendQuery(`${deps.config.cognitoDomain}/oauth2/authorize`, {
-    response_type: "code",
-    client_id: deps.config.cognitoClientId,
-    redirect_uri: `${deps.config.publicBaseUrl.replace(/\/+$/, "")}/oauth/callback`,
-    scope,
-    state: cognitoState,
-    code_challenge: s256Challenge(cognitoVerifier),
-    code_challenge_method: "S256",
-  });
-
-  const res = redirectResponse(authorizeUrl);
+  // --- Tie the sign-in to this browser and send it to Cognito.
+  const { setCookie, ...browser } = newBrowserBinding();
+  const res = redirectResponse(
+    await startRound(deps, {
+      clientId,
+      clientName: resolved.clientName,
+      redirectUri,
+      clientState: state,
+      clientCodeChallenge: codeChallenge,
+      scope,
+      resource,
+      createdAt: Date.now(),
+      ...browser,
+    }),
+  );
+  res.headers["set-cookie"] = setCookie;
   // NON-SECRET breadcrumb for the api adapter: client kind/host, the raw scope
   // the client asked for, the forwarded scope we resolved, whether `resource`
   // was provided or defaulted, and the redirect_uri host. No code/state/URL.

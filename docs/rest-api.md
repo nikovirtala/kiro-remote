@@ -12,9 +12,13 @@ The routes below come directly from the router
 
 Every `/v1/*` route requires a **Cognito OAuth access token** as
 `Authorization: Bearer <token>`. This is the token you get from
-`kiro-remote login` (see [users.md](./users.md)); it is **not** the `ksk_`
-`KIRO_API_KEY` (that key is only the bridge's credential for Kiro, read by the bridge Lambda
-functions, and is never a REST/MCP bearer).
+`kiro-remote login` (see [users.md](./users.md)); it is **not** a `ksk_`
+Kiro API key (each login enters its own on the page after the sign-in, and only the bridge
+reads it).
+
+Your sessions run with your login's Kiro API key. When it cannot be read, a launch ends
+`failed` and a turn `failed`, and the event log says "no Kiro key could be read for this
+login" (`rawType: "kiro_key_unavailable"`).
 
 Scopes gate access: reads need `sessions:read`, writes need `sessions:write`,
 delete needs `sessions:delete`. A session is visible only to its creator's sub.

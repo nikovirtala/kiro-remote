@@ -22,6 +22,7 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { KMSClient } from "@aws-sdk/client-kms";
 import { S3Client } from "@aws-sdk/client-s3";
+import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { SQSClient } from "@aws-sdk/client-sqs";
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import {
@@ -33,6 +34,7 @@ import {
   KmsAdapter,
   type PreRegisteredClient,
   type ResolvedDynamicClient,
+  SecretsManagerKiroKeyStore,
 } from "@nikovirtala/kiro-remote-auth";
 import {
   CognitoTokenVerifier,
@@ -137,6 +139,7 @@ export interface BuildContextOptions {
     s3?: S3Client;
     sqs?: SQSClient;
     kms?: KMSClient;
+    secretsManager?: SecretsManagerClient;
   };
 }
 
@@ -164,6 +167,11 @@ export function buildContextFromEnv(options: BuildContextOptions = {}): ApiConte
   const s3 = options.clients?.s3 ?? tracer.captureAWSv3Client(new S3Client({}));
   const sqs = options.clients?.sqs ?? tracer.captureAWSv3Client(new SQSClient({}));
   const kms = options.clients?.kms ?? tracer.captureAWSv3Client(new KMSClient({}));
+
+  // Used by the connect page only: the role of the function that serves it can store a login's
+  // Kiro key and cannot read one.
+  const secretsManager =
+    options.clients?.secretsManager ?? tracer.captureAWSv3Client(new SecretsManagerClient({}));
 
   const repo = new Repository({ ddb, s3, tableName, bucketName });
   const queue = new SqsCommandQueue({ sqs, queueUrl: commandQueueUrl });
@@ -245,6 +253,11 @@ export function buildContextFromEnv(options: BuildContextOptions = {}): ApiConte
     config: facadeConfig,
     authorize: { config: facadeConfig, repo, clients },
     callback: { config: facadeConfig, repo, cognito, kms: kmsAdapter },
+    connect: {
+      config: facadeConfig,
+      repo,
+      kiroKeys: new SecretsManagerKiroKeyStore(secretsManager),
+    },
     token: { repo, cognito, kms: kmsAdapter, clients },
     revoke: { cognito },
     register: { config: facadeConfig, store: dynamicClients },

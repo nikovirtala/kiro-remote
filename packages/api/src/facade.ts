@@ -8,6 +8,8 @@
  *   GET  /.well-known/oauth-authorization-server
  *   GET  /oauth/authorize
  *   GET  /oauth/callback
+ *   GET, POST /oauth/connect
+ *   GET  /oauth/signed-out
  *   POST /oauth/register
  *   POST /oauth/token
  *   POST /oauth/revoke
@@ -18,16 +20,21 @@
  */
 
 import {
+  CONNECT_PATH,
+  escapeHtml,
   type FacadeResponse,
   handleAuthorizationServerMetadata,
   handleAuthorize,
   handleCallback,
   handleCliClientMetadata,
+  handleConnect,
   handleProtectedResourceMetadata,
   handleRegister,
   handleRevoke,
+  handleSignedOut,
   handleToken,
   parseForm,
+  SIGNED_OUT_PATH,
 } from "@nikovirtala/kiro-remote-auth";
 import type { ApiContext } from "./context.ts";
 import type { HttpRequest, HttpResponse } from "./http.ts";
@@ -38,6 +45,8 @@ const FACADE_PATHS = new Set([
   "/.well-known/oauth-authorization-server",
   "/oauth/authorize",
   "/oauth/callback",
+  CONNECT_PATH,
+  SIGNED_OUT_PATH,
   "/oauth/register",
   "/oauth/token",
   "/oauth/revoke",
@@ -77,8 +86,6 @@ export function isPasskeyAddPath(path: string): boolean {
 export function isPasskeyAddedPath(path: string): boolean {
   return path === PASSKEY_ADDED_PATH;
 }
-
-const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /**
  * Render the static landing page shown after the Cognito passkey page. A
@@ -202,6 +209,19 @@ export async function dispatchFacade(
     ctx.obs.info("oauth_callback", { status: res.status, ...(facadeRes.logContext ?? {}) });
     logOauthRejection(ctx, "oauth_callback_rejected", res);
     return res;
+  }
+  if (req.path === CONNECT_PATH && (req.method === "GET" || req.method === "POST")) {
+    // The body may hold a Kiro API key: only the branch and the status are logged.
+    const facadeRes = await handleConnect(facadeReq, facade.connect);
+    ctx.obs.info("oauth_connect", {
+      method: req.method,
+      status: facadeRes.status,
+      ...(facadeRes.logContext ?? {}),
+    });
+    return toFacadeResponse(facadeRes);
+  }
+  if (req.path === SIGNED_OUT_PATH && req.method === "GET") {
+    return toFacadeResponse(handleSignedOut());
   }
   if (req.path === "/oauth/register" && req.method === "POST") {
     const res = toFacadeResponse(await handleRegister(facadeReq, facade.register));

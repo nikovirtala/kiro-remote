@@ -200,6 +200,8 @@ export class KiroRemoteAuth extends Construct {
 
     const oauthScopes = [
       OAuthScope.OPENID,
+      // The connect page shows which login is about to be connected.
+      OAuthScope.EMAIL,
       OAuthScope.resourceServer(this.resourceServer, readScope),
       OAuthScope.resourceServer(this.resourceServer, writeScope),
       OAuthScope.resourceServer(this.resourceServer, deleteScope),
@@ -211,6 +213,8 @@ export class KiroRemoteAuth extends Construct {
       oAuth: {
         flows: { authorizationCodeGrant: true, implicitCodeGrant: false },
         callbackUrls: [callbackUrl, passkeyAddedUrl],
+        // Where the connect page's "Not you? Sign out" ends.
+        logoutUrls: [`${base}/oauth/signed-out`],
         scopes: oauthScopes,
       },
       accessTokenValidity: Duration.minutes(15),

@@ -1,6 +1,6 @@
 import { Repository, type RepositoryDeps } from "@nikovirtala/kiro-remote-core";
 import { beforeEach, describe, expect, test } from "vitest";
-import { type AuthorizeTxData, effectiveUpstreamScope, handleAuthorize } from "./authorize.ts";
+import { effectiveUpstreamScope, handleAuthorize } from "./authorize.ts";
 import { handleCallback } from "./callback.ts";
 import { CimdFetcher } from "./cimd.ts";
 import {
@@ -10,10 +10,20 @@ import {
   redirectUriAllowed,
 } from "./clients.ts";
 import type { FacadeConfig } from "./config.ts";
+import { handleConnect } from "./connect.ts";
 import { generateCodeVerifier, s256Challenge, sha256Hex } from "./pkce.ts";
-import { FakeCognito, FakeDdbClient, FakeKms, FakeS3Client } from "./test-helpers.ts";
+import type { AuthorizeTxData } from "./sign-in.ts";
+import {
+  FakeBrowser,
+  FakeCognito,
+  FakeDdbClient,
+  FakeKiroKeyStore,
+  FakeKms,
+  FakeS3Client,
+  idTokenFor,
+} from "./test-helpers.ts";
 import { handleRevoke, handleToken } from "./token.ts";
-import { parseForm } from "./types.ts";
+import { type FacadeResponse, parseForm } from "./types.ts";
 
 const config: FacadeConfig = {
   publicBaseUrl: "https://kiro.example.com",
@@ -67,6 +77,39 @@ function clientResolver(): ClientResolver {
       { clientId: "preclient", clientName: "Pre", redirectUris: ["https://pre.example/cb"] },
     ],
   });
+}
+
+const ID_TOKEN = idTokenFor({ userId: "sub-1", email: "me@example.com" }, config.cognitoClientId);
+
+/**
+ * From the answer to /oauth/authorize through the first sign-in and Connect to the answer of the
+ * second callback. The connect page itself is tested in connect.test.ts.
+ */
+async function connected(
+  authorizeResponse: FacadeResponse,
+  deps: { repo: Repository; cognito: FakeCognito; kms: FakeKms; generateCode?: () => string },
+) {
+  const browser = new FakeBrowser();
+  browser.receive(authorizeResponse);
+  const callback = async (cognitoUrl: string | undefined, query: Query = {}) => {
+    const state = new URL(cognitoUrl ?? "").searchParams.get("state") ?? "";
+    const q = new URLSearchParams({ code: "cognito-code", state, ...query });
+    return browser.receive(
+      await handleCallback(browser.request(`/oauth/callback?${q}`), { config, ...deps }),
+    );
+  };
+  const page = await callback(authorizeResponse.headers.location);
+  const id = new URL(page.headers.location ?? "").searchParams.get("id") ?? "";
+  const kiroKeys = new FakeKiroKeyStore();
+  kiroKeys.keys.set("sub-1", "ksk_stored");
+  const again = await handleConnect(browser.request("/oauth/connect", { id }), {
+    config,
+    repo: deps.repo,
+    kiroKeys,
+    generateState: () => "up-state-2",
+  });
+  const response = await callback(again.headers.location);
+  return { response, callback, second: again.headers.location };
 }
 
 interface Query {
@@ -145,7 +188,7 @@ describe("GET /oauth/authorize", () => {
     return scope.split(" ").filter((s) => s.length > 0);
   }
 
-  test("forwards openid + all three fully-qualified resource scopes when client asks only openid", async () => {
+  test("forwards openid, email + all three fully-qualified resource scopes when client asks only openid", async () => {
     const q = baseQuery();
     q.scope = "openid";
     const res = await handleAuthorize(authorizeReq(q), deps());
@@ -179,12 +222,12 @@ describe("GET /oauth/authorize", () => {
     }
   });
 
-  test("only requests scopes within Cognito's AllowedOAuthScopes (openid + three qualified)", async () => {
+  test("only requests scopes within Cognito's AllowedOAuthScopes (openid, email + three qualified)", async () => {
     const q = baseQuery();
     q.scope = "openid offline_access profile sessions:read";
     const res = await handleAuthorize(authorizeReq(q), deps());
     const scopes = scopeOf(res);
-    const allowed = new Set(["openid", ...REQUIRED_SCOPES]);
+    const allowed = new Set(["openid", "email", ...REQUIRED_SCOPES]);
     for (const s of scopes) {
       expect(allowed.has(s)).toBe(true);
     }
@@ -320,7 +363,7 @@ describe("full authorize -> callback -> token happy path", () => {
         token_type: "Bearer",
         expires_in: 900,
         refresh_token: "REFRESH",
-        id_token: "ID",
+        id_token: ID_TOKEN,
         scope: "openid https://kiro.example.com/mcp/sessions:read",
       },
     });
@@ -350,16 +393,13 @@ describe("full authorize -> callback -> token happy path", () => {
     );
     expect(authRes.status).toBe(302);
 
-    // 2. callback (Cognito redirects back with its code + our upstream state)
-    const cbRes = await handleCallback(
-      {
-        method: "GET",
-        path: "/oauth/callback",
-        query: { code: "cognito-code", state: "up-state" },
-        headers: {},
-      },
-      { config, repo, cognito, kms, generateCode: () => "our-code" },
-    );
+    // 2. the first callback, Connect, and the second callback
+    const { response: cbRes } = await connected(authRes, {
+      repo,
+      cognito,
+      kms,
+      generateCode: () => "our-code",
+    });
     expect(cbRes.status).toBe(302);
     const cbLocation = new URL(cbRes.headers.location);
     expect(cbLocation.origin + cbLocation.pathname).toBe(REDIRECT_URI);
@@ -392,7 +432,7 @@ describe("full authorize -> callback -> token happy path", () => {
     const tokens = JSON.parse(tokRes.body);
     expect(tokens.access_token).toBe("ACCESS");
     expect(tokens.refresh_token).toBe("REFRESH");
-    expect(tokens.id_token).toBe("ID");
+    expect(tokens.id_token).toBe(ID_TOKEN);
 
     // 4. replay the SAME code -> rejected (delete-on-first-use)
     const replay = await handleToken(
@@ -441,7 +481,12 @@ describe("ported loopback redirect_uri round-trip (native CLI)", () => {
     const ddb = new FakeDdbClient();
     const repo = makeRepo(ddb);
     const cognito = new FakeCognito({
-      codeTokenSet: { access_token: "ACCESS", token_type: "Bearer", expires_in: 900 },
+      codeTokenSet: {
+        access_token: "ACCESS",
+        token_type: "Bearer",
+        expires_in: 900,
+        id_token: ID_TOKEN,
+      },
     });
     const kms = new FakeKms();
 
@@ -475,16 +520,13 @@ describe("ported loopback redirect_uri round-trip (native CLI)", () => {
     const txData = tx?.data as unknown as AuthorizeTxData;
     expect(txData.redirectUri).toBe(PORTED_REDIRECT);
 
-    // 2. callback mints our code bound to the stored ported redirect_uri.
-    const cbRes = await handleCallback(
-      {
-        method: "GET",
-        path: "/oauth/callback",
-        query: { code: "cognito-code", state: "up-state" },
-        headers: {},
-      },
-      { config, repo, cognito, kms, generateCode: () => "our-code" },
-    );
+    // 2. the second callback mints our code bound to the stored ported redirect_uri.
+    const { response: cbRes } = await connected(authRes, {
+      repo,
+      cognito,
+      kms,
+      generateCode: () => "our-code",
+    });
     expect(cbRes.status).toBe(302);
     expect(new URL(cbRes.headers.location).origin + new URL(cbRes.headers.location).pathname).toBe(
       "http://127.0.0.1:54321/callback",
@@ -665,75 +707,76 @@ describe("single-use, short-lived transaction and code (moved clock)", () => {
       },
     );
     expect(res.status).toBe(302);
-    return repo;
+    return { repo, res };
   }
-
-  const callbackReq = (state: string) => ({
-    method: "GET",
-    path: "/oauth/callback",
-    query: { code: "cognito-code", state },
-    headers: {},
-  });
 
   const cognitoWithTokens = () =>
     new FakeCognito({
-      codeTokenSet: { access_token: "A", token_type: "Bearer", expires_in: 900 },
+      codeTokenSet: {
+        access_token: "A",
+        token_type: "Bearer",
+        expires_in: 900,
+        id_token: ID_TOKEN,
+      },
     });
 
   test("a second callback with the same state is refused like an unknown state", async () => {
-    const repo = await authorized(() => T0);
+    const { repo, res } = await authorized(() => T0);
     const deps = {
-      config,
       repo,
       cognito: cognitoWithTokens(),
       kms: new FakeKms(),
       generateCode: () => "our-code",
     };
-    const first = await handleCallback(callbackReq("up-state"), deps);
-    expect(first.status).toBe(302);
-    expect(new URL(first.headers.location).searchParams.get("code")).toBe("our-code");
+    const { response, callback, second } = await connected(res, deps);
+    expect(new URL(response.headers.location ?? "").searchParams.get("code")).toBe("our-code");
 
-    const replay = await handleCallback(callbackReq("up-state"), deps);
-    const unknown = await handleCallback(callbackReq("never-issued"), deps);
-    expect(replay.status).toBe(400);
-    expect(replay.headers.location).toBeUndefined();
-    expect(replay.status).toBe(unknown.status);
-    expect(replay.body).toBe(unknown.body);
-    expect(replay.logContext).toEqual({ branch: "tx_not_found" });
+    const unknown = await callback("https://x.example/?state=never-issued");
+    for (const replay of [await callback(res.headers.location), await callback(second)]) {
+      expect(replay.status).toBe(400);
+      expect(replay.headers.location).toBeUndefined();
+      expect(replay.status).toBe(unknown.status);
+      expect(replay.body).toBe(unknown.body);
+      expect(replay.logContext).toEqual({ branch: "tx_not_found" });
+    }
   });
 
   test("the transaction is spent even when the callback carries an upstream error", async () => {
-    const repo = await authorized(() => T0);
+    const { repo, res } = await authorized(() => T0);
     const deps = { config, repo, cognito: cognitoWithTokens(), kms: new FakeKms() };
+    const browser = new FakeBrowser();
+    browser.receive(res);
     const errored = await handleCallback(
-      { ...callbackReq("up-state"), query: { state: "up-state", error: "access_denied" } },
+      browser.request("/oauth/callback?state=up-state&error=access_denied"),
       deps,
     );
-    expect(new URL(errored.headers.location).searchParams.get("error")).toBe("access_denied");
-    const again = await handleCallback(callbackReq("up-state"), deps);
+    expect(new URL(errored.headers.location ?? "").searchParams.get("error")).toBe("access_denied");
+    const again = await handleCallback(
+      browser.request("/oauth/callback?state=up-state&code=c"),
+      deps,
+    );
     expect(again.status).toBe(400);
   });
 
   test("a transaction older than 10 minutes is refused at the callback", async () => {
     let now = T0;
-    const repo = await authorized(() => now);
+    const { repo, res: authorizeResponse } = await authorized(() => now);
+    const browser = new FakeBrowser();
+    browser.receive(authorizeResponse);
     now = T0 + 10 * MINUTE + 1000;
-    const res = await handleCallback(callbackReq("up-state"), {
-      config,
-      repo,
-      cognito: cognitoWithTokens(),
-      kms: new FakeKms(),
-    });
+    const res = await handleCallback(
+      browser.request("/oauth/callback?state=up-state&code=cognito-code"),
+      { config, repo, cognito: cognitoWithTokens(), kms: new FakeKms() },
+    );
     expect(res.status).toBe(400);
     expect(res.logContext).toEqual({ branch: "tx_not_found" });
   });
 
   test("a code older than 60 seconds is refused at the token endpoint", async () => {
     let now = T0;
-    const repo = await authorized(() => now);
+    const { repo, res: authorizeResponse } = await authorized(() => now);
     const kms = new FakeKms();
-    await handleCallback(callbackReq("up-state"), {
-      config,
+    await connected(authorizeResponse, {
       repo,
       cognito: cognitoWithTokens(),
       kms,

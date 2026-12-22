@@ -13,6 +13,9 @@ import { createServer } from "node:http";
 import { platform } from "node:os";
 import type { AuthorizationRoundtrip } from "./oauth.ts";
 
+/** Long enough to look up a Kiro key for the page that ends the sign-in. */
+export const LOGIN_TIMEOUT_MS = 15 * 60 * 1000;
+
 /** Opens a URL in the default browser. Injected so tests never spawn one. */
 export type UrlOpener = (url: string) => void;
 
@@ -26,14 +29,14 @@ export const defaultOpener: UrlOpener = (url: string): void => {
 
 export interface LoopbackDeps {
   open?: UrlOpener;
-  /** Max milliseconds to wait for the browser callback before failing. */
+  /** Max milliseconds to wait for the browser callback (default {@link LOGIN_TIMEOUT_MS}). */
   timeoutMs?: number;
 }
 
 /** Build the loopback {@link AuthorizationRoundtrip}. */
 export function createLoopbackRoundtrip(deps: LoopbackDeps = {}): AuthorizationRoundtrip {
   const open = deps.open ?? defaultOpener;
-  const timeoutMs = deps.timeoutMs ?? 5 * 60 * 1000;
+  const timeoutMs = deps.timeoutMs ?? LOGIN_TIMEOUT_MS;
 
   return ({ authorizeUrl, state }) =>
     new Promise((resolve, reject) => {

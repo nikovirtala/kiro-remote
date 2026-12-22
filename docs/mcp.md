@@ -125,7 +125,10 @@ facade forwards the resource scopes to Cognito.
 A remote client that registers itself goes through these requests. The facade
 runs its own PKCE exchange with Cognito, so the client never talks to Cognito
 directly, and it returns Cognito's tokens unchanged (Cognito is the only
-issuer).
+issuer). Between the sign-in and the client there is one page, the **connect page**:
+it shows which application is about to be connected as which login, and asks for the
+login's Kiro API key when there is none
+([users.md](./users.md#4-connect-an-assistant-and-enter-the-kiro-key)).
 
 ```mermaid
 sequenceDiagram
@@ -145,11 +148,17 @@ sequenceDiagram
     Cl->>B: open /oauth/authorize (PKCE S256, state)
     B->>A: GET /oauth/authorize
     A->>A: check client and redirect_uri, store the transaction
-    A-->>B: redirect to Cognito with the facade's own PKCE
+    A-->>B: redirect to Cognito with the facade's own PKCE, and a cookie for this sign-in
     B->>Co: sign in with a passkey or an email code
     Co-->>B: redirect to /oauth/callback with a Cognito code
     B->>CB: GET /oauth/callback
-    CB->>Co: exchange the Cognito code
+    CB->>Co: exchange the Cognito code, to know who it is
+    CB-->>B: redirect to the connect page
+    B->>CB: Connect, with a Kiro API key if one was entered
+    CB->>CB: store the key
+    CB-->>B: redirect to Cognito once more
+    Co-->>B: back to /oauth/callback, without a question
+    CB->>Co: exchange the Cognito code for fresh tokens
     CB->>CB: KMS-encrypt the tokens into a one-time code (60 s)
     CB-->>B: redirect to the client's redirect_uri with that code
     B-->>Cl: code and state
@@ -164,8 +173,9 @@ the CIMD URL `<host>/oauth/clients/cli.json` (no registration step), and its
 (`grant_type=refresh_token`) goes from the client to `/oauth/token`, which
 passes it to Cognito (after checking that a registered `client_id`, if one is
 sent, is still registered). The `state` of a sign-in is single-use: a second
-`/oauth/callback` with the same `state`, or one more than 10 minutes after
-`/oauth/authorize`, is refused like an unknown state.
+`/oauth/callback` with the same `state`, one more than 10 minutes after
+`/oauth/authorize`, or one from another browser is refused like an unknown state.
+`kiro-remote login` waits 15 minutes for the browser.
 
 ### Trying it in the MCP Inspector
 
@@ -178,8 +188,8 @@ npx @modelcontextprotocol/inspector --server-url https://<host>/mcp --transport 
 ```
 
 When `/mcp` answers 401, the Inspector runs the OAuth discovery, registers an
-`mcp_` client through Dynamic Client Registration and opens the Cognito sign-in,
-the same way Claude does. By default it stores the resulting tokens in the OS
+`mcp_` client through Dynamic Client Registration and opens the Cognito sign-in
+and the connect page, the same way Claude does. By default it stores the resulting tokens in the OS
 keychain, or unencrypted in `~/.mcp-inspector/secrets.json` on a machine
 without one; see the Inspector's
 [secret storage notes](https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector/configuration.md#where-secrets-are-stored).
@@ -630,6 +640,7 @@ and the live e2e harness does the same against the deployed `/mcp`
 ## Scopes and secrets
 
 MCP calls use your Cognito OAuth token and are gated by the same scopes as the REST
-API (`sessions:read` / `sessions:write` / `sessions:delete`). The `ksk_`
-`KIRO_API_KEY` is never used here; it is only the bridge's credential for Kiro,
-read by the bridge Lambda functions.
+API (`sessions:read` / `sessions:write` / `sessions:delete`). A `ksk_` Kiro API key
+is never used here, and no tool takes one: each login enters its own on the connect
+page, and only the bridge reads it. The sessions of a login run on that login's Kiro
+account, so the connection you use decides the account.

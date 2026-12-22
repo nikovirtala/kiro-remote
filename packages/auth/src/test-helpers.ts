@@ -16,7 +16,9 @@ import {
 } from "node:crypto";
 import type { AccessTokenClaims, TokenVerifier } from "@nikovirtala/kiro-remote-core";
 import type { CognitoPort, CognitoTokenSet, FetchLike } from "./cognito.ts";
+import { type KiroKeyStatus, type KiroKeyStore, KiroKeyStoreError } from "./kiro-key-store.ts";
 import type { KmsPort } from "./kms.ts";
+import type { FacadeRequest, FacadeResponse } from "./types.ts";
 
 /* --------------------------- In-memory DynamoDB ---------------------------- */
 
@@ -120,7 +122,38 @@ export class FakeKms implements KmsPort {
   }
 }
 
+/* ------------------------------- Kiro key store ------------------------------ */
+
+/** An in-memory key store. `fail` makes the next calls of that kind fail. */
+export class FakeKiroKeyStore implements KiroKeyStore {
+  readonly keys = new Map<string, string>();
+  fail: "status" | "store" | "store-restored" | null = null;
+
+  async status(userId: string): Promise<KiroKeyStatus> {
+    if (this.fail === "status") {
+      throw new Error("no answer");
+    }
+    return this.keys.has(userId)
+      ? { stored: true, since: new Date("2026-12-01T10:00:00Z") }
+      : { stored: false };
+  }
+
+  async store(userId: string, key: string): Promise<void> {
+    if (this.fail === "store" || this.fail === "store-restored") {
+      throw new KiroKeyStoreError(this.fail === "store-restored", new Error("no answer"));
+    }
+    this.keys.set(userId, key);
+  }
+}
+
 /* -------------------------- Fake Cognito endpoint -------------------------- */
+
+/** An ID token for `login`, unsigned: the facade gets it from the token endpoint itself. */
+export function idTokenFor(login: { userId: string; email?: string }, aud: string): string {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const claims = { sub: login.userId, email: login.email, aud, token_use: "id" };
+  return `${part({ alg: "RS256" })}.${part(claims)}.sig`;
+}
 
 export interface FakeCognitoOptions {
   /** Token set returned on a successful authorization_code exchange. */
@@ -285,4 +318,35 @@ export function localVerifier(publicKey: KeyObject, expectedIssuer: string): Tok
       return claims;
     },
   };
+}
+
+/* ---------------------------------- browser --------------------------------- */
+
+/** A browser as the facade sees it: it keeps cookies and sends them back. */
+export class FakeBrowser {
+  readonly cookies = new Map<string, string>();
+
+  /** The request this browser makes for `url`. */
+  request(url: string, form?: Record<string, string>): FacadeRequest {
+    const at = new URL(url, "https://kiro.example.com");
+    return {
+      method: form ? "POST" : "GET",
+      path: at.pathname,
+      query: Object.fromEntries(at.searchParams),
+      headers: { cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ") },
+      ...(form ? { body: new URLSearchParams(form).toString() } : {}),
+    };
+  }
+
+  /** Take in a response's cookie and hand the response on. */
+  receive(res: FacadeResponse): FacadeResponse {
+    const [pair = "", ...attributes] = (res.headers["set-cookie"] ?? "").split("; ");
+    const [name, value] = pair.split("=") as [string, string | undefined];
+    if (name && attributes.includes("Max-Age=0")) {
+      this.cookies.delete(name);
+    } else if (name) {
+      this.cookies.set(name, value ?? "");
+    }
+    return res;
+  }
 }

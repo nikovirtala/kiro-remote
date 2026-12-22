@@ -312,6 +312,8 @@ export function buildHarness(opts: BuildOptions = {}): Harness {
     // biome-ignore lint/suspicious/noExplicitAny: filled per-test when needed.
     callback: {} as any,
     // biome-ignore lint/suspicious/noExplicitAny: filled per-test when needed.
+    connect: {} as any,
+    // biome-ignore lint/suspicious/noExplicitAny: filled per-test when needed.
     token: {} as any,
     // biome-ignore lint/suspicious/noExplicitAny: filled per-test when needed.
     revoke: {} as any,
