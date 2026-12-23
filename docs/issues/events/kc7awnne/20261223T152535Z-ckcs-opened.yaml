@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAHR3ZNXP6WAP9PP8VY9CKCS
+subject: kc7awnne
+type: opened
+at: 2026-12-23T15:25:35Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Keep a deleted session deleted when its last turn finishes later
+  template: task
+  template_version: 1
