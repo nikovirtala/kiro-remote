@@ -73,11 +73,7 @@ export interface WaitCheckMessage {
 }
 
 export type GithubQueueMessage =
-  | DeliveryMessage
-  | HarvestMessage
-  | DrainMessage
-  | ConflictCheckMessage
-  | WaitCheckMessage;
+  DeliveryMessage | HarvestMessage | DrainMessage | ConflictCheckMessage | WaitCheckMessage;
 
 export function isGithubQueueMessage(value: unknown): value is GithubQueueMessage {
   if (typeof value !== "object" || value === null) {

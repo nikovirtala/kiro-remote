@@ -8,12 +8,7 @@
 
 /** Lifecycle status of a cloud session. */
 export type SessionStatus =
-  | "provisioning"
-  | "running"
-  | "idle"
-  | "awaiting_permission"
-  | "failed"
-  | "deleted";
+  "provisioning" | "running" | "idle" | "awaiting_permission" | "failed" | "deleted";
 
 export const SESSION_STATUSES: readonly SessionStatus[] = [
   "provisioning",

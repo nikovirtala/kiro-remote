@@ -13,8 +13,8 @@
     "lint": "biome check ."
   },
   "dependencies": {
-    "@aws-sdk/client-kms": "^3.1181.0",
-    "@aws-sdk/client-secrets-manager": "^3.1181.0",
+    "@aws-sdk/client-kms": "^3.1195.0",
+    "@aws-sdk/client-secrets-manager": "^3.1195.0",
     "@nikovirtala/kiro-remote-core": "workspace:*"
   },
   "peerDependencies": {
@@ -22,7 +22,7 @@
     "constructs": "^10.0.0"
   },
   "devDependencies": {
-    "aws-cdk-lib": "^2.278.0",
+    "aws-cdk-lib": "^2.279.0",
     "cdk-nag": "^3.1.0",
     "constructs": "^10.8.1"
   }

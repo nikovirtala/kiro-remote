@@ -268,9 +268,7 @@ const USER_TRIGGER: TurnTrigger = { source: "user", deliveryIds: [] };
 
 /** How a turn's `session/prompt` race ended. */
 type TurnOutcome =
-  | { kind: "done"; stopReason?: string }
-  | { kind: "error"; error: unknown }
-  | { kind: "detach" };
+  { kind: "done"; stopReason?: string } | { kind: "error"; error: unknown } | { kind: "detach" };
 
 /* ------------------------------ the consumer ------------------------------ */
 
