@@ -10,12 +10,15 @@ A probe with two concurrent `kiro_send_prompt` calls and one key put two command
 
 Two smaller gaps in the same place: a Lambda that dies after the command is queued and before the result is stored leaves no trace of the key, and `getIdempotency` is not a consistent read, so a retry right after a success can miss it.
 
-One way is to reserve the key before the call. That needs an answer for a retry that finds a reservation without a result. Another is to derive the turn or session id from the login and the key, so that the second write is refused by the condition that `putQueuedPrompt` already has.
+One way is to reserve the key before the call, and to let the reservation run out: the API Lambda ends after 29 seconds, so an older reservation belongs to a call that died. Deriving the turn or session id from the login and the key helps for prompts and launches, but not alone: `sendPrompt` ignores that `putQueuedPrompt` refused the second write and sends the command anyway, and a call that died after storing the prompt must still have its command sent by the retry.
+
+It shows for calls that are harmless to repeat, too. Of two overlapping `kiro_unlink_pull_request` calls with one key, the second answers that the pull request is not linked, which reads as a failure of something that worked.
 
 The session views design (`docs/design/session-views.md`, SV-42) depends on this.
 
 ## Done when
-- A test makes two overlapping calls with one key for a prompt, a launch and a delete, and each has one effect
-- Both callers get the result of the same call, or the second gets an error that says the first is still running
+- A test makes two overlapping calls with one key for each tool that takes a key and has an effect on a cloud session, and each pair has one effect
+- The second caller gets the result of the first call, or an error with a reason of its own that says the first is still running, over MCP and REST
+- A key whose call died can be used again within a minute, not after 24 hours
+- A retry after the function died between storing a prompt and sending its command sends it once
 - A call that fails can still be retried with its key
-- A retry after the function died between queueing and storing has no second effect, or `docs/mcp.md` says that it can
