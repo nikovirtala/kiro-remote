@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAHK7EZFRB13P1PYMGXR47RQ
+subject: s2e11hq8
+type: opened
+at: 2026-12-23T14:00:06Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Run overlapping calls with one idempotency key once
+  template: task
+  template_version: 1
