@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAHQ33KQJ30AKP43M7S6WS30
+subject: axf1r7vk
+type: opened
+at: 2026-12-23T15:07:37Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Tell Tasks clients when a login has no Kiro key
+  template: task
+  template_version: 1
