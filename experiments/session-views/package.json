@@ -1,0 +1,26 @@
+{
+  "name": "@nikovirtala/kiro-remote-experiment-session-views",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Throwaway: how does the Claude app treat an MCP Apps view? Never merged, never deployed.",
+  "scripts": {
+    "build:view": "node build.ts",
+    "probe": "node build.ts && node src/probe.ts",
+    "probe:report": "node src/report-cli.ts",
+    "e2e": "node build.ts && node e2e/walk.ts",
+    "build": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\"",
+    "lint": "biome check ."
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "2.2.0",
+    "@modelcontextprotocol/ext-tasks": "0.2.3",
+    "@modelcontextprotocol/server": "2.6.0",
+    "@nikovirtala/kiro-remote-core": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "^1.60.0"
+  }
+}
