@@ -92,7 +92,7 @@ sequenceDiagram
     H->>M: the sentence, as the person's message
 ```
 
-**The weakest part** is what the host does, because none of it has been observed yet. If Claude does not declare MCP Apps where `tools/list` can see it, nobody gets the view (Q-1). If it asks the person before each call that the view makes, or adds the results to the model's context, following a turn is worse than today, and if it asks at each action, every click is two (Q-2). One throwaway view against a deployed server answers both, and it comes before anything else is built.
+**The weakest part** is what the host does, because none of it has been observed yet. If Claude does not declare MCP Apps where `tools/list` can see it, nobody gets the view (Q-1). If it asks the person before each call that the view makes, or adds the results to the model's context, following a turn is worse than today, and if it asks at each action, every click is two (Q-2). One throwaway view on a small server of its own answers both, and it comes before anything else is built.
 
 ## 5. Detailed design
 
@@ -387,8 +387,8 @@ It loads nothing from the network and declares no outside address, so the host's
 
 ## 10. Open questions
 
-- **Q-1.** Does Claude (web, desktop, iOS) declare MCP Apps where `tools/list` over `/mcp` can see it? Recommendation: log the protocol era, the client's name and the names of its extensions on `initialize`, `server/discover` and `tools/list`, and read the log after the next deploy. All three are needed to tell a host without MCP Apps from one that supports it on the 2025 protocol. If only the latter is found, choose between A7, A8 and waiting. Decided by the result, then the owner.
-- **Q-2.** Does Claude ask before the calls a view makes, does it add their results to the model's context, and does the model get the note? What happens when the person takes more than a minute to approve, or the card goes away before they do? Recommendation: a throwaway view that reads with `kiro_wait_for_events`, calls three trivial tools marked `["app"]` (a read, a write and one marked destructive) and one write that the model sees too, and sends a note. A host may treat these differently. It comes before anything else is written. If it asks before reads, or adds what they return to the context, stop: G1 is not reachable. If it asks only before writes and cannot be told to remember the answer, decide again whether the actions are worth two clicks. Decided by the result, then the owner.
+- **Q-1.** Does Claude (web, desktop, iOS) declare MCP Apps where `tools/list` over `/mcp` can see it? Recommendation: ask with the experiment of Q-2, whose server logs the protocol era, the client's name and the names of its extensions on `initialize`, `server/discover` and `tools/list`. All three are needed to tell a host without MCP Apps from one that supports it on the 2025 protocol. If only the latter is found, choose between A7, A8 and waiting. Decided by the result, then the owner.
+- **Q-2.** Does Claude ask before the calls a view makes, does it add their results to the model's context, and does the model get the note? What happens when the person takes more than a minute to approve, or the card goes away before they do? Recommendation: a throwaway view on a server that has nothing to do with kiro-remote, run locally and reached through a temporary tunnel, so nothing is deployed and no session is at stake. It calls trivial tools marked `["app"]` (a read, a write and one marked destructive), a read and a write that the model sees too, and one that answers with a task, and it sends a note. A host may treat these differently. It comes before anything else is written. If it asks before reads, or adds what they return to the context, stop: G1 is not reachable. If it asks only before writes and cannot be told to remember the answer, decide again whether the actions are worth two clicks. Decided by the result, then the owner.
 
 Answered on 2026-12-23:
 
