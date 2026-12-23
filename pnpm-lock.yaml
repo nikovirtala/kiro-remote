@@ -189,11 +189,11 @@ importers:
         specifier: ^2.6.9
         version: 2.6.9
       '@nikovirtala/adr':
-        specifier: 0.11.0
-        version: 0.11.0
+        specifier: 0.12.0
+        version: 0.12.0
       '@nikovirtala/issues':
-        specifier: 0.11.0
-        version: 0.11.0
+        specifier: 0.12.0
+        version: 0.12.0
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -971,8 +971,8 @@ packages:
     resolution: {integrity: sha512-+dFfxiExDbgLF9rvHgEHbgXUwtl2aGjHNcnPZpnlakm8CSqGj6a47tOJhHAvyk2dwiwZurvtszEtmfrfn3iI5g==}
     engines: {node: '>=20'}
 
-  '@nikovirtala/adr@0.11.0':
-    resolution: {integrity: sha512-avCfR+B2RwEmySyZXQ1pmm+ucxJFdkeL20CglUL14cHjLLxjqWAJhD+TJGSkAVs0bHo+F9NnZSqgYr0sh8CCpg==}
+  '@nikovirtala/adr@0.12.0':
+    resolution: {integrity: sha512-Er2ZqoyyDBftEXkEkIVQv87TpWi7vi7CP/GbX9WK9b+faxsME/3C8R9PrFWdJf6hinfQjih8HT0f8/iP/1w8wQ==}
     engines: {node: '>=24'}
     hasBin: true
 
@@ -981,13 +981,13 @@ packages:
     engines: {node: '>=24'}
     hasBin: true
 
-  '@nikovirtala/issues@0.11.0':
-    resolution: {integrity: sha512-EmT5iwelpjLmJ4o8FbNQVrb9njNGJJ0K3EAmdYWyCIW2IRdz07H3AedJssCM6IPoHsL7UdROz7l30Dso+MSihQ==}
+  '@nikovirtala/issues@0.12.0':
+    resolution: {integrity: sha512-s3/cu1eFkFHL4IxPNO1z6+gzihrzhjLnLIWpBPg5nxrupQX9J7M/ZSBBCz3+/scREexyAZStGcO4Tg95D4conA==}
     engines: {node: '>=24'}
     hasBin: true
 
-  '@nikovirtala/ledger@0.20.0':
-    resolution: {integrity: sha512-/vNxlN7lBQByag3wY6vBV2ZM4E+p59D118jCJoe436h7hezkgByStn09aItPQYYRnWdIGnZt2hqkyayeBMjCyw==}
+  '@nikovirtala/ledger@0.21.0':
+    resolution: {integrity: sha512-vsKv+8RVkMUHeZ5TLJeytIXGVSEAQQu1j7Ti7dzx6kUrDlVnd0l8WgqiAj8qsU4XFIT8XaF50WNCPTLzavHa9g==}
     engines: {node: '>=24'}
     peerDependencies:
       fast-check: ^4.0.0
@@ -2619,9 +2619,9 @@ snapshots:
       '@opentelemetry/api': 1.9.1
       zod: 4.6.7
 
-  '@nikovirtala/adr@0.11.0':
+  '@nikovirtala/adr@0.12.0':
     dependencies:
-      '@nikovirtala/ledger': 0.20.0
+      '@nikovirtala/ledger': 0.21.0
     transitivePeerDependencies:
       - fast-check
 
@@ -2633,14 +2633,14 @@ snapshots:
       smol-toml: 1.9.1
       zod: 4.6.7
 
-  '@nikovirtala/issues@0.11.0':
+  '@nikovirtala/issues@0.12.0':
     dependencies:
-      '@nikovirtala/adr': 0.11.0
-      '@nikovirtala/ledger': 0.20.0
+      '@nikovirtala/adr': 0.12.0
+      '@nikovirtala/ledger': 0.21.0
     transitivePeerDependencies:
       - fast-check
 
-  '@nikovirtala/ledger@0.20.0':
+  '@nikovirtala/ledger@0.21.0':
     dependencies:
       '@modelcontextprotocol/server': 2.4.0
       ajv: 8.20.0
