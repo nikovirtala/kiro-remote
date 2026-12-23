@@ -151,9 +151,9 @@ The gap grows with the work: a step that prints a long file is still one row. `k
 
 The command matters: in the measured session every command had the title "Run Command". All other events are left out, the agent's thoughts included.
 
-**Turns**: the status of a turn, its reason if it failed, whether a person or GitHub started it, and the first 200 characters of what it was asked. Queued prompts are listed the same way, and those that failed in the queue with their reason. No client can read what was asked today, so the client interface and the REST route behind stdio get it too.
+**Turns**: the status of a turn, its reason if it failed, whether a person or GitHub started it, and the first 200 characters of what it was asked. Queued prompts are listed the same way, and those that failed in the queue with their reason. REST returns what a turn was asked when one turn is read by its id. The client interface that the tools use does not have it, so it gets it.
 
-They come from the turn records and the queue, and not from the event log. No event says that a person started a turn or what it was asked, and a `turn.failed` event also appears when a cancel was refused or a queued prompt was dropped, while the running turn goes on.
+They come from the turn records and the queue, and not from the event log. No event reliably says that a person started a turn or what it was asked, and a `turn.failed` event also appears when a cancel was refused or a queued prompt was dropped, while the running turn goes on.
 
 The answer has every turn that an event in the range names, the active turn, and those that the view asks for in `turns`: each turn that it still shows as running. Otherwise a turn that ends without a new row would look running forever. If the record still says `running` while the session is idle or deleted, the card says that the turn ended and that its result is unknown.
 
@@ -161,7 +161,7 @@ The answer has every turn that an event in the range names, the active turn, and
 
 **A cursor**, with `more` when there are later events to read. Without `after`, the answer starts 200 events before the session's last one, so a card opened on a long session is current at once, and `earlier` says that something came before. The view does not load the earlier ones: Kiro Web and the transcript have them.
 
-One answer covers at most 200 events, 50 turns and queued prompts, and 120,000 characters, counted as it is sent. Claude writes a tool result of more than about 150,000 characters to a file when its code sandbox is active, and the view then gets a pointer instead of data. Every result here is sent twice, as `structuredContent` and as text, and quotes and line breaks grow in the text, so the limit has to count the whole result. An answer ends before the row that does not fit. A single text above the limit is cut and marked, which should not happen: the bridge writes text in pieces of 4 KB.
+One answer covers at most 200 events, 50 turns and queued prompts, and 120,000 characters, counted as it is sent. Claude writes a tool result of more than about 150,000 characters to a file when its code sandbox is active, and the view then gets a pointer instead of data. Every result here is sent twice, as `structuredContent` and as text, and quotes and line breaks grow in the text, so the limit has to count the whole result. An answer ends before the event whose row or turn does not fit, and `more` says so. The active turn and the turns that the view asked for come first, then those of the events, then the queued prompts, oldest first. When prompts are left out, the answer says how many. A single text above the limit is cut and marked, which should not happen: the bridge writes text in pieces of 4 KB.
 
 The read behind it has no limit today. It loads a full DynamoDB page and fetches every payload kept in S3. `readEvents`, the client interface and the REST route behind stdio get a limit, a start near the end, and a "more" taken from DynamoDB's own marker, since a page can end at 1 MB before it has 200 events. Without this the read is too heavy to repeat every 3 seconds. The new fields stay out of the schema that `kiro_wait_for_events` is built from, or its entry in `tools/list` would change for everyone (SV-2).
 
@@ -217,7 +217,7 @@ They take the input of their namesakes, except that `kiro_view_send_prompt` has 
 
 **A follow-up** runs now on an idle session and after the running turn on a busy one. Accepted does not mean that it will run: the session may be deleted first. The card keeps the full text until its turn starts, and offers it again, with the reason, if the prompt fails in the queue. There is no text box on a session that failed, nor on the card from which it was just deleted.
 
-**Deleting** comes with issue `jntc4zjb` and not before it, because until then a delete may wait minutes behind a turn and nothing shows that it was accepted. It takes two clicks. The second button says what goes: the transcript, queued prompts, waits for pull requests, and the work of a running turn. A delete does not wait for the turn. Whether Kiro itself stops at once is not known yet, so until the issue has found out, the button also says that work under way may still reach GitHub. It also says that a linked PR stays tied to this session until it is unlinked. The view offers that only before the delete, and the model can do it afterwards. `docs/mcp.md` tells clients not to offer a delete when a merge will do it (`closesOnMerge`). The view allows it because a person decides here, and the button says that a merge would do the same.
+**Deleting** comes with issue `jntc4zjb` and not before it, because until then a delete may wait minutes behind a turn and nothing shows that it was accepted. It takes two clicks. The second button says what goes: the transcript, queued prompts, waits for pull requests, and the work of a running turn. A delete does not wait for the turn. Whether Kiro itself stops at once is not known yet. The issue finds out first. If Kiro goes on, the button also says that work under way may still reach GitHub, or the delete is designed again. It also says that a linked PR stays tied to this session until it is unlinked. The view offers that only before the delete, and the model can do it afterwards. `docs/mcp.md` tells clients not to offer a delete when a merge will do it (`closesOnMerge`). The view allows it because a person decides here, and the button says that a merge would do the same.
 
 **One click, one effect.** Each click gets an idempotency key of its own, and a retry of that click uses the same one. Today that is not enough: the server stores a key when the call has finished, so a retry that overlaps the first call runs as well (issue `s2e11hq8`). The view's actions wait for that fix. If it answers an overlapping retry with "still running", the card stays at "not confirmed" and does not show a refusal.
 
@@ -297,7 +297,7 @@ It loads nothing from the network and declares no outside address, so the host's
 | SV-41 | Withdrawn: it repeated section 5.5, where an action stands without its note                                                                 |
 | SV-42 | Two overlapping calls with one idempotency key MUST have one effect                                                                         |
 | SV-43 | A tool named after another MUST carry that tool's annotations                                                                               |
-| SV-44 | `kiro_view_activity` MUST list queued prompts and what each turn was asked                                                                  |
+| SV-44 | `kiro_view_activity` MUST list what each turn was asked and the queued prompts, oldest first, and say how many it left out                  |
 | SV-45 | The view MUST read the session at once after an accepted action, or when it is back on screen                                               |
 | SV-46 | A follow-up that fails in the queue MUST be shown with its reason                                                                           |
 | SV-47 | A button MUST do nothing while its call is under way                                                                                        |
@@ -336,7 +336,7 @@ It loads nothing from the network and declares no outside address, so the host's
 
 **Deleting during a turn.** A turn of `S1` has run for 2 minutes. The person chooses **Delete**, reads that a turn is running and that its work is lost, and chooses **Delete session and transcript**.
 
-- Result: the first click changes nothing. The second makes one `kiro_view_delete_session` call, answered at once, and the card says "deleting". So does a second card on the same session, and neither offers an action. A later read answers `deleted`, and the turn ends with that reason.
+- Result: the first click changes nothing. The second makes one `kiro_view_delete_session` call, answered at once, and the card says "deleting". So does a second card on the same session, and neither offers an action. A later read answers `deleted`, and the turn's record ends with that reason.
 
 **A review wakes a session.** A review on `me/tool#7` starts a turn in `S1` while the card is on screen. The turn takes 7 seconds and falls between two reads.
 
