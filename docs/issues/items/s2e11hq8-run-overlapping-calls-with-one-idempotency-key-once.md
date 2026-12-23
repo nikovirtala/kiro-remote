@@ -17,8 +17,8 @@ It shows for calls that are harmless to repeat, too. Of two overlapping `kiro_un
 The session views design (`docs/design/session-views.md`, SV-42) depends on this.
 
 ## Done when
-- A test makes two overlapping calls with one key for each tool that takes a key and has an effect on a cloud session, and each pair has one effect
+- A test makes two overlapping calls with one key for launch, send, delete, link, unlink, wait and stop waiting, and each pair has one effect
 - The second caller gets the result of the first call, or an error with a reason of its own that says the first is still running, over MCP and REST
 - A key whose call died can be used again within a minute, not after 24 hours
-- A retry after the function died between storing a prompt and sending its command sends it once
+- A retry after the function died has one effect, whether it died before or after the command was sent, for a prompt, a launch and a delete, with a test for each
 - A call that fails can still be retried with its key
