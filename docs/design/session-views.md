@@ -213,13 +213,13 @@ They take the input of their namesakes, except that `kiro_view_send_prompt` has 
 
 **A follow-up** runs now on an idle session and after the running turn on a busy one. Accepted does not mean that it will run: the session may be deleted first. The card keeps the full text until its turn starts, and offers it again, with the reason, if the prompt fails in the queue. There is no text box on a session that failed, nor on the card from which it was just deleted.
 
-**Deleting** takes two clicks. The second button says what goes: the transcript, queued prompts, waits for pull requests, and the work of a running turn, which may be stopped (issue `jntc4zjb`). It also says that a linked PR stays tied to this session, so no other session can link it unless it is unlinked first. `docs/mcp.md` tells clients not to offer a delete when a merge will do it (`closesOnMerge`). The view allows it because a person decides here, and the button says that a merge would do the same.
+**Deleting** takes two clicks. The second button says what goes: the transcript, queued prompts, waits for pull requests, and the work of a running turn. A delete ends the turn and does not wait for it. Today that holds only for turns longer than about 15 minutes, and issue `jntc4zjb` makes it so for all. It also says that a linked PR stays tied to this session, so no other session can link it unless it is unlinked first. `docs/mcp.md` tells clients not to offer a delete when a merge will do it (`closesOnMerge`). The view allows it because a person decides here, and the button says that a merge would do the same.
 
 **One click, one effect.** Each click gets an idempotency key of its own, and a retry of that click uses the same one. Today that is not enough: the server stores a key when the call has finished, so a retry that overlaps the first call runs as well (issue `s2e11hq8`). The view's actions wait for that fix. If it answers an overlapping retry with "still running", the card stays at "not confirmed" and does not show a refusal.
 
 **When the answer is lost,** the card says "not confirmed", locks the text and offers **Try again**, with the same key and text, and **Discard**, which says that it may have been sent. The view gives a call 5 minutes, since a host may first ask the person.
 
-**When the view goes away.** A host may remove a view at any time, and what it held in memory goes with it: typed text, the key of a call under way, the list of actions for the note. An action that has reached the server is not lost. One that the host still held back, for instance to ask the person, may be. When the card opens again it shows queued and recent prompts from the server, so the person sees whether a follow-up arrived. A delete that is still waiting does not show, because the server has no status for it, and the first note of the new view replaces the last one of the old. The draft specification lets a host keep a view's state. The view uses that where it is offered and does not depend on it.
+**When the view goes away.** A host may remove a view at any time, and what it held in memory goes with it: typed text, the key of a call under way, the list of actions for the note. An action that has reached the server is not lost. One that the host still held back, for instance to ask the person, may be. When the card opens again it shows queued and recent prompts from the server, so the person sees whether a follow-up arrived. A delete under way shows too, once the server has a state for it (`jntc4zjb`). The first note of the new view replaces the last one of the old. The draft specification lets a host keep a view's state. The view uses that where it is offered and does not depend on it.
 
 **Telling the model.** After an action the view sends a note with `ui/update-model-context`, which starts no turn. The model gets it with the person's next message:
 
@@ -330,7 +330,7 @@ It loads nothing from the network and declares no outside address, so the host's
 
 **Deleting during a long turn.** A turn of `S1` has run for 40 minutes. The person chooses **Delete**.
 
-- Result: the second button says that a running turn may be stopped. As the server works today, the session is then deleted within seconds and the turn's work may be lost.
+- Result: the second button says that a turn is running and that its work is lost. The call answers at once, and the card says "deleting". The backend ends the turn and deletes the session, and the next read answers `deleted`.
 
 **Deleting a session.** `S2` is idle, has no PR and did nothing useful. The person chooses **Delete**, then **Delete session and transcript**.
 
