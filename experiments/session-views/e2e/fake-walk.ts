@@ -26,7 +26,12 @@ interface Scenario {
 }
 
 const scenarios: Scenario[] = [
-  { name: "wide", viewport: { width: 1100, height: 800 }, host: { tasks: true }, label: "Claude on the web" },
+  {
+    name: "wide",
+    viewport: { width: 1100, height: 800 },
+    host: { tasks: true },
+    label: "Claude on the web",
+  },
   {
     name: "phone",
     viewport: { width: 390, height: 844 },
@@ -44,8 +49,10 @@ async function walk(s: Scenario): Promise<string> {
   const page = await browser.newPage({ viewport: s.viewport, hasTouch: s.name === "phone" });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const click = (name: string) => page.getByRole("button", { name, exact: true }).click({ timeout: 20_000 });
-  const heading = (text: RegExp) => page.getByRole("heading", { name: text }).waitFor({ timeout: 20_000 });
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click({ timeout: 20_000 });
+  const heading = (text: RegExp) =>
+    page.getByRole("heading", { name: text }).waitFor({ timeout: 20_000 });
   const shot = (name: string) => page.screenshot({ path: join(OUT, `${s.name}-${name}.png`) });
 
   mkdirSync(OUT, { recursive: true });
@@ -110,7 +117,7 @@ async function walk(s: Scenario): Promise<string> {
   await shot("done");
 
   // probe_slow ends 20 s / SPEED after it began.
-  await page.waitForTimeout((20_000 / SPEED) + 600);
+  await page.waitForTimeout(20_000 / SPEED + 600);
   await finish(page, browser, host, errors);
   const loaded = loadLatest(dir);
   return loaded ? buildReport(loaded.snapshot, loaded.requests) : "no results";
@@ -122,7 +129,9 @@ async function finish(
   host: { close(): Promise<void> },
   errors: string[],
 ) {
-  const viewError = await page.evaluate(() => (window as unknown as { __viewError?: string }).__viewError);
+  const viewError = await page.evaluate(
+    () => (window as unknown as { __viewError?: string }).__viewError,
+  );
   await browser.close();
   await host.close();
   if (viewError || errors.length) {

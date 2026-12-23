@@ -43,13 +43,17 @@ const str = (value: unknown): string | undefined => (typeof value === "string" ?
 
 /** Revisions are dates, so they compare as strings (as packages/mcp does). */
 function isModern(version: unknown): boolean {
-  return typeof version === "string" && /^\d{4}-\d{2}-\d{2}$/.test(version) && version >= "2026-07-28";
+  return (
+    typeof version === "string" && /^\d{4}-\d{2}-\d{2}$/.test(version) && version >= "2026-07-28"
+  );
 }
 
 function declaresAppsIn(extensions: Record<string, unknown>): boolean {
   const ui = extensions[UI_EXTENSION];
   const mimes = isRecord(ui) ? ui.mimeTypes : undefined;
-  return Array.isArray(mimes) && mimes.some((m) => typeof m === "string" && m.toLowerCase() === APP_MIME);
+  return (
+    Array.isArray(mimes) && mimes.some((m) => typeof m === "string" && m.toLowerCase() === APP_MIME)
+  );
 }
 
 /** Inspect one message. A body that is not a request gives `undefined`. */
@@ -86,7 +90,11 @@ export function inspectMessage(message: unknown): Inspected | undefined {
   const args = method === "tools/call" && isRecord(params.arguments) ? params.arguments : {};
   const runId = str(args.runId);
   const caller: Caller | undefined =
-    method === "tools/call" ? (args.via === "view" && runId !== undefined ? "view" : "model") : undefined;
+    method === "tools/call"
+      ? args.via === "view" && runId !== undefined
+        ? "view"
+        : "model"
+      : undefined;
 
   return {
     method,

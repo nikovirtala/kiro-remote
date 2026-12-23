@@ -11,7 +11,10 @@ test("a task works for 30 seconds, then completes with its own way in the result
   now += 29_999;
   assert.equal((await store.get(handle.taskId))?.status, "working");
   now += 1;
-  const done = (await store.get(handle.taskId)) as unknown as { status: string; result: { structuredContent: unknown } };
+  const done = (await store.get(handle.taskId)) as unknown as {
+    status: string;
+    result: { structuredContent: unknown };
+  };
   assert.equal(done.status, "completed");
   assert.deepEqual(done.result.structuredContent, { way: "task" });
 });

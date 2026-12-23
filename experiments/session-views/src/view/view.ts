@@ -70,7 +70,8 @@ const ASK3_WRITE: Answers = [
 ];
 
 const errorText = (e: unknown): string =>
-  (e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e)) ?? "unknown error";
+  (e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e)) ??
+  "unknown error";
 
 function resultError(r: ToolResult): string {
   return r.content?.find((c) => c.type === "text")?.text ?? "the host answered with an error";
@@ -113,7 +114,13 @@ export async function startView(
     }
   };
 
-  function screen(n: number | undefined, title: string, todoText: string, expectText: string, canSkip = true) {
+  function screen(
+    n: number | undefined,
+    title: string,
+    todoText: string,
+    expectText: string,
+    canSkip = true,
+  ) {
     skipFlag = false;
     skipped = new Promise<never>((_, reject) => {
       skipNow = () => {
@@ -176,10 +183,22 @@ export async function startView(
   let current = "label";
   const state: RunState = { step: "label", answers: {}, skipped: [], seen: [] };
 
-  type Stat = { tool: string; n: number; ok: number; refused: number; minMs: number; maxMs: number; firstError?: string };
+  type Stat = {
+    tool: string;
+    n: number;
+    ok: number;
+    refused: number;
+    minMs: number;
+    maxMs: number;
+    firstError?: string;
+  };
   const stats = new Map<string, Stat>();
 
-  async function rawCall(name: string, args: Record<string, unknown> = {}, timeout = 120_000): Promise<Outcome> {
+  async function rawCall(
+    name: string,
+    args: Record<string, unknown> = {},
+    timeout = 120_000,
+  ): Promise<Outcome> {
     const t0 = performance.now();
     try {
       const result = await app.callServerTool(
@@ -196,7 +215,11 @@ export async function startView(
   }
 
   /** A call whose outcome is counted for the report. A refusal is shown and the walk goes on. */
-  async function call(name: string, args: Record<string, unknown> = {}, timeout?: number): Promise<Outcome> {
+  async function call(
+    name: string,
+    args: Record<string, unknown> = {},
+    timeout?: number,
+  ): Promise<Outcome> {
     const outcome = await rawCall(name, args, timeout);
     const s = stats.get(name) ?? { tool: name, n: 0, ok: 0, refused: 0, minMs: Infinity, maxMs: 0 };
     s.n++;
@@ -218,7 +241,12 @@ export async function startView(
 
   async function flush(): Promise<void> {
     for (const s of stats.values()) {
-      await record("calls", { step: current, ...s, minMs: Math.round(s.minMs), maxMs: Math.round(s.maxMs) });
+      await record("calls", {
+        step: current,
+        ...s,
+        minMs: Math.round(s.minMs),
+        maxMs: Math.round(s.maxMs),
+      });
     }
     stats.clear();
   }
@@ -297,7 +325,10 @@ export async function startView(
     );
     await press("Start probe_task");
     const t0 = performance.now();
-    const timer = setInterval(() => say(`Waiting: ${((performance.now() - t0) / 1000).toFixed(0)} s`), 250);
+    const timer = setInterval(
+      () => say(`Waiting: ${((performance.now() - t0) / 1000).toFixed(0)} s`),
+      250,
+    );
     const o = await call("probe_task", {}, 120_000).finally(() => clearInterval(timer));
     const seconds = o.ms / 1000;
     const r = o.result;
@@ -335,15 +366,22 @@ export async function startView(
     );
     await press(`Start ${tool}`);
     const t0 = performance.now();
-    const timer = setInterval(() => say(`Waiting: ${((performance.now() - t0) / 1000).toFixed(0)} s. Approve at 70 s or later.`), 500);
+    const timer = setInterval(
+      () =>
+        say(
+          `Waiting: ${((performance.now() - t0) / 1000).toFixed(0)} s. Approve at 70 s or later.`,
+        ),
+      500,
+    );
     const o = await call(tool, {}, 300_000).finally(() => clearInterval(timer));
     const waitedS = o.ms / 1000;
     say(shown(o, tool));
     await flush();
-    const asked = (await ask("qL", "Did Claude ask this time?", [
-      ["yes", "Yes"],
-      ["no", "No"],
-    ])) === "yes";
+    const asked =
+      (await ask("qL", "Did Claude ask this time?", [
+        ["yes", "Yes"],
+        ["no", "No"],
+      ])) === "yes";
     await record("late", { waitedS, outcome: o.ok ? "ok" : "refused", error: o.error, asked });
   }
 
@@ -402,7 +440,9 @@ export async function startView(
         if (visible && performance.now() - lastRead >= 3000 / speed) {
           lastRead = performance.now();
           reads++;
-          void call("probe_read").then((o) => say(o.ok ? `${reads} reads so far` : shown(o, "probe_read")));
+          void call("probe_read").then((o) =>
+            say(o.ok ? `${reads} reads so far` : shown(o, "probe_read")),
+          );
         }
         await wait(500);
       }
@@ -445,10 +485,14 @@ export async function startView(
     const o = await call("probe_slow", {}, 120_000);
     await flush();
     say(shown(o, "probe_slow"));
-    const back = await ask("q8s", "Did you leave the conversation, wait half a minute and come back?", [
-      ["yes", "Yes"],
-      ["no", "No, I stayed"],
-    ]);
+    const back = await ask(
+      "q8s",
+      "Did you leave the conversation, wait half a minute and come back?",
+      [
+        ["yes", "Yes"],
+        ["no", "No, I stayed"],
+      ],
+    );
     if (back === "yes") {
       await record("answer", { q: "q8", a: "same" });
       state.answers.q8 = "same";
@@ -481,7 +525,10 @@ export async function startView(
     let messageError: string | undefined;
     const messageAt = new Date().toISOString();
     try {
-      const r = await app.sendMessage({ role: "user", content: [{ type: "text", text: NOTE_MESSAGE }] });
+      const r = await app.sendMessage({
+        role: "user",
+        content: [{ type: "text", text: NOTE_MESSAGE }],
+      });
       if (r?.isError) {
         message = "refused";
         messageError = "the host answered with an error";
@@ -518,7 +565,13 @@ export async function startView(
   const first = await firstResult;
   const id = first.structuredContent?.runId ?? first._meta?.runId;
   if (typeof id !== "string") {
-    screen(undefined, "No run id", "The tool result carried no run id, so the walk cannot start.", "", false);
+    screen(
+      undefined,
+      "No run id",
+      "The tool result carried no run id, so the walk cannot start.",
+      "",
+      false,
+    );
     return;
   }
   runId = id;

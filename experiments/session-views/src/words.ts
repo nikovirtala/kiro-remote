@@ -62,7 +62,10 @@ export function makeWord(random: RandomInt = cryptoInt): string {
 }
 
 /** One new word per server way, all different. */
-export function makeWords(random: RandomInt = cryptoInt, taken: ReadonlySet<string> = new Set()): Words {
+export function makeWords(
+  random: RandomInt = cryptoInt,
+  taken: ReadonlySet<string> = new Set(),
+): Words {
   const used = new Set(taken);
   const words = {} as Words;
   for (const way of SERVER_WAYS) {

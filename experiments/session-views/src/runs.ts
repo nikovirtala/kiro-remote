@@ -87,7 +87,12 @@ export class RunStore {
   }
 
   /** Add what the view measured or the person answered. An unknown run is ignored. */
-  record(runId: string, kind: string, step: string | undefined, data: Record<string, unknown>): boolean {
+  record(
+    runId: string,
+    kind: string,
+    step: string | undefined,
+    data: Record<string, unknown>,
+  ): boolean {
     const run = this.#runs.get(runId);
     if (!run) {
       return false;

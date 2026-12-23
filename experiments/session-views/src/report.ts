@@ -39,7 +39,10 @@ export function scrub(text: string): string {
     .replace(new RegExp(WORD_PATTERN.source, "g"), "[word]");
 }
 
-const cell = (text: string) => scrub(text).replaceAll("|", "\\|").replace(/\s*\n\s*/g, " ");
+const cell = (text: string) =>
+  scrub(text)
+    .replaceAll("|", "\\|")
+    .replace(/\s*\n\s*/g, " ");
 
 function table(heading: string, columns: string[], rows: Row[]): string {
   const head = `| | ${columns.map(cell).join(" | ")} |`;
@@ -70,7 +73,9 @@ class Facts {
   }
 
   answer(q: string): string | undefined {
-    const a = this.events("answer").filter((e) => e.data.q === q).at(-1)?.data.a;
+    const a = this.events("answer")
+      .filter((e) => e.data.q === q)
+      .at(-1)?.data.a;
     return typeof a === "string" ? a : undefined;
   }
 
@@ -95,7 +100,11 @@ class Facts {
   /** The view's own calls of this run. */
   calls(tool: string, step?: string): RequestRecord[] {
     return this.requests.filter(
-      (r) => r.method === "tools/call" && r.tool === tool && r.runId === this.run.id && (step === undefined || r.step === step),
+      (r) =>
+        r.method === "tools/call" &&
+        r.tool === tool &&
+        r.runId === this.run.id &&
+        (step === undefined || r.step === step),
     );
   }
 
@@ -158,9 +167,12 @@ function q1(runs: Facts[]): string {
     [
       "Client",
       ...runs.map((f) => {
-        const r = [f.opening, earlier(f, "initialize"), earlier(f, "server/discover"), earlier(f, "tools/list")].find(
-          (x) => x?.clientName,
-        );
+        const r = [
+          f.opening,
+          earlier(f, "initialize"),
+          earlier(f, "server/discover"),
+          earlier(f, "tools/list"),
+        ].find((x) => x?.clientName);
         return r?.clientName ? `${r.clientName} ${r.clientVersion ?? ""}`.trim() : "name not sent";
       }),
     ],
@@ -173,7 +185,11 @@ function q1(runs: Facts[]): string {
       ...runs.map(verdict),
     ],
   ];
-  return table("Q-1: does Claude declare MCP Apps where tools/list can see it?", runs.map(columnName), rows);
+  return table(
+    "Q-1: does Claude declare MCP Apps where tools/list can see it?",
+    runs.map(columnName),
+    rows,
+  );
 }
 
 function verdict(f: Facts): string {
@@ -185,7 +201,9 @@ function verdict(f: Facts): string {
   if (list.declaresApps) {
     return "Yes: tools/list carried the declaration";
   }
-  const elsewhere = [earlier(f, "initialize"), earlier(f, "server/discover")].find((r) => r?.declaresApps);
+  const elsewhere = [earlier(f, "initialize"), earlier(f, "server/discover")].find(
+    (r) => r?.declaresApps,
+  );
   const tail = shown ? "; the host did show the view" : "";
   if (elsewhere) {
     return `No: declared on ${elsewhere.method} only, which tools/list cannot see${tail}`;
@@ -207,7 +225,9 @@ function q2(runs: Facts[]): string {
   const list = (v: unknown) => (Array.isArray(v) && v.length ? v.join(", ") : "none");
 
   const ask = (step: string, q: string, labels: Record<string, string>): string[] =>
-    runs.map((f) => unmeasured(f, step) ?? labels[f.answer(q) ?? ""] ?? `${NOT_MEASURED} (no answer)`);
+    runs.map(
+      (f) => unmeasured(f, step) ?? labels[f.answer(q) ?? ""] ?? `${NOT_MEASURED} (no answer)`,
+    );
 
   const rows: Row[] = [
     hostRow("Host (ui/initialize)", (h) => `${text(h.name)} ${text(h.version, "")}`.trim()),
@@ -217,7 +237,11 @@ function q2(runs: Facts[]): string {
     hostRow("Display modes", (h) => list(h.displayModes)),
     hostRow("Host capabilities", (h) => list(h.capabilityKeys)),
     hostRow("Host offers saved state for views", (h) =>
-      h.offersState === true ? "yes" : h.offersState === false ? "no capability mentions state" : "unknown",
+      h.offersState === true
+        ? "yes"
+        : h.offersState === false
+          ? "no capability mentions state"
+          : "unknown",
     ),
     ["**Approvals**", ...runs.map(() => "")],
     ["probe_read, probe_read_shared: did Claude ask?", ...ask("s1", "q1", ASK_LABELS)],
@@ -251,7 +275,9 @@ function refused(f: Facts): string {
   const tools = new Set(f.events("calls").map((e) => String(e.data.tool)));
   const parts = [...tools].flatMap((tool) => {
     const s = f.callStats(tool);
-    return s.refused > 0 ? [`${tool}: ${s.refused} of ${s.n}${s.error ? ` ("${s.error.slice(0, 80)}")` : ""}`] : [];
+    return s.refused > 0
+      ? [`${tool}: ${s.refused} of ${s.n}${s.error ? ` ("${s.error.slice(0, 80)}")` : ""}`]
+      : [];
   });
   return parts.length ? parts.join("; ") : "none";
 }
@@ -274,9 +300,18 @@ function lateApproval(f: Facts): string {
     : `None: the call was refused after ${s} s${typeof late.error === "string" ? ` ("${late.error.slice(0, 80)}")` : ""}`;
 }
 
+/** The model's reports of this run: those made before the next run was opened. */
 function modelReports(f: Facts): RequestRecord[] {
+  const next = f.snapshot.runs
+    .map((r) => r.createdAt)
+    .filter((at) => at > f.run.createdAt)
+    .sort()[0];
   return f.requests.filter(
-    (r) => r.tool === "probe_report" && r.caller === "model" && r.receivedAt >= f.run.createdAt,
+    (r) =>
+      r.tool === "probe_report" &&
+      r.caller === "model" &&
+      r.receivedAt >= f.run.createdAt &&
+      (next === undefined || r.receivedAt < next),
   );
 }
 
@@ -293,7 +328,9 @@ function delivered(f: Facts, way: Way): { ok: true } | { ok: false; why: string 
     }
     return {
       ok: false,
-      why: unmeasured(f, step) ?? (stats.n > 0 ? "the host refused the call" : "the call was not made"),
+      why:
+        unmeasured(f, step) ??
+        (stats.n > 0 ? "the host refused the call" : "the call was not made"),
     } as const;
   };
   switch (way) {
@@ -349,7 +386,11 @@ function taskWay(f: Facts): string {
   if (t.outcome === "refused") {
     return `refused${typeof t.error === "string" ? ` ("${t.error.slice(0, 80)}")` : ""}`;
   }
-  return t.way === "task" ? "as a task (the request declared Tasks)" : t.way === "plain" ? "plain: the request did not declare Tasks" : "unknown";
+  return t.way === "task"
+    ? "as a task (the request declared Tasks)"
+    : t.way === "plain"
+      ? "plain: the request did not declare Tasks"
+      : "unknown";
 }
 
 function taskTiming(f: Facts): string {
@@ -363,7 +404,9 @@ function taskTiming(f: Facts): string {
   if (s < 5) {
     return `At once (${s.toFixed(1)} s)${handle}`;
   }
-  return s >= 25 ? `When the task ended (${s.toFixed(1)} s)${handle}` : `After ${s.toFixed(1)} s${handle}`;
+  return s >= 25
+    ? `When the task ended (${s.toFixed(1)} s)${handle}`
+    : `After ${s.toFixed(1)} s${handle}`;
 }
 
 function offScreen(f: Facts): string {
@@ -375,7 +418,9 @@ function offScreen(f: Facts): string {
   if (!o) {
     return `${NOT_MEASURED} (no result)`;
   }
-  const intervals = Array.isArray(o.hidden) ? (o.hidden as Array<{ from: string; to: string }>) : [];
+  const intervals = Array.isArray(o.hidden)
+    ? (o.hidden as Array<{ from: string; to: string }>)
+    : [];
   const inside = f
     .calls("probe_read", "s7")
     .filter((r) => intervals.some((i) => r.receivedAt >= i.from && r.receivedAt <= i.to)).length;
@@ -434,7 +479,9 @@ function answeredByItself(f: Facts): string {
   }
   const sent = note.message === "ok" ? String(note.messageAt) : undefined;
   if (!sent) {
-    return note.message === "refused" ? "The host refused the message, so there was nothing to answer" : `${NOT_MEASURED} (no message)`;
+    return note.message === "refused"
+      ? "The host refused the message, so there was nothing to answer"
+      : `${NOT_MEASURED} (no message)`;
   }
   const after = modelReports(f).find((r) => r.receivedAt >= sent);
   return after
@@ -442,12 +489,49 @@ function answeredByItself(f: Facts): string {
     : "No probe_report call followed the message";
 }
 
+/**
+ * Every kind of request that says who the client is, across all runs. A host can fetch the tools under
+ * another name than it calls them with, and then the Q-1 rows, which match by client, show "not seen".
+ */
+function everyClient(requests: RequestRecord[]): string {
+  const counts = new Map<string, { r: RequestRecord; n: number }>();
+  for (const r of requests) {
+    if (r.method !== "initialize" && r.method !== "server/discover" && r.method !== "tools/list") {
+      continue;
+    }
+    const key = [r.method, r.era, r.clientName, r.userAgent, seen(r)].join("\n");
+    const entry = counts.get(key);
+    if (entry) {
+      entry.n++;
+    } else {
+      counts.set(key, { r, n: 1 });
+    }
+  }
+  const rows = [...counts.values()].map(
+    ({ r, n }): Row => [
+      String(r.method),
+      String(r.era),
+      r.clientName ?? "no name given",
+      r.userAgent ?? "none",
+      seen(r),
+      String(n),
+    ],
+  );
+  return table(
+    "Every client that asked what the server has",
+    ["Era", "Client", "User agent", "Extensions", "Times"],
+    rows,
+  );
+}
+
 const columnName = (f: Facts, i: number) => `Run ${i + 1}: ${f.label}`;
 
 export function buildReport(snapshot: Snapshot, requests: RequestRecord[]): string {
   const runs = snapshot.runs.map((run) => new Facts(run, requests, snapshot));
   if (runs.length === 0) {
-    return scrub(`# Claude app probe report\n\nStarted ${snapshot.startedAt}. No run was opened: no one called probe_open.\n`);
+    return scrub(
+      `# Claude app probe report\n\nStarted ${snapshot.startedAt}. No run was opened: no one called probe_open.\n`,
+    );
   }
   const text = [
     "# Claude app probe report",
@@ -455,10 +539,11 @@ export function buildReport(snapshot: Snapshot, requests: RequestRecord[]): stri
     `Started ${snapshot.startedAt}. One column per run.`,
     "",
     "- **Not measured**: the step was skipped or not reached. It is not a guess.",
-    "- **seen**: the model reported the word. **not reported**: it did not. The list is the model's own account, so \"not reported\" does not prove that the host did not send it.",
+    '- **seen**: the model reported the word. **not reported**: it did not. The list is the model\'s own account, so "not reported" does not prove that the host did not send it.',
     "",
     q1(runs),
     q2(runs),
+    everyClient(requests),
   ].join("\n");
   return scrub(text);
 }

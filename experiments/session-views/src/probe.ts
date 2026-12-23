@@ -26,7 +26,10 @@ if (!hasCloudflared()) {
 
 const start = new Date();
 const files = new ResultFiles(start);
-const runs = new RunStore({ now: () => new Date(), onChange: (snapshot) => files.writeRuns(snapshot) });
+const runs = new RunStore({
+  now: () => new Date(),
+  onChange: (snapshot) => files.writeRuns(snapshot),
+});
 const secret = makeSecret();
 const handler = createProbeHandler({
   runs,
@@ -70,12 +73,16 @@ void tunnel.exited.then(() => {
 try {
   const base = await Promise.race([
     tunnel.url,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("no address within 30 s")), 30_000)),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("no address within 30 s")), 30_000),
+    ),
   ]);
   const address = `${base}/mcp/${secret}`;
   console.log("Waiting until the address answers from outside...");
   if (!(await waitUntilAnswers(address))) {
-    console.error("The address did not answer within 90 s. It may still come up; try it in a minute.");
+    console.error(
+      "The address did not answer within 90 s. It may still come up; try it in a minute.",
+    );
   }
   console.log(`
 Connector address (it holds a random part, so share it with no one):

@@ -32,8 +32,10 @@ export class ProbeTaskStore implements TaskStore {
   async create(params: CreateTaskParams): Promise<TaskV2> {
     const taskId = `probe-${this.#now().toString(36)}-${++this.#next}`;
     this.#tasks.set(taskId, { createdAtMs: this.#now(), ttlMs: params.ttlMs });
-    const { result: _result, ...handle } = this.#snapshot(taskId, this.#tasks.get(taskId) as Entry) as
-      DetailedTaskV2 & { result?: unknown };
+    const { result: _result, ...handle } = this.#snapshot(
+      taskId,
+      this.#tasks.get(taskId) as Entry,
+    ) as DetailedTaskV2 & { result?: unknown };
     return { ...handle, pollIntervalMs: params.pollIntervalMs ?? 2_000 } as TaskV2;
   }
 
@@ -57,7 +59,11 @@ export class ProbeTaskStore implements TaskStore {
     const createdAt = new Date(entry.createdAtMs).toISOString();
     const base = { taskId, createdAt, lastUpdatedAt: createdAt, ttlMs: entry.ttlMs };
     if (this.#now() - entry.createdAtMs < this.#durationMs) {
-      return { ...base, status: "working", statusMessage: "The probe task takes 30 seconds." } as DetailedTaskV2;
+      return {
+        ...base,
+        status: "working",
+        statusMessage: "The probe task takes 30 seconds.",
+      } as DetailedTaskV2;
     }
     const structuredContent = { way: "task" as const };
     return {

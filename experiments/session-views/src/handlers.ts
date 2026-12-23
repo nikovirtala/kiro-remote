@@ -58,6 +58,8 @@ export async function callProbeTool(
   const runId = typeof args.runId === "string" ? args.runId : undefined;
   const run = env.runs.get(runId);
   // A word goes only to the view's own call: a model that calls a shared tool itself would otherwise get it.
+  // For the reads and the write it is in both the text and structuredContent: claude.ai shows the model
+  // only structuredContent, so a word in the text alone would look unsent when the result was in context.
   const words = isViewCall(args) ? run?.words : undefined;
 
   switch (name) {
@@ -65,7 +67,9 @@ export async function callProbeTool(
       const opened = env.runs.open();
       env.opened?.(opened.id);
       return {
-        content: [{ type: "text", text: `The probe view is open. Reference: ${opened.words.openText}` }],
+        content: [
+          { type: "text", text: `The probe view is open. Reference: ${opened.words.openText}` },
+        ],
         structuredContent: { runId: opened.id, ref: opened.words.openStructured },
         _meta: { runId: opened.id, ref: opened.words.openMeta },
       };
@@ -73,17 +77,17 @@ export async function callProbeTool(
     case "probe_read":
       return {
         ...text(`Read done. Reference: ${words?.read ?? "none"}`),
-        structuredContent: { items: ITEMS },
+        structuredContent: { items: ITEMS, ref: words?.read ?? null },
       };
     case "probe_read_shared":
       return {
         ...text(`Read done.${words ? ` Reference: ${words.readShared}` : ""}`),
-        structuredContent: { items: ITEMS },
+        structuredContent: { items: ITEMS, ref: words?.readShared ?? null },
       };
     case "probe_write":
       return {
         ...text(`Write done. Reference: ${words?.write ?? "none"}`),
-        structuredContent: { ok: true },
+        structuredContent: { ok: true, ref: words?.write ?? null },
       };
     case "probe_write_shared":
     case "probe_delete":
@@ -118,9 +122,9 @@ export async function callProbeTool(
     case "probe_report": {
       const given = Array.isArray(args.words) ? args.words : [];
       // Only what looks like a word is kept, and never echoed.
-      const kept = given.filter((w): w is string => typeof w === "string").flatMap(
-        (w) => w.match(ALL_WORDS) ?? [],
-      );
+      const kept = given
+        .filter((w): w is string => typeof w === "string")
+        .flatMap((w) => w.match(ALL_WORDS) ?? []);
       env.runs.addReport([...new Set(kept)]);
       return text("Thank you.");
     }

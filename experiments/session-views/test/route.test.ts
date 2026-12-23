@@ -10,7 +10,17 @@ test("only /mcp/<secret> exists: a POST there is MCP", () => {
 });
 
 test("every other path answers not found, whatever the method", () => {
-  for (const url of ["/", "/mcp", "/mcp/", "/mcp/wrong", `/mcp/${secret}/`, `/mcp/${secret}x`, `/x/${secret}`, `//mcp/${secret}`, undefined]) {
+  for (const url of [
+    "/",
+    "/mcp",
+    "/mcp/",
+    "/mcp/wrong",
+    `/mcp/${secret}/`,
+    `/mcp/${secret}x`,
+    `/x/${secret}`,
+    `//mcp/${secret}`,
+    undefined,
+  ]) {
     for (const method of ["POST", "GET", "DELETE"]) {
       assert.equal(route(method, url, secret), "not-found", `${method} ${url}`);
     }

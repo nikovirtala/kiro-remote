@@ -11,8 +11,8 @@
 
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { stripTypeScriptTypes } from "node:module";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { callProbeTool, type ProbeEnv } from "../src/handlers.ts";
 import { createProbeHttp } from "../src/http.ts";
@@ -114,37 +114,61 @@ export async function startFakeHost(options: FakeHostOptions): Promise<FakeHost>
   // The one part of the MCP SDK the walk needs: tools/call and tools/list, answered as JSON.
   const mcp = {
     async fetch(request: Request): Promise<Response> {
-      const body = (await request.json()) as { id: number; method: string; params?: Record<string, any> };
+      const body = (await request.json()) as {
+        id: number;
+        method: string;
+        params?: Record<string, any>;
+      };
       const reply = (r: object) =>
-        new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, ...r }), { headers: { "content-type": "application/json" } });
+        new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, ...r }), {
+          headers: { "content-type": "application/json" },
+        });
       if (body.method === "tools/list") {
         return reply({ result: { tools: TOOLS.map(wireTool) } });
       }
       if (body.method !== "tools/call" || !body.params) {
         return reply({ error: { code: -32601, message: "Method not found" } });
       }
-      const caps = body.params._meta?.["io.modelcontextprotocol/clientCapabilities"]?.extensions ?? {};
+      const caps =
+        body.params._meta?.["io.modelcontextprotocol/clientCapabilities"]?.extensions ?? {};
       try {
         if (body.params.name === "probe_task" && "io.modelcontextprotocol/tasks" in caps) {
           await sleep(30_000);
-          return reply({ result: { content: [{ type: "text", text: "task done" }], structuredContent: { way: "task" } } });
+          return reply({
+            result: {
+              content: [{ type: "text", text: "task done" }],
+              structuredContent: { way: "task" },
+            },
+          });
         }
-        return reply({ result: await callProbeTool(body.params.name, body.params.arguments ?? {}, env) });
+        return reply({
+          result: await callProbeTool(body.params.name, body.params.arguments ?? {}, env),
+        });
       } catch (e) {
-        return reply({ error: { code: -32603, message: e instanceof Error ? e.message : String(e) } });
+        return reply({
+          error: { code: -32603, message: e instanceof Error ? e.message : String(e) },
+        });
       }
     },
   };
   const probe = createProbeHttp({ secret, handler: mcp, log: files });
 
-  const cfg = { secret, speed, refuse: options.refuse ?? [], rejectNote: options.rejectNote ?? false, tasks: options.tasks ?? false };
+  const cfg = {
+    secret,
+    speed,
+    refuse: options.refuse ?? [],
+    rejectNote: options.rejectNote ?? false,
+    tasks: options.tasks ?? false,
+  };
   const server: Server = createServer((req, res) => {
     const url = req.url ?? "/";
     if (url.startsWith("/mcp/")) {
       probe.emit("request", req, res);
     } else if (url.startsWith("/src/") && url.endsWith(".ts")) {
       try {
-        const code = stripTypeScriptTypes(readFileSync(join(ROOT, url.split("?")[0] as string), "utf8"));
+        const code = stripTypeScriptTypes(
+          readFileSync(join(ROOT, url.split("?")[0] as string), "utf8"),
+        );
         res.writeHead(200, { "content-type": "text/javascript" }).end(code);
       } catch {
         res.writeHead(404).end();
@@ -152,7 +176,9 @@ export async function startFakeHost(options: FakeHostOptions): Promise<FakeHost>
     } else if (url === "/__words") {
       const run = runs.snapshot().runs.at(-1);
       // What a model that saw the text of the open result and the reads would report.
-      const words = run ? [run.words.openText, run.words.read, run.noteWord ?? ""].filter(Boolean) : [];
+      const words = run
+        ? [run.words.openText, run.words.read, run.noteWord ?? ""].filter(Boolean)
+        : [];
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(words));
     } else if (url === "/" || url.startsWith("/?")) {
       res.writeHead(200, { "content-type": "text/html" }).end(page(cfg));
@@ -166,6 +192,10 @@ export async function startFakeHost(options: FakeHostOptions): Promise<FakeHost>
     secret,
     runs,
     files,
-    close: () => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }),
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
   };
 }

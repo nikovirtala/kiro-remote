@@ -20,7 +20,8 @@ export interface ProbeHttpDeps {
 const MAX_BODY = 1_000_000;
 
 /** Headers that carry an address or a credential never reach the SDK. */
-const DROPPED = /^(host|connection|content-length|forwarded|x-forwarded-.*|x-real-ip|true-client-ip|cf-.*|cdn-loop|cookie|authorization)$/i;
+const DROPPED =
+  /^(host|connection|content-length|forwarded|x-forwarded-.*|x-real-ip|true-client-ip|cf-.*|cdn-loop|cookie|authorization)$/i;
 
 function toWebRequest(req: IncomingMessage, body: string): Request {
   const headers = new Headers();
@@ -101,7 +102,9 @@ export function createProbeHttp(deps: ProbeHttpDeps): Server {
     let answer = "";
     let type = "application/json";
     try {
-      const response = await requestScope.run(scope, () => deps.handler.fetch(toWebRequest(req, body)));
+      const response = await requestScope.run(scope, () =>
+        deps.handler.fetch(toWebRequest(req, body)),
+      );
       status = response.status;
       answer = await response.text();
       type = response.headers.get("content-type") ?? type;
@@ -113,7 +116,11 @@ export function createProbeHttp(deps: ProbeHttpDeps): Server {
         }
       }
     } catch {
-      answer = JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32603, message: "Internal error" } });
+      answer = JSON.stringify({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32603, message: "Internal error" },
+      });
       type = "application/json";
     }
     const answeredAt = now().toISOString();

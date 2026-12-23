@@ -34,7 +34,10 @@ export const RESULTS_DIR = join(import.meta.dirname, "..", "results");
 
 /** `2026-12-23T19-20-00Z`: sortable, and safe in a file name. */
 export function stamp(date: Date): string {
-  return date.toISOString().replace(/\.\d+Z$/, "Z").replaceAll(":", "-");
+  return date
+    .toISOString()
+    .replace(/\.\d+Z$/, "Z")
+    .replaceAll(":", "-");
 }
 
 export class ResultFiles {
@@ -65,7 +68,9 @@ export interface Loaded {
 export function loadLatest(dir = RESULTS_DIR): Loaded | undefined {
   let names: string[];
   try {
-    names = readdirSync(dir).filter((n) => n.endsWith(".runs.json")).sort();
+    names = readdirSync(dir)
+      .filter((n) => n.endsWith(".runs.json"))
+      .sort();
   } catch {
     return undefined;
   }

@@ -9,6 +9,7 @@
     "probe": "node build.ts && node src/probe.ts",
     "probe:report": "node src/report-cli.ts",
     "e2e": "node build.ts && node e2e/walk.ts",
+    "e2e:wire": "node e2e/wire.ts",
     "build": "tsc --noEmit",
     "test": "node --test \"test/*.test.ts\"",
     "lint": "biome check ."
@@ -21,6 +22,6 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "playwright": "^1.60.0"
+    "playwright": "1.66.1"
   }
 }

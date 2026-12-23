@@ -14,18 +14,19 @@ interface Wire {
 const wire = Object.fromEntries((listWireTools() as unknown as Wire[]).map((t) => [t.name, t]));
 
 test("annotations and visibility as sent over the wire match the brief", () => {
-  const table: Record<string, { visibility: string[]; readOnly?: boolean; destructive?: boolean }> = {
-    probe_open: { visibility: ["model", "app"], readOnly: true },
-    probe_read: { visibility: ["app"], readOnly: true },
-    probe_write: { visibility: ["app"], readOnly: false },
-    probe_delete: { visibility: ["app"], destructive: true },
-    probe_read_shared: { visibility: ["model", "app"], readOnly: true },
-    probe_write_shared: { visibility: ["model", "app"], readOnly: false },
-    probe_slow: { visibility: ["app"] },
-    probe_task: { visibility: ["app"] },
-    probe_record: { visibility: ["app"] },
-    probe_report: { visibility: ["model"] },
-  };
+  const table: Record<string, { visibility: string[]; readOnly?: boolean; destructive?: boolean }> =
+    {
+      probe_open: { visibility: ["model", "app"], readOnly: true },
+      probe_read: { visibility: ["app"], readOnly: true },
+      probe_write: { visibility: ["app"], readOnly: false },
+      probe_delete: { visibility: ["app"], destructive: true },
+      probe_read_shared: { visibility: ["model", "app"], readOnly: true },
+      probe_write_shared: { visibility: ["model", "app"], readOnly: false },
+      probe_slow: { visibility: ["app"] },
+      probe_task: { visibility: ["app"] },
+      probe_record: { visibility: ["app"] },
+      probe_report: { visibility: ["model"] },
+    };
   assert.deepEqual(Object.keys(wire).sort(), Object.keys(table).sort());
   for (const [name, want] of Object.entries(table)) {
     const tool = wire[name] as Wire;
@@ -87,7 +88,10 @@ test("a result carries its word only for the view's call", async () => {
   const view = { runId: run.id, step: "s1", via: "view" };
   assert.equal(isViewCall(view), true);
   assert.match(text(await callProbeTool("probe_read", view, e)), new RegExp(run.words.read));
-  assert.match(text(await callProbeTool("probe_read_shared", view, e)), new RegExp(run.words.readShared));
+  assert.match(
+    text(await callProbeTool("probe_read_shared", view, e)),
+    new RegExp(run.words.readShared),
+  );
   assert.match(text(await callProbeTool("probe_write", view, e)), new RegExp(run.words.write));
   // The model calling a shared tool by itself gets no word, so it cannot confuse the way.
   assert.equal(WORD_PATTERN.test(text(await callProbeTool("probe_read_shared", {}, e))), false);
@@ -96,7 +100,11 @@ test("a result carries its word only for the view's call", async () => {
 
 test("probe_report keeps what looks like a word, and never answers with one", async () => {
   const e = env();
-  const r = await callProbeTool("probe_report", { words: ["PROBE-ABCDEF", "nonsense", 3, "x PROBE-QRSTUV y"] }, e);
+  const r = await callProbeTool(
+    "probe_report",
+    { words: ["PROBE-ABCDEF", "nonsense", 3, "x PROBE-QRSTUV y"] },
+    e,
+  );
   assert.equal(WORD_PATTERN.test(text(r)), false);
   assert.deepEqual(e.runs.snapshot().reports[0]?.words, ["PROBE-ABCDEF", "PROBE-QRSTUV"]);
   await callProbeTool("probe_report", { words: [] }, e);
@@ -134,7 +142,11 @@ test("probe_record keeps the step, the answers and what was skipped, and hands t
   await rec("answer", { q: "q1", a: "no" });
   await rec("skip", { step: "s1" });
   const r = await rec("hello", {});
-  const state = (r.structuredContent as { state: { step: string; answers: Record<string, string>; skipped: string[] } }).state;
+  const state = (
+    r.structuredContent as {
+      state: { step: string; answers: Record<string, string>; skipped: string[] };
+    }
+  ).state;
   assert.equal(state.step, "s2");
   assert.deepEqual(state.answers, { q1: "no" });
   assert.deepEqual(state.skipped, ["s1"]);

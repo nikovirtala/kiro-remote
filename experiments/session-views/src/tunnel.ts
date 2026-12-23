@@ -13,7 +13,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const BREW_HINT = "cloudflared is not installed. Install it with Homebrew: brew install cloudflared";
+export const BREW_HINT =
+  "cloudflared is not installed. Install it with Homebrew: brew install cloudflared";
 
 const TUNNEL_URL = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/;
 
