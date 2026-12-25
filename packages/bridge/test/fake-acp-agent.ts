@@ -38,6 +38,8 @@ interface ScriptedMessage {
 interface Scenario {
   initialize: Record<string, unknown>;
   newSessionId?: string;
+  /** Answer session/new with this JSON-RPC error (the sandbox could not start). */
+  newSessionError?: { code: number; message: string };
   /**
    * Bug A reproduction: when true, session/new returns NO sessionId (empty
    * result) and the agent instead routes all session/update + _kiro/sessions/
@@ -158,6 +160,10 @@ rl.on("line", (line) => {
       // Echo the received params so a test can assert what the client sent
       // (cwd/additionalDirectories/mcpServers/_meta.kiro incl. repos).
       process.stderr.write(`${JSON.stringify({ fakeAgentNewSessionParams: params })}\n`);
+      if (scenario.newSessionError) {
+        send({ jsonrpc: "2.0", id, error: scenario.newSessionError });
+        return;
+      }
       if (scenario.emptyNewSessionId) {
         // Bug A: the live agent does NOT return a usable id on session/new. It
         // picks a fresh cloud id and routes everything under it. Our control

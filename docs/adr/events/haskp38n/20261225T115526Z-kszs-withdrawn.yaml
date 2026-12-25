@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAPGWMW9F3P0SWT51JRVKSZS
+subject: haskp38n
+type: withdrawn
+at: 2026-12-25T11:55:26Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: Proposed again as sfnv3ncg with the turn a delete interrupted recorded on the row and the ending of it recoverable.
+data: {}

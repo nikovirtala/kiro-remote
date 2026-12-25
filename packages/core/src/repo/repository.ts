@@ -34,6 +34,7 @@ import {
   PERMISSION_TIMEOUT_MS,
   QUEUED_PROMPT_TTL_MS,
 } from "../config.ts";
+import { isLockedStatus, lockedAgainst, OPEN_TURN_STATUSES } from "../domain.ts";
 import type { FeedPage, FeedSource, PromptFailReason, WakeCause } from "../schemas/feed.ts";
 import { FeedConflictError, type FeedDraft, FeedWriter, type TransactOp } from "./feed.ts";
 import {
@@ -124,6 +125,38 @@ export class ConcurrentModificationError extends Error {
     this.name = "ConcurrentModificationError";
   }
 }
+
+/**
+ * What a write of a session's META did. A write that is refused because the session is `deleted` is
+ * not a conflict: nothing was written, retrying cannot help, and it throws nothing.
+ *
+ *  - `written`: the patch is stored.
+ *  - `missing`: there is no such session.
+ *  - `deleted`: the session's status is locked (see `LOCKED_SESSION_STATUSES`), so nothing was written.
+ */
+export type SessionWrite = "written" | "missing" | "deleted";
+
+/** The fields of a session's META a patch may set. */
+export type SessionPatchFields = Partial<Omit<SessionMetaItem, "PK" | "SK" | "id" | "version">>;
+
+/** The outcome of {@link Repository.patchSession}, with the item the patch was based on. */
+export interface SessionPatch {
+  result: SessionWrite;
+  /**
+   * The item as it was read (null when the session is missing). When `result` is `deleted` and the
+   * delete landed after the read, this still shows the status it had then.
+   */
+  before: SessionMetaItem | null;
+}
+
+/**
+ * What {@link Repository.finishTurn} did to a turn row.
+ *
+ *  - `ended`: this call ended it.
+ *  - `already_ended`: it had ended before; the first ending stands and nothing was written.
+ *  - `missing`: there is no such turn.
+ */
+export type TurnEnd = "ended" | "already_ended" | "missing";
 
 export interface RepositoryDeps {
   ddb: DynamoDBDocumentClient;
@@ -265,12 +298,18 @@ export class Repository {
    * Patch a session META item with optimistic locking. `expectedVersion` must
    * match the stored `version`; on success `version` is incremented and
    * `updatedAt`/`GSI1SK` are refreshed.
+   *
+   * A session whose status is locked (`deleted`: see `LOCKED_SESSION_STATUSES`) takes no write at
+   * all, one that changes its status or not. The condition is on the stored status, so it holds
+   * for a caller that read the session before the delete as well as for one that read it after,
+   * and no caller can forget it. A write that is refused for that is not a conflict: it returns
+   * `deleted` and throws nothing. A version that moved throws {@link ConcurrentModificationError}.
    */
   async updateSession(
     id: string,
     expectedVersion: number,
     patch: Partial<Omit<SessionMetaItem, "PK" | "SK" | "id" | "version">>,
-  ): Promise<void> {
+  ): Promise<SessionWrite> {
     const updatedAt = this.nowIso();
     const sets: string[] = [
       "#version = #version + :one",
@@ -288,43 +327,64 @@ export class Repository {
       values[`:${key}`] = val;
       sets.push(`#${key} = :${key}`);
     }
+    const conditions = ["#version = :expected"];
+    lockedAgainst(patch.status).forEach((locked, i) => {
+      names["#status"] = "status";
+      values[`:locked${i}`] = locked;
+      conditions.push(`#status <> :locked${i}`);
+    });
     try {
       await this.ddb.send(
         new UpdateCommand({
           TableName: this.table,
           Key: { PK: sessionPk(id), SK: META_SK },
           UpdateExpression: `SET ${sets.join(", ")}`,
-          ConditionExpression: "#version = :expected",
+          ConditionExpression: conditions.join(" AND "),
           ExpressionAttributeNames: names,
           ExpressionAttributeValues: values,
         }),
       );
+      return "written";
     } catch (err) {
-      if ((err as { name?: string }).name === "ConditionalCheckFailedException") {
-        throw new ConcurrentModificationError();
+      if ((err as { name?: string }).name !== "ConditionalCheckFailedException") {
+        throw err;
       }
-      throw err;
     }
+    // Refused: tell a version that moved from a session that is gone or locked. A locked status is
+    // never left, so reading it now is as good as having seen it at the write.
+    const now = await this.getSession(id);
+    if (!now) {
+      return "missing";
+    }
+    if (isLockedStatus(now.status)) {
+      return "deleted";
+    }
+    throw new ConcurrentModificationError();
   }
 
   /**
    * Read-modify-write a session META, retrying when another writer bumps the
    * version in between (a manual prompt or a wake drain touches it too).
-   * Returns the item that was read, or null when the session does not exist.
+   * Says whether the patch was written, the session is missing, or it is deleted (and so was left as
+   * it is); see {@link SessionWrite}.
    */
   async patchSession(
     id: string,
-    patch: Partial<Omit<SessionMetaItem, "PK" | "SK" | "id" | "version">>,
+    patchOrFn: SessionPatchFields | ((item: SessionMetaItem) => SessionPatchFields),
     attempts = 5,
-  ): Promise<SessionMetaItem | null> {
+  ): Promise<SessionPatch> {
     for (let i = 0; i < attempts; i++) {
       const item = await this.getSession(id);
       if (!item) {
-        return null;
+        return { result: "missing", before: null };
+      }
+      // A patch that depends on the item is made from the item the version check covers.
+      const patch = typeof patchOrFn === "function" ? patchOrFn(item) : patchOrFn;
+      if (lockedAgainst(patch.status).includes(item.status)) {
+        return { result: "deleted", before: item };
       }
       try {
-        await this.updateSession(id, item.version, patch);
-        return item;
+        return { result: await this.updateSession(id, item.version, patch), before: item };
       } catch (err) {
         if (!(err instanceof ConcurrentModificationError)) {
           throw err;
@@ -402,13 +462,34 @@ export class Repository {
 
   /* -------------------------------- Turns -------------------------------- */
 
-  async putTurn(turn: Omit<TurnItem, "prompt"> & { prompt: string }): Promise<void> {
+  /**
+   * Write a turn row, and say `deleted` when the session is deleted: a turn must not start on a
+   * session whose delete has landed, or its row would read `running` for ever. The row is written
+   * first and the session read after, so that whichever of the two the delete follows, one of them
+   * ends the row: a delete that lands after the write ends it with the turn it finds running
+   * (`activeTurnId`), and one that landed before is seen by the read, which ends the row here as
+   * failed (`session_deleted`, or `session_deleted_externally`) without an event, since the delete
+   * wrote its own. A turn row with no session META (a test, a session that is gone) is kept.
+   */
+  async putTurn(
+    turn: Omit<TurnItem, "prompt"> & { prompt: string },
+  ): Promise<"written" | "deleted"> {
     const prompt = await this.spill(
       `prompts/${turn.sessionId}`,
       turn.prompt,
       INLINE_PROMPT_MAX_BYTES,
     );
     await this.ddb.send(new PutCommand({ TableName: this.table, Item: { ...turn, prompt } }));
+    const session = await this.getSession(turn.sessionId);
+    if (!session || !isLockedStatus(session.status)) {
+      return "written";
+    }
+    await this.finishTurn(turn.sessionId, turn.id, {
+      status: "failed",
+      stopReason:
+        session.deletedReason === "external" ? "session_deleted_externally" : "session_deleted",
+    });
+    return "deleted";
   }
 
   async getTurn(sessionId: string, turnId: string): Promise<TurnItem | null> {
@@ -793,32 +874,45 @@ export class Repository {
 
   /* ------------------------------ Turn state ----------------------------- */
 
-  /** Settle a turn row: status, stop reason and end time. A no-op when the row is absent. */
+  /**
+   * End a turn row: status, stop reason and end time. The first ending stands: a turn that has
+   * ended (completed, failed, refused, cancelled) is left as it is, with its reason and time, and
+   * the caller is told (`already_ended`) so that it can stop. Says `missing` when the row is absent.
+   */
   async finishTurn(
     sessionId: string,
     turnId: string,
     patch: { status: TurnItem["status"]; stopReason: string | null },
-  ): Promise<void> {
+  ): Promise<TurnEnd> {
+    const values: Record<string, unknown> = {
+      ":status": patch.status,
+      ":stopReason": patch.stopReason,
+      ":endedAt": this.nowIso(),
+    };
+    const open = OPEN_TURN_STATUSES.map((status, i) => {
+      values[`:open${i}`] = status;
+      return `:open${i}`;
+    });
+    const key = { PK: sessionPk(sessionId), SK: turnSk(turnId) };
     try {
       await this.ddb.send(
         new UpdateCommand({
           TableName: this.table,
-          Key: { PK: sessionPk(sessionId), SK: turnSk(turnId) },
+          Key: key,
           UpdateExpression: "SET #status = :status, stopReason = :stopReason, endedAt = :endedAt",
-          ConditionExpression: "attribute_exists(PK)",
+          ConditionExpression: `attribute_exists(PK) AND #status IN (${open.join(", ")})`,
           ExpressionAttributeNames: { "#status": "status" },
-          ExpressionAttributeValues: {
-            ":status": patch.status,
-            ":stopReason": patch.stopReason,
-            ":endedAt": this.nowIso(),
-          },
+          ExpressionAttributeValues: values,
         }),
       );
+      return "ended";
     } catch (err) {
       if ((err as { name?: string }).name !== "ConditionalCheckFailedException") {
         throw err;
       }
     }
+    const row = await this.ddb.send(new GetCommand({ TableName: this.table, Key: key }));
+    return row.Item ? "already_ended" : "missing";
   }
 
   /* ------------------------------ PR links ------------------------------- */

@@ -371,7 +371,10 @@ all end up there). A wait is never left to outlive its session: if that removal
 fails, the deletion still goes through and the next [sweep](#the-sweep) removes the
 wait. (A session Kiro no longer has, deleted outside kiro-remote, is closed through the same path,
 with its pending wakes dropped under `session_deleted_externally`: see
-[the MCP guide](./mcp.md#a-session-deleted-outside-kiro-remote).) The session's **links stay**, as history: a link says which session opened a
+[the MCP guide](./mcp.md#a-session-deleted-outside-kiro-remote).) A turn that finishes after the session was deleted does not
+harvest: it sends no harvest message, so a PR it opened is not linked (the harvest of a deleted
+session links nothing, as before), and the webhook for that PR is logged as `trailer_rejected` with
+`session_not_found` if it carries a trailer. The session's **links stay**, as history: a link says which session opened a
 PR and `already_linked` keeps another session from claiming it; removing it would
 rewrite that record, need a second `link.removed` reason, and gain nothing, since
 the sweep's base-move pass leaves the links of a deleted session alone and a wake

@@ -241,6 +241,11 @@ stateDiagram-v2
   prompt; delete the session and launch a new one.
 - `DELETE /v1/sessions/{id}` answers `status: "deleting"`; the row reads
   `deleted` once the bridge has deleted the cloud session.
+- `deleted` is final: nothing a worker writes later changes it, not a turn that finishes
+  after the delete nor a launch that was still starting its sandbox. A turn that was running
+  when the delete landed ends as `failed` with `stopReason: "session_deleted"` (or
+  `session_deleted_externally`, see [the MCP guide](./mcp.md#a-session-deleted-outside-kiro-remote))
+  and keeps that status, reason and end time.
 - `awaiting_permission` is part of the schema, but cloud turns never ask for
   permission, so a cloud session never enters it.
 

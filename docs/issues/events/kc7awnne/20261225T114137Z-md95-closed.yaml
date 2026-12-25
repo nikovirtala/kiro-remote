@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAPG3B2DS2X8W8F7W139MD95
+subject: kc7awnne
+type: closed
+at: 2026-12-25T11:41:37Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: 'Done when 1 (no write turns a deleted session into anything else, with a test for a late catch-up round and one for a late followed turn): Repository.updateSession carries a condition on the stored status for every locked status (LOCKED_SESSION_STATUSES, today deleted), so persistSessionStatus, the launch patch, failLaunch, finishDelete and closeAfterQueue are refused for a deleted session, from any package. packages/core/test/deleted-final.test.ts proves it for every SessionStatus, with and without a status in the patch, and for the delete landing between read and write, on the memory fake and the AWS Emulator. packages/bridge/test/deleted-stays-deleted.test.ts and deleted-emulator.test.ts have the late catch-up round and the late followed turn (and a late failed turn, a launch deleted while its sandbox started, and a launch that fails after the delete); each failed on main (11 failures) and passes now. Done when 2 (a turn that ended because its session was deleted keeps that reason): Repository.finishTurn ends a turn only while it is queued or running; the test "a turn that ended as deleted outside kiro-remote keeps that status, reason and time" shows session_deleted_externally and its endedAt unchanged after the late worker finishes, and a delete by the caller now ends a running turn as failed with session_deleted. Proposed ADR haskp38n records the rule; it is not accepted.'
+data:
+  resolution: done

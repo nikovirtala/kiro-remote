@@ -379,6 +379,23 @@ session with queued prompts is never deleted or closed automatically: when
 are queued, the close waits and is decided again after the last queued prompt
 has run (it is still skipped if a linked PR is open).
 
+**A delete ends the turn that is running, and nothing undoes it.** When a session is deleted
+while a turn is running (a turn that detached and is followed by its catch-up, say), the turn
+ends as `failed` with `stopReason: "session_deleted"` and a `turn.failed` event
+(`rawType: "session_deleted"`). A turn that is found running when Kiro no longer has the
+session ends the same way with `session_deleted_externally` (below). The first ending of a turn
+stands: a worker that finishes the turn later does not turn the session back to `idle`, does not
+change the turn's status, reason or end time, and adds no `turn.completed` or `turn.failed` of
+its own, so a deleted session is never listed or counted again.
+The delete writes `deleted` and, in the same write, the id of the turn it interrupted
+(`deletedTurnId`, never shown to clients: a deleted session's `activeTurnId` is null). Whoever finds
+the session deleted afterwards ends that turn if the delete did not: a redelivered delete, a
+catch-up round, the worker that finishes late. A failure while ending the turn fails the delete
+command, so it is delivered again. The turn's row is ended before its `turn.failed` event is
+written; a worker that dies between the two leaves the row `failed` with no event, and a client
+then reads the turn as `failed` (`session_deleted`) from `GET /v1/sessions/{id}/turns/{turnId}` or
+its task, and gets `session not found` from the event poll, the answer it already ends on.
+
 **What the server deletes on its own.** `kiro_capabilities` answers with a
 `server` section next to the capabilities `kiro-cli` publishes (it is the server's
 own, not part of `CONFIG#CAPS`):
@@ -427,8 +444,8 @@ delete does (the session reads `deleted`) with the reason `external`:
 
 What a client sees:
 
-- The turn that was starting fails with a `turn.failed` event (`rawType:
-  "session_deleted_externally"`), a `session.info` event says why (`rawType:
+- The turn that was starting or running fails with a `turn.failed` event (`rawType:
+  "session_deleted_externally"`) and keeps that ending when its worker finishes later, a `session.info` event says why (`rawType:
   "session_deleted_externally"`, payload `{ detectedBy: "turn" | "catch_up" | "reconcile" }`),
   and each prompt still queued fails with reason `session_deleted_externally` (a
   `turn.failed` event with `rawType: "queued_prompt_failed"`, a `prompt.failed` event on the

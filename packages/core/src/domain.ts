@@ -19,8 +19,38 @@ export const SESSION_STATUSES: readonly SessionStatus[] = [
   "deleted",
 ];
 
+/**
+ * The statuses a stored session does not leave, and for each the statuses it may still move to. The
+ * repository refuses every write of a session's META that would take it out of a locked status
+ * (see `Repository.updateSession`), so no caller has to remember the rule.
+ *
+ * `deleted` is final: nothing follows it, not even `deleted` again, so what the first delete wrote
+ * (`deletedReason`, the time) stays. A status between "asked to delete" and `deleted` would be
+ * locked the same way, with `deleted` as its one exit: add it here and nowhere else.
+ */
+export const LOCKED_SESSION_STATUSES: Readonly<
+  Partial<Record<SessionStatus, readonly SessionStatus[]>>
+> = {
+  deleted: [],
+};
+
+/** Whether a session in `status` takes no further write: it is deleted (see {@link LOCKED_SESSION_STATUSES}). */
+export function isLockedStatus(status: SessionStatus): boolean {
+  return Object.hasOwn(LOCKED_SESSION_STATUSES, status);
+}
+
+/** The locked statuses a write that moves a session to `next` (or leaves its status) is refused from. */
+export function lockedAgainst(next: SessionStatus | undefined): SessionStatus[] {
+  return (Object.keys(LOCKED_SESSION_STATUSES) as SessionStatus[]).filter(
+    (locked) => next === undefined || !LOCKED_SESSION_STATUSES[locked]?.includes(next),
+  );
+}
+
 /** Lifecycle status of a single turn (one prompt and its response). */
 export type TurnStatus = "queued" | "running" | "completed" | "failed" | "refused" | "cancelled";
+
+/** The turn statuses a turn has not ended in: the first write that ends it is the one that stands. */
+export const OPEN_TURN_STATUSES: readonly TurnStatus[] = ["queued", "running"];
 
 export const TURN_STATUSES: readonly TurnStatus[] = [
   "queued",
