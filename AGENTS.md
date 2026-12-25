@@ -6,12 +6,13 @@ Issues in this repository are tracked with issues: if your agent doesn't load sk
 
 These skills are read where they live, in [nikovirtala/skills](https://github.com/nikovirtala/skills), not copied here. Read the skill's `SKILL.md` before the work it covers, and follow it.
 
-| Skill                        | Path in nikovirtala/skills              | Use when                                                            |
-| ---------------------------- | --------------------------------------- | ------------------------------------------------------------------- |
-| design-docs                  | `design-docs/SKILL.md`                  | Designing a change: a problem whose solution isn't obvious          |
-| plan-work                    | `plan-work/SKILL.md`                    | Turning a design into phases and tasks, recorded as issues          |
-| documentation                | `documentation/SKILL.md`                | Writing or reviewing pages under `docs/`                            |
-| coding-agent-feature-prompts | `coding-agent-feature-prompts/SKILL.md` | Choosing the next feature and writing the prompt for a coding agent |
+| Skill                        | Path in nikovirtala/skills              | Use when                                                                                |
+| ---------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------- |
+| design-docs                  | `design-docs/SKILL.md`                  | Designing a change: a problem whose solution isn't obvious                              |
+| plan-work                    | `plan-work/SKILL.md`                    | Turning a design into phases and tasks, recorded as issues                              |
+| documentation                | `documentation/SKILL.md`                | Writing or reviewing pages under `docs/`                                                |
+| coding-agent-feature-prompts | `coding-agent-feature-prompts/SKILL.md` | Choosing the next feature and writing the prompt for a coding agent                     |
+| code-review                  | `code-review/SKILL.md`                  | Reviewing a pull request, or before saying that a coding agent's work is ready to merge |
 
 ## Deploying kiro-remote: the pipeline, deployment tasks and `needs-niko`
 
