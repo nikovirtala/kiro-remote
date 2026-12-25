@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAPJQZP50DJ7V4YX2PRXWCK2
+subject: te9ps5ny
+type: opened
+at: 2026-12-25T12:27:51Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: "Plan: session-views — Kiro sessions as a view inside the conversation"
+  template: task
+  template_version: 1

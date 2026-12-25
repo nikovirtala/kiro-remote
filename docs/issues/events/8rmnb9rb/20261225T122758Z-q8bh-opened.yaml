@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAPJR73760AFH33EZH1CQ8BH
+subject: 8rmnb9rb
+type: opened
+at: 2026-12-25T12:27:58Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 2.3 Tell the model what was done in the view
+  template: task
+  template_version: 1
+  parent: zzva1hq9

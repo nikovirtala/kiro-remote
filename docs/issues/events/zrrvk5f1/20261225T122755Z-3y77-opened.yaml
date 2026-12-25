@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAPJR3D4MPJK3MWS0YAP3Y77
+subject: zrrvk5f1
+type: opened
+at: 2026-12-25T12:27:55Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 1.3 Show the list of sessions in the page
+  template: task
+  template_version: 1
+  parent: 1ex6e0te
