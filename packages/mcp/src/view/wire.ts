@@ -279,6 +279,52 @@ export function decodeSession(payload: unknown): SessionRecord | undefined {
   };
 }
 
+/** A session as `kiro_list_sessions` lists it: what a row of the list shows, and nothing the list does not have. */
+export interface ListedSession {
+  id: string;
+  title: string | null;
+  repos: string[];
+  /** Kiro's word for the status, or one the page does not know: shown as it is. */
+  status: string;
+  /** When the session was last written to. The list is ordered by it (see list.ts). */
+  updatedAt: string | null;
+}
+
+/** One answer of `kiro_list_sessions`: its sessions, deleted ones included, and where the next page starts. */
+export interface SessionsPage {
+  sessions: ListedSession[];
+  /** Null when there is no later page. */
+  cursor: string | null;
+}
+
+/**
+ * Check what `kiro_list_sessions` answered: `{ sessions, cursor? }`. Throws {@link ReadError}
+ * when it is not a list. A session without a usable id is left out, since it cannot be opened.
+ */
+export function decodeSessions(payload: unknown): SessionsPage {
+  if (!isRecord(payload) || !Array.isArray(payload.sessions)) {
+    throw new ReadError("The answer is not a list of sessions");
+  }
+  const sessions: ListedSession[] = [];
+  for (const item of payload.sessions) {
+    if (!isRecord(item) || sessionIdOf(item.id) === undefined) {
+      continue;
+    }
+    sessions.push({
+      id: item.id as string,
+      title: strOrNull(item.title),
+      repos: Array.isArray(item.repos)
+        ? item.repos.filter((r): r is string => typeof r === "string")
+        : [],
+      status: str(item.status) ?? "",
+      updatedAt: strOrNull(item.updatedAt),
+    });
+  }
+  const cursor =
+    typeof payload.cursor === "string" && payload.cursor !== "" ? payload.cursor : null;
+  return { sessions, cursor };
+}
+
 /** A session id the page accepts from the call that opened it. */
 export function sessionIdOf(v: unknown): string | undefined {
   return typeof v === "string" && /^[\w.:-]{1,128}$/.test(v) ? v : undefined;

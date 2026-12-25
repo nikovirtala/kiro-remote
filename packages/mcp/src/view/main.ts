@@ -12,9 +12,17 @@ import {
   applyHostStyleVariables,
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
-import { Follower } from "./follower.ts";
-import { mount, type Refs, renderClock, renderMessage, renderSession } from "./render.ts";
-import { type Opening, openingOf, outcomeOf, type ToolResultLike } from "./wire.ts";
+import {
+  clearSession,
+  mount,
+  type Refs,
+  renderClock,
+  renderMessage,
+  renderSession,
+} from "./render.ts";
+import { renderList } from "./render-list.ts";
+import { Views } from "./views.ts";
+import { openingOf, outcomeOf, type ToolResultLike } from "./wire.ts";
 
 /** How often the freshness and the notice are redrawn, for the time that passes between reads. */
 const CLOCK_MS = 5_000;
@@ -70,7 +78,6 @@ async function main(): Promise<void> {
   const app = new App({ name: "kiro-remote-sessions", version: "0.0.0" }, {});
   let args: Record<string, unknown> | undefined;
   let result: ToolResultLike | undefined;
-  let follower: Follower | undefined;
   let onScreen = true;
   let lastTouch = 0;
 
@@ -84,37 +91,52 @@ async function main(): Promise<void> {
     },
   };
 
-  const follow = (opening: Opening & { sessionId: string }) => {
-    follower = new Follower({
-      sessionId: opening.sessionId,
-      title: opening.title ?? null,
-      clock,
-      callTool: async (name, callArgs) =>
-        outcomeOf(await app.callServerTool({ name, arguments: callArgs })),
-      onState: (state) => renderSession(refs, state, clock.now(), handlers),
-    });
-    refs.refresh.hidden = false;
-    follower.setOnScreen(onScreen);
-    follower.start();
+  const views = new Views({
+    clock,
+    callTool: async (name, callArgs) =>
+      outcomeOf(await app.callServerTool({ name, arguments: callArgs })),
+    onList: (state) => renderList(refs, state, clock.now()),
+    onSession: (state) => {
+      renderSession(refs, state, clock.now(), handlers);
+      refs.back.hidden = !views.canLeave;
+    },
+  });
+
+  /** Show a session, drawing into empty elements, and put the focus on its title when a person opened it. */
+  const openFromList = (id: string) => {
+    clearSession(refs);
+    views.open(id, null);
+    refs.title.focus({ preventScroll: false });
   };
 
+  /** Back to the list, with the focus on the row that was opened. */
+  const backToList = (id: string | undefined) => {
+    views.leave();
+    const row = id
+      ? Array.from(refs.list.querySelectorAll<HTMLElement>("button.srow")).find(
+          (b) => b.dataset.id === id,
+        )
+      : undefined;
+    (row ?? refs.title).focus();
+  };
+  let openedId: string | undefined;
+
   // The session's id is in the arguments of the call that opened the page, or in its result.
-  // Until one has it the page waits, and when the result has none the page has nothing to follow.
+  // Until the result has come the page waits: a call with no session id has arguments that are
+  // empty, and so are the arguments of a call whose arguments have not come yet. When the result
+  // has none, the card lists the sessions. Nothing but the id is taken from the call (SV-20): the
+  // list in the result is not drawn, it is read again.
   const decide = () => {
-    if (follower) {
+    const opening = openingOf(args, result);
+    if (views.screen !== "none") {
       // The id came with the arguments, and the result after it: its title is kept for a deleted session.
-      follower.setTitle(openingOf(args, result).title ?? null);
+      views.setTitle(opening.title ?? null);
       return;
     }
-    const opening = openingOf(args, result);
     if (opening.sessionId !== undefined) {
-      follow({ ...opening, sessionId: opening.sessionId });
+      views.pin(opening.sessionId, opening.title ?? null);
     } else if (result !== undefined) {
-      renderMessage(
-        refs,
-        "Kiro sessions",
-        "This view follows one session. Ask for a session to see it here.",
-      );
+      views.showList();
     }
   };
 
@@ -127,7 +149,7 @@ async function main(): Promise<void> {
     decide();
   });
   app.addEventListener("toolcancelled", () => {
-    if (!follower) {
+    if (views.screen === "none") {
       renderMessage(refs, "Kiro session", "The call that opens this session did not finish.");
     }
   });
@@ -135,16 +157,26 @@ async function main(): Promise<void> {
 
   watchScreen(refs.logBox.closest("main") ?? document.body, (visible) => {
     onScreen = visible;
-    follower?.setOnScreen(visible);
+    views.setOnScreen(visible);
   });
 
-  refs.refresh.addEventListener("click", () => follower?.refresh());
+  refs.refresh.addEventListener("click", () => views.refresh());
+  refs.more.addEventListener("click", () => views.loadMore());
+  refs.list.addEventListener("click", (e) => {
+    const button = (e.target as Element | null)?.closest<HTMLElement>("button.srow");
+    const id = button?.dataset.id;
+    if (id) {
+      openedId = id;
+      openFromList(id);
+    }
+  });
+  refs.back.addEventListener("click", () => backToList(openedId));
 
   const touch = () => {
     const now = clock.now();
     if (now - lastTouch >= TOUCH_MS) {
       lastTouch = now;
-      follower?.touch();
+      views.touch();
     }
   };
   for (const type of ["pointerdown", "keydown", "wheel", "touchstart", "focusin"]) {
@@ -152,8 +184,15 @@ async function main(): Promise<void> {
   }
 
   setInterval(() => {
-    if (follower && onScreen) {
-      renderClock(refs, follower.state, clock.now());
+    if (!onScreen) {
+      return;
+    }
+    const session = views.sessionState;
+    const list = views.listState;
+    if (session) {
+      renderClock(refs, session, clock.now());
+    } else if (list) {
+      renderList(refs, list, clock.now());
     }
   }, CLOCK_MS);
 

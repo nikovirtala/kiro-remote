@@ -543,8 +543,12 @@ basic-host, the reference host of ext-apps, against a fixture server that exists
 tests (`fixture-server.ts`, `fixture-world.ts`). It covers a running turn that gets steps and
 ends, a turn that GitHub started between two reads, a failed turn, a deleted session, one that
 is not found, a failed read, text with HTML, a script and a very long word, the keyboard, and the
-calls that reach the server while the card is scrolled away. It reads in real time and takes
-about a minute.
+calls that reach the server while the card is scrolled away. A card opened without a session shows
+the list: a full one, an empty one, one that is mostly deleted sessions, "Load more" and a refresh
+after it, a title with HTML or 400 letters at 320 pixels, a failed read, opening a session and
+going back with the keyboard alone, the 30-second pace, and no call while the card is scrolled
+away. The fixture's list answers as the table's index does: newest write first, with a cursor that
+is a place in that order. It reads in real time and takes about three minutes.
 
 It needs a built basic-host and a Chromium for Playwright. Without them the test is skipped
 and says why, so `pnpm check` does not need a browser. To run it:
@@ -559,5 +563,5 @@ basic-host names its sandbox's port in its build; the script builds the copy for
 (`SANDBOX_PORT=… ` changes it), and the test uses 18080 for the host. Both must be free.
 `BASIC_HOST_DIR=<folder>` points the test at another build.
 
-`KIRO_REMOTE_SCREENSHOTS=<folder>` also writes the screenshots (five states, wide and phone,
-light and dark) into the folder.
+`KIRO_REMOTE_SCREENSHOTS=<folder>` also writes the screenshots (five states of a session and three
+of the list: full, empty and with more to load; wide and phone, light and dark) into the folder.

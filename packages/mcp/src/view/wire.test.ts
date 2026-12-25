@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   decodeActivity,
   decodeSession,
+  decodeSessions,
   errorOf,
   isNotFound,
   openingOf,
@@ -190,4 +191,54 @@ describe("decoding what the server sends", () => {
     expect(decodeSession({ session: { title: "x" } })).toBeUndefined();
     expect(decodeSession(null)).toBeUndefined();
   });
+});
+
+describe("decodeSessions: what kiro_list_sessions answered", () => {
+  it("reads the sessions and the cursor, and keeps deleted ones for the list to drop", () => {
+    const page = decodeSessions({
+      sessions: [
+        {
+          id: "S1",
+          title: "Fix",
+          repos: ["me/tool", 7],
+          status: "running",
+          updatedAt: "2026-12-25T10:00:00Z",
+          extra: 1,
+        },
+        { id: "S2", title: null, repos: "me/tool", status: "deleted" },
+      ],
+      cursor: "abc",
+    });
+    expect(page.cursor).toBe("abc");
+    expect(page.sessions).toEqual([
+      {
+        id: "S1",
+        title: "Fix",
+        repos: ["me/tool"],
+        status: "running",
+        updatedAt: "2026-12-25T10:00:00Z",
+      },
+      { id: "S2", title: null, repos: [], status: "deleted", updatedAt: null },
+    ]);
+  });
+
+  it("no cursor, or an empty one, is the end", () => {
+    expect(decodeSessions({ sessions: [] }).cursor).toBeNull();
+    expect(decodeSessions({ sessions: [], cursor: "" }).cursor).toBeNull();
+    expect(decodeSessions({ sessions: [], cursor: 5 }).cursor).toBeNull();
+  });
+
+  it("leaves out a session that has no id the page could open", () => {
+    const page = decodeSessions({
+      sessions: [{ title: "No id" }, { id: "bad id!" }, { id: 4 }, null, "x", { id: "ok" }],
+    });
+    expect(page.sessions.map((s) => s.id)).toEqual(["ok"]);
+  });
+
+  it.each([undefined, null, "text", [], {}, { sessions: "x" }, { session: { id: "S1" } }])(
+    "%j is not a list",
+    (payload) => {
+      expect(() => decodeSessions(payload)).toThrow("The answer is not a list of sessions");
+    },
+  );
 });
