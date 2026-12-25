@@ -45,6 +45,7 @@ import {
   deleteLink,
   deleteSessionRoute,
   deleteWait,
+  getActivityRoute,
   getCapabilities,
   getEvents,
   getFeed,
@@ -93,6 +94,7 @@ const ROUTES: RouteDef[] = [
   { method: "GET", template: "/sessions/{id}/turns/{turnId}", handler: getTurn },
   { method: "GET", template: "/sessions/{id}/state", handler: getSessionStateRoute },
   { method: "GET", template: "/sessions/{id}/events", handler: getEvents },
+  { method: "GET", template: "/sessions/{id}/activity", handler: getActivityRoute },
   { method: "POST", template: "/sessions/{id}/cancel", handler: postCancel },
   { method: "GET", template: "/sessions/{id}/permissions", handler: listPermissions },
   {

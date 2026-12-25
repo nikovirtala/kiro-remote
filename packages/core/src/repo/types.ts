@@ -90,6 +90,12 @@ export interface QueuedPromptItem {
   failedAt: string | null;
   /** How it was sent. Absent on rows written before it existed: read as `queue`. */
   sentAs?: PromptSentAs;
+  /**
+   * The first `PROMPT_HEAD_CHARS` (repo/text.ts) characters of `prompt`, kept only when `prompt` is a
+   * pointer to S3, so the view can say what was asked without reading the object at every poll.
+   * Absent on rows written before it existed (the view then reads the start of the object).
+   */
+  promptHead?: string;
   ttl: number;
 }
 
@@ -117,6 +123,8 @@ export interface TurnItem {
   metering: Record<string, unknown> | null;
   /** Why this turn started. Absent on turns written before triggers existed (read as user). */
   trigger?: TurnTrigger;
+  /** The start of `prompt`, kept when it is a pointer to S3 (see {@link QueuedPromptItem.promptHead}). */
+  promptHead?: string;
 }
 
 export type PrState = "open" | "closed" | "merged" | "unknown";

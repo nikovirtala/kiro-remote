@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAPN34211VZHSDF2H7A4A4RQ
+subject: 1n45r0b1
+type: commented
+at: 2026-12-25T13:08:53Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "After review: an answer stops before a gap in the event numbers until the event after the gap is EVENT_GAP_WAIT_MS (20 s) old by its ts, so an event stored after a later one is waited for instead of skipped (SV-13). more is false while it waits. A read without a cursor ignores a gap before its first event. The long poll has the same fault: gmpedctx."

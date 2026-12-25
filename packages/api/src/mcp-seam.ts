@@ -27,7 +27,14 @@
  * the contract (auth boundary + protected-resource advertisement) is testable.
  */
 
-import type { Action, FeedPage, Principal, Resource } from "@nikovirtala/kiro-remote-core";
+import type {
+  Action,
+  ActivityArgs,
+  FeedPage,
+  Principal,
+  Resource,
+  ViewActivity,
+} from "@nikovirtala/kiro-remote-core";
 
 /* -------------------------------------------------------------------------- */
 /* Plain data shapes the client returns (transport-agnostic)                  */
@@ -115,6 +122,15 @@ export interface ClientWaitState {
     createdAt: string;
   } | null;
 }
+
+/**
+ * What the session view shows of a session (getActivity): steps and texts, turns, queue, status and
+ * a cursor. The shape is the core's, docs/design/session-views.md section 5.3.
+ */
+export type ClientActivity = ViewActivity;
+
+/** What getActivity reads from: `after` the last seq read, `turns` the ones the view shows running. */
+export type ClientActivityArgs = ActivityArgs;
 
 /** A single normalized event row. */
 export interface ClientEvent {
@@ -267,6 +283,17 @@ export interface KiroRemoteClient {
     sessionId: string,
     args: { after: number; wait: number; types?: string[] },
   ): Promise<ClientEventsPage>;
+
+  /**
+   * What the session view shows of the caller's session, in one bounded read that does not wait.
+   * It also answers for the caller's own deleted session (status `deleted`, no rows). A missing
+   * session and another user's throw the same not-found error (a 404 over HTTP).
+   */
+  getActivity(
+    principal: Principal,
+    sessionId: string,
+    args: ClientActivityArgs,
+  ): Promise<ClientActivity>;
 
   listPermissions(
     principal: Principal,

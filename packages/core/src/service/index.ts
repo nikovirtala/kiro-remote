@@ -660,7 +660,11 @@ export function queuedPromptTurnStatus(item: Pick<QueuedPromptItem, "status">): 
 }
 
 /** What a deleted session still says about a turn as stored: it failed, was refused or was cancelled. */
-const KEPT_WHEN_DELETED: ReadonlySet<TurnStatus> = new Set(["failed", "refused", "cancelled"]);
+export const KEPT_WHEN_DELETED: ReadonlySet<TurnStatus> = new Set([
+  "failed",
+  "refused",
+  "cancelled",
+]);
 
 /**
  * Where one turn stands, for a poller that holds a turn id (an MCP task). Reads the turn row, or

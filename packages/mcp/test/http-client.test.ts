@@ -46,6 +46,30 @@ describe("HttpClient", () => {
     expect(recorded[0].headers["idempotency-key"]).toBeUndefined();
   });
 
+  it("getActivity reads GET /sessions/{id}/activity with after and one turns per turn", async () => {
+    const answer = {
+      session: { status: "idle", deleting: false },
+      rows: [],
+      turns: [],
+      queue: { items: [], omitted: 0 },
+      nextCursor: 7,
+      more: false,
+      earlier: false,
+    };
+    const { client, recorded } = clientWith({
+      "GET /v1/sessions/s%2F1/activity": { status: 200, body: answer },
+      "GET /v1/sessions/gone/activity": { status: 404, body: { title: "Not Found" } },
+    });
+    expect(await client.getActivity(P, "s/1", { after: 7, turns: ["t1", "t 2"] })).toEqual(answer);
+    expect(recorded[0]?.url).toBe(
+      "https://host/v1/sessions/s%2F1/activity?after=7&turns=t1&turns=t%202",
+    );
+    await client.getActivity(P, "s/1", {});
+    expect(recorded[1]?.url).toBe("https://host/v1/sessions/s%2F1/activity");
+    // Not found is an error here, unlike getTurn: the view says the session cannot be found.
+    await expect(client.getActivity(P, "gone", {})).rejects.toMatchObject({ status: 404 });
+  });
+
   it("getTurn reads GET /sessions/{id}/turns/{turnId}, and a 404 is null", async () => {
     const turn = {
       id: "t1",

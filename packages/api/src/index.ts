@@ -41,6 +41,8 @@ export {
 } from "./idempotency.ts";
 export { type BuildContextOptions, buildContextFromEnv } from "./lambda/context-from-env.ts";
 export type {
+  ClientActivity,
+  ClientActivityArgs,
   ClientCapabilities,
   ClientEvent,
   ClientEventsPage,

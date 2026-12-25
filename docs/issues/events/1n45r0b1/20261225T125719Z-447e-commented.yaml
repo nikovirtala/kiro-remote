@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAPMDXXQR3CSKHD5D6H2447E
+subject: 1n45r0b1
+type: commented
+at: 2026-12-25T12:57:19Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: 'Contract note for 1.2 and 2.5: ViewActivity is built as section 5.3 writes it, with one reading added and no field changed. A step row''s empty title or status means that the events of this answer did not say it, and the view keeps what it had for that id. Kiro''s tool_call_update rarely repeats the title, so a step whose tool.call came in an earlier answer arrives with title "". The text of rows: message.chunk payload.content.text; tool.call payload.toolCallId, payload.title, payload.status; tool.update payload.toolCallId, payload.status, and the title at payload.payload.title when Kiro sends one; the command of either at payload.payload.rawInput.command (core/test/fixtures/audit-turn-no-pr.redacted.json, bridge/src/cloud-session.ts writeEvent).'

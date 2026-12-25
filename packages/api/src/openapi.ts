@@ -91,6 +91,92 @@ const PROBLEM_RESPONSE = {
   },
 };
 
+const NULLABLE_STRING = { type: ["string", "null"] };
+
+/** The answer of GET /v1/sessions/{id}/activity (ViewActivity in core's service/activity.ts). */
+const ACTIVITY_SCHEMA = {
+  type: "object",
+  properties: {
+    session: {
+      type: "object",
+      properties: { status: { type: "string" }, deleting: { type: "boolean" } },
+      required: ["status", "deleting"],
+    },
+    rows: {
+      type: "array",
+      items: {
+        oneOf: [
+          {
+            type: "object",
+            properties: {
+              kind: { const: "step" },
+              id: { type: "string" },
+              turnId: NULLABLE_STRING,
+              title: { type: "string" },
+              status: { type: "string" },
+              command: { type: "string", maxLength: 200 },
+            },
+            required: ["kind", "id", "turnId", "title", "status"],
+          },
+          {
+            type: "object",
+            properties: {
+              kind: { const: "said" },
+              turnId: NULLABLE_STRING,
+              text: { type: "string" },
+              cut: { const: true },
+            },
+            required: ["kind", "turnId", "text"],
+          },
+        ],
+      },
+    },
+    turns: {
+      type: "array",
+      maxItems: 50,
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          status: { type: "string" },
+          startedBy: { enum: ["person", "github"] },
+          asked: { type: "string", maxLength: 200 },
+          reason: NULLABLE_STRING,
+          startedAt: NULLABLE_STRING,
+          endedAt: NULLABLE_STRING,
+        },
+        required: ["id", "status", "startedBy", "asked", "reason", "startedAt", "endedAt"],
+      },
+    },
+    queue: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          maxItems: 50,
+          items: {
+            type: "object",
+            properties: {
+              turnId: { type: "string" },
+              status: { enum: ["queued", "delivered", "failed"] },
+              asked: { type: "string", maxLength: 200 },
+              reason: NULLABLE_STRING,
+              queuedAt: { type: "string" },
+            },
+            required: ["turnId", "status", "asked", "reason", "queuedAt"],
+          },
+        },
+        omitted: { type: "integer", minimum: 0 },
+      },
+      required: ["items", "omitted"],
+    },
+    nextCursor: { type: "integer" },
+    more: { type: "boolean" },
+    earlier: { type: "boolean" },
+  },
+  required: ["session", "rows", "turns", "queue", "nextCursor", "more", "earlier"],
+};
+
 const ACCEPTED_LAUNCH = {
   type: "object",
   properties: { sessionId: { type: "string" }, turnId: { type: ["string", "null"] } },
@@ -265,6 +351,39 @@ export function buildOpenApiDocument(config: FacadeConfig): Record<string, unkno
             },
             required: ["events", "nextCursor"],
           }),
+          ...errorResponses,
+        },
+      },
+    },
+    "/sessions/{id}/activity": {
+      get: {
+        operationId: "getActivity",
+        summary:
+          "What the session view shows of a session, in one bounded read: steps and texts, the turns with who started them and what they were asked, the queue, the status and a cursor. At most 200 events, 50 turns, 50 queued prompts and 120,000 characters counted as an MCP result sends it. Answers for the caller's own deleted session (status deleted, no rows); 404 for a missing or another user's session.",
+        security: securityFor(ri, "read"),
+        parameters: [
+          pathParam("id"),
+          {
+            name: "after",
+            in: "query",
+            required: false,
+            schema: { type: "integer", minimum: 0 },
+            description:
+              "The last event seq read (nextCursor). Without it the answer starts 200 events before the session's last.",
+          },
+          {
+            name: "turns",
+            in: "query",
+            required: false,
+            style: "form",
+            explode: true,
+            schema: { type: "array", items: { type: "string" }, maxItems: 50 },
+            description:
+              "Turns the view shows as running; each is in the answer with its record. Repeat the parameter, or give one comma-separated list.",
+          },
+        ],
+        responses: {
+          "200": jsonResponseSpec("Activity", ACTIVITY_SCHEMA),
           ...errorResponses,
         },
       },

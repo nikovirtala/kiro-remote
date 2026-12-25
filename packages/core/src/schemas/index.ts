@@ -131,6 +131,13 @@ export const EventsQuerySchema = z.object({
 });
 export type EventsQuery = z.infer<typeof EventsQuerySchema>;
 
+/** GET /v1/sessions/{id}/activity (query): what the session view reads. */
+export const ActivityQuerySchema = z.object({
+  after: z.coerce.number().int().min(0).optional(),
+  turns: z.array(z.string().min(1)).max(50).optional(),
+});
+export type ActivityQuery = z.infer<typeof ActivityQuerySchema>;
+
 /** POST /v1/sessions/{id}/permissions/{requestId} */
 export const AnswerPermissionSchema = z.object({
   optionId: z.string().min(1),
