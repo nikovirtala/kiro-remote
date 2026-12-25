@@ -1,6 +1,6 @@
 # Design document: Session views in the conversation
 
-Status: draft, 2026-12-25, ready to be decided. An experiment in Claude's desktop app and on iOS showed that the view is worth building, and no question is open (section 10).
+Status: accepted on 2026-12-25, not built yet. An experiment in Claude's desktop app and on iOS showed that the view is worth building. The decisions are recorded in ADRs `0jaze08b`, `jw5szs68`, `87hbtf98` and `2mzcny6z`, and no question is open (section 10).
 
 ## 1. Context and scope
 
@@ -427,4 +427,4 @@ On 2026-12-23:
 - **Q-3.** Is a read-only first version right? No. The view gets the actions of section 5.5.
 - **Q-4.** Is a new tool right, rather than a card on the tools that exist? Yes, `kiro_show_sessions`.
 
-When the design is accepted, its decisions go into ADRs: the new tool and its view, the actions, tools listed by what the client declares, and `@modelcontextprotocol/ext-apps` as a dependency.
+The decisions are recorded in ADRs: the new tool and its view (`0jaze08b`), the actions (`jw5szs68`), tools listed by what the client declares (`87hbtf98`), and `@modelcontextprotocol/ext-apps` as a dependency (`2mzcny6z`).

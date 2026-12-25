@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAPEGSZNF3PFFV9S542K7BRY
+subject: 2mzcny6z
+type: proposed
+at: 2026-12-25T11:14:01Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Build the session view's page with ext-apps
+  template: nygard
+  template_version: 1
