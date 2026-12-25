@@ -54,7 +54,7 @@ const STREAMING_METHODS: ReadonlySet<string> = new Set(["subscriptions/listen"])
 const PRINCIPAL_KEY = "principal";
 
 export interface HttpTransportDeps
-  extends Pick<McpServerFactoryDeps, "instructions" | "extensions" | "tasks"> {
+  extends Pick<McpServerFactoryDeps, "instructions" | "extensions" | "tasks" | "apps"> {
   client: ToolClient;
   logger?: Logger;
 }
@@ -137,6 +137,7 @@ export function createHttpTransportHandler(deps: HttpTransportDeps): McpTranspor
       ...(deps.instructions !== undefined ? { instructions: deps.instructions } : {}),
       ...(deps.extensions ? { extensions: deps.extensions } : {}),
       ...(deps.tasks ? { tasks: deps.tasks } : {}),
+      ...(deps.apps ? { apps: deps.apps } : {}),
       principal: (ctx) => ctx.authInfo?.extra?.[PRINCIPAL_KEY] as Principal,
     }),
     {

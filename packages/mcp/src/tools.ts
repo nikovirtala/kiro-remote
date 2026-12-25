@@ -40,6 +40,7 @@ import {
 } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "./client.ts";
 import { collectEvents, finalTranscript } from "./events.ts";
+import { appToolMeta } from "./mcp-apps.ts";
 
 /** A JSON value returned as the tool's structured result. */
 export type ToolResult = Record<string, unknown>;
@@ -63,6 +64,8 @@ export interface ToolDef {
   inputZod: z.ZodType;
   /** MCP annotations advertised with the tool. */
   annotations: ToolAnnotations;
+  /** The tool's `_meta` on the list, when it has one (the page a tool opens). */
+  meta?: Record<string, unknown>;
   /** Run the tool. `args` is the raw (unvalidated) input object. */
   run(client: ToolClient, principal: Principal, args: Record<string, unknown>): Promise<ToolResult>;
 }
@@ -465,7 +468,46 @@ export const TOOL_DEFS: readonly ToolDef[] = [
 /** The 19 tool names, in order. */
 export const TOOL_NAMES: readonly string[] = TOOL_DEFS.map((t) => t.name);
 
-/** Look up a tool definition by name. */
+/** The address of the page `kiro_show_sessions` opens. */
+export const SESSIONS_PAGE_URI = "ui://kiro-remote/sessions.html";
+
+/** `kiro_show_sessions`: one session, or none for the first page of the list. */
+const ShowSessionsSchema = z.object({ sessionId: SessionIdField.sessionId.optional() });
+
+/**
+ * The tools only a client that declared MCP Apps is listed, after the 19. Each
+ * answers what a tool of the 19 answers, so a model or a host that ignores the
+ * page still gets the result.
+ */
+export const APP_TOOL_DEFS: readonly ToolDef[] = [
+  {
+    name: "kiro_show_sessions",
+    description:
+      "Show the caller's Kiro sessions in a view in the conversation, or one session when sessionId is given. Use it once, when the person asks to see or follow sessions. Never use it to find something out: kiro_list_sessions, kiro_get_session and kiro_wait_for_events answer that. The result is what kiro_get_session (with sessionId) or the first page of kiro_list_sessions (without) returns.",
+    action: "read",
+    inputZod: ShowSessionsSchema,
+    annotations: { title: "Show Sessions", readOnlyHint: true, openWorldHint: false },
+    meta: appToolMeta(SESSIONS_PAGE_URI),
+    async run(client, principal, args) {
+      const { sessionId } = ShowSessionsSchema.parse(args);
+      const read = findTool(sessionId === undefined ? "kiro_list_sessions" : "kiro_get_session");
+      if (!read) {
+        throw new Error("the tool behind kiro_show_sessions is missing");
+      }
+      return await read.run(client, principal, sessionId === undefined ? {} : { sessionId });
+    },
+  },
+];
+
+/**
+ * The tools a server offers: the 19, and the app tools when it offers the view.
+ * This is the one place the two lists are built from.
+ */
+export function toolDefsFor(withApps: boolean): readonly ToolDef[] {
+  return withApps ? [...TOOL_DEFS, ...APP_TOOL_DEFS] : TOOL_DEFS;
+}
+
+/** Look up one of the 19 tools by name. */
 export function findTool(name: string): ToolDef | undefined {
   return TOOL_DEFS.find((t) => t.name === name);
 }
@@ -479,14 +521,16 @@ export interface ToolListEntry {
   description: string;
   inputSchema: JsonSchema;
   annotations: ToolAnnotations;
+  _meta?: Record<string, unknown>;
 }
 
-export function toolListEntries(): ToolListEntry[] {
-  return TOOL_DEFS.map((t) => ({
+export function toolListEntries(defs: readonly ToolDef[] = TOOL_DEFS): ToolListEntry[] {
+  return defs.map((t) => ({
     name: t.name,
     description: t.description,
     inputSchema: toMcpInputSchema(t.inputZod),
     annotations: t.annotations,
+    ...(t.meta ? { _meta: t.meta } : {}),
   }));
 }
 

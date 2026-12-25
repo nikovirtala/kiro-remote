@@ -28,8 +28,17 @@ import { InsufficientScopeError } from "./errors.ts";
 import { callerExtensions, loadExtensions, type McpExtension } from "./extensions.ts";
 import { INSTRUCTIONS } from "./instructions.ts";
 import { type Logger, redactingLogger, silentLogger } from "./logger.ts";
+import { clientDeclaresMcpApps, McpAppsPage } from "./mcp-apps.ts";
+import { SKILLS_CACHE_HINT } from "./skills.ts";
 import type { TasksExtensionOptions } from "./tasks/index.ts";
-import { authorizeTool, findTool, type ToolResult, toolListEntries } from "./tools.ts";
+import {
+  authorizeTool,
+  SESSIONS_PAGE_URI,
+  type ToolDef,
+  type ToolResult,
+  toolDefsFor,
+  toolListEntries,
+} from "./tools.ts";
 
 export { type Logger, redactingLogger, silentLogger };
 
@@ -56,8 +65,9 @@ export async function callTool(
   name: string,
   args: Record<string, unknown>,
   logger: Logger = silentLogger,
+  tools: readonly ToolDef[] = toolDefsFor(false),
 ): Promise<CallToolOutcome> {
-  const def = findTool(name);
+  const def = tools.find((t) => t.name === name);
   if (!def) {
     throw new ProtocolError(ProtocolErrorCode.MethodNotFound, `unknown tool: ${name}`);
   }
@@ -90,9 +100,12 @@ export async function callTool(
   }
 }
 
-/** The list of tools advertised to clients (name + schema + annotations). */
-export function listTools() {
-  return { tools: toolListEntries() };
+/**
+ * The list of tools advertised to clients (name + schema + annotations): the 19,
+ * or those and the app tools for a client that declared MCP Apps.
+ */
+export function listTools(withApps = false) {
+  return { tools: toolListEntries(toolDefsFor(withApps)) };
 }
 
 /** What {@link buildMcpServer} adds on top of the tools: instructions and extensions. */
@@ -101,6 +114,18 @@ export interface BuildMcpServerOptions {
   instructions?: string;
   /** Attached to the new server, in order, before it is connected. */
   extensions?: readonly McpExtension[];
+  /**
+   * Offers the view: the app tools to a client that declared MCP Apps, the
+   * extension on the server, and `page` (HTML) at the page's address. Absent is
+   * off, and then the server is what it was before the option existed.
+   */
+  apps?: McpAppsOptions;
+}
+
+/** What turns the view on. */
+export interface McpAppsOptions {
+  /** The page `resources/read` serves at {@link SESSIONS_PAGE_URI}: one HTML document. */
+  page: string;
 }
 
 /**
@@ -124,16 +149,37 @@ export function buildMcpServer(
   };
   const mcp = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, serverOptions);
 
+  // Who is listed what is decided once per request. Who may call what is not: the
+  // app tools are listed to the clients that can use them, which is tidiness. A call
+  // by name works for anyone with the scope, because over /mcp a 2025-era client
+  // cannot be told apart and the tool gives a caller nothing the 19 do not.
+  const apps = options.apps;
+  const tools = toolDefsFor(apps !== undefined);
   // The entries are plain JSON; the SDK result type wants `type: "object"` spelled out.
-  mcp.server.setRequestHandler("tools/list", async () => listTools() as never);
+  mcp.server.setRequestHandler(
+    "tools/list",
+    async (_req, ctx) =>
+      listTools(apps !== undefined && clientDeclaresMcpApps(mcp.server, ctx)) as never,
+  );
 
-  const extensions = options.extensions ?? [];
+  const extensions: McpExtension[] = [
+    ...(options.extensions ?? []),
+    ...(apps
+      ? [
+          new McpAppsPage({
+            uri: SESSIONS_PAGE_URI,
+            html: apps.page,
+            cacheHint: SKILLS_CACHE_HINT,
+          }),
+        ]
+      : []),
+  ];
 
   mcp.server.setRequestHandler("tools/call", async (req, ctx) => {
     const name = req.params.name;
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
     // CallToolOutcome is a structurally-valid CallToolResult.
-    const outcome = await callTool(client, getPrincipal(), name, args, logger);
+    const outcome = await callTool(client, getPrincipal(), name, args, logger, tools);
     // An extension may answer in its place (Tasks: a task handle for a client that declared it).
     for (const extension of extensions) {
       const replaced = await extension.afterToolCall?.({ name, args }, outcome, ctx);
@@ -167,6 +213,8 @@ export interface McpServerFactoryDeps {
   extensions?: () => Promise<readonly McpExtension[]>;
   /** Replaces the Tasks extension's defaults (tests). */
   tasks?: TasksExtensionOptions;
+  /** Turns the view on. Off by default, and no transport turns it on. */
+  apps?: McpAppsOptions;
 }
 
 /**
@@ -180,6 +228,7 @@ export function createMcpServerFactory(deps: McpServerFactoryDeps): McpServerFac
     const principal = () => deps.principal(ctx);
     return buildMcpServer(deps.client, principal, logger, {
       instructions: deps.instructions ?? INSTRUCTIONS,
+      ...(deps.apps ? { apps: deps.apps } : {}),
       extensions: [
         ...(await (deps.extensions ?? loadExtensions)()),
         ...callerExtensions({
