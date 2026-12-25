@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQFZ5AJBMYQDKZNBBBK8PAP
+subject: qmyh1vqv
+type: closed
+at: 2026-12-25T20:58:35Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: agent@kiro-remote.invalid
+reason: "21 tools: mcp-apps.test.ts lists 21 to a 2026-07-28 client that declares MCP Apps over /mcp and stdio (and to a 2025-era client over stdio), and the 19 of off-reference.json byte for byte (initialize, server/discover, tools/list, resources/list, both transports) to every other client; the extension is declared only to a client that declared it. resources/list does not name the page and resources/read serves it (mcp-apps.test.ts, api-bundle.test.ts). basic-host against the real server's factory with a store in memory: session-view.test.ts shows a session whose turn runs and ends, and a session that is not found; the list is task 1.3's, as the Done when now says. The API bundle built with the deploy's options and run with a signed-in caller over a fake store lists 21 and 19 tools and serves the page equal to buildSessionsPage (api-bundle.test.ts), and the live harness has the step mcp-view for both lists and the page (unit-tested; it cannot run here). docs/mcp.md says who gets the tools and on which protocol revisions and transports, and no longer that both eras get the same."
+data:
+  resolution: done

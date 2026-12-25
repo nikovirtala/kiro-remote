@@ -21,6 +21,7 @@
 import type { WriteOptions } from "@nikovirtala/kiro-remote-api";
 import {
   type Action,
+  ActivityQuerySchema,
   AdoptSessionSchema,
   AnswerPermissionSchema,
   authorize,
@@ -40,7 +41,7 @@ import {
 } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "./client.ts";
 import { collectEvents, finalTranscript } from "./events.ts";
-import { appToolMeta } from "./mcp-apps.ts";
+import { appOnlyToolMeta, appToolMeta } from "./mcp-apps.ts";
 
 /** A JSON value returned as the tool's structured result. */
 export type ToolResult = Record<string, unknown>;
@@ -474,10 +475,13 @@ export const SESSIONS_PAGE_URI = "ui://kiro-remote/sessions.html";
 /** `kiro_show_sessions`: one session, or none for the first page of the list. */
 const ShowSessionsSchema = z.object({ sessionId: SessionIdField.sessionId.optional() });
 
+/** `kiro_view_activity`: the activity query of core plus the session. */
+const ViewActivitySchema = ActivityQuerySchema.extend(SessionIdField);
+
 /**
- * The tools only a client that declared MCP Apps is listed, after the 19. Each
- * answers what a tool of the 19 answers, so a model or a host that ignores the
- * page still gets the result.
+ * The tools only a client that declared MCP Apps is listed, after the 19: two. The
+ * first answers what a tool of the 19 answers, so a model or a host that ignores the
+ * page still gets the result. The second is the page's own read.
  */
 export const APP_TOOL_DEFS: readonly ToolDef[] = [
   {
@@ -495,6 +499,24 @@ export const APP_TOOL_DEFS: readonly ToolDef[] = [
         throw new Error("the tool behind kiro_show_sessions is missing");
       }
       return await read.run(client, principal, sessionId === undefined ? {} : { sessionId });
+    },
+  },
+  {
+    name: "kiro_view_activity",
+    description:
+      "Read what happens in a session, for the view: the steps and texts after a cursor, the turns, the prompts waiting in the queue and the session's status, in one answer of at most 200 events and 120,000 characters. Only the view calls this, every few seconds, and it does not wait for new events. To find something out, use kiro_get_session, kiro_wait_for_events or kiro_get_transcript.",
+    action: "read",
+    inputZod: ViewActivitySchema,
+    annotations: { title: "View Activity", readOnlyHint: true, openWorldHint: false },
+    // Only the page calls it, and it does not open a page: no resource is named (SV-5, SV-6).
+    meta: appOnlyToolMeta(),
+    async run(client, principal, args) {
+      const { sessionId, after, turns } = ViewActivitySchema.parse(args);
+      const activity = await client.getActivity(principal, sessionId, {
+        ...(after !== undefined ? { after } : {}),
+        ...(turns !== undefined ? { turns } : {}),
+      });
+      return { ...activity };
     },
   },
 ];

@@ -8,7 +8,8 @@ the same `KiroRemoteClient` interface:
 - **Streamable HTTP** — mounted at `<host>/mcp`, a protected resource that
   requires the same Cognito bearer.
 
-Both surfaces expose the same **19 tools**.
+Both surfaces expose the same **19 tools**, and two more to a client that declares
+[MCP Apps](#the-session-view-two-more-tools-for-clients-with-mcp-apps).
 
 ## The `kiro-remote` CLI
 
@@ -523,6 +524,55 @@ turn whose ending event is missing (its worker died between ending the record an
 event, or the event expired) is held only while the gap is, and the 20 second rule ends a gap, so
 its task completes within about 30 seconds of the gap opening.
 
+## The session view: two more tools for clients with MCP Apps
+
+A client that declares [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
+(the extension `io.modelcontextprotocol/ui` with the type `text/html;profile=mcp-app`) is listed
+**21 tools**: the 19 above, then these two. Every other client is listed the 19 and is answered
+four methods with the same bytes as before: `initialize`, `server/discover`, `tools/list` and
+`resources/list`, over both transports (`packages/mcp/test/fixtures/off-reference.json`). Two
+more requests are answered to such a client now, as below: `tools/call` of `kiro_view_activity`
+(or `kiro_show_sessions`) by name, and `resources/read` of the page.
+The design is [`docs/design/session-views.md`](design/session-views.md).
+
+| Tool                 | Scope           | Annotation | Who calls it | What it answers                                                                                                                                                                         |
+| -------------------- | --------------- | ---------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kiro_show_sessions` | `sessions:read` | RO         | the model    | Opens the page in the conversation. `{ sessionId? }`; the result is what `kiro_get_session` (with an id) or the first page of `kiro_list_sessions` (without) returns. Names the page.   |
+| `kiro_view_activity` | `sessions:read` | RO         | the page     | What happens in a session, for the page: `{ sessionId, after?, turns? }`. Hidden from the model (`_meta.ui.visibility: ["app"]`) and names no page. Never a task, and it does not wait. |
+
+`kiro_view_activity` answers, as `structuredContent` and as the text, the session's `status` and
+whether it is being deleted, the `rows` (steps and texts) after the cursor, the `turns` with who
+started them and what they were asked, the prompts in the `queue`, a `nextCursor`, `more` and
+`earlier`. One answer covers at most 200 events, 50 turns and 120,000 characters, counted as it is
+sent. A session that is not yours and one that does not exist are both `session not found: <id>`,
+for both tools. The owner of a deleted session is told that it is `deleted`.
+
+The page is read at `ui://kiro-remote/sessions.html` with `resources/read` and is **not** in
+`resources/list`. Only `kiro_show_sessions` names it. The same address always serves the current page.
+
+Who is listed what depends on whether the server can see the client's declaration:
+
+| Client                        | Transport | Tools |
+| ----------------------------- | --------- | ----- |
+| 2026-07-28, declares MCP Apps | `/mcp`    | 21    |
+| 2026-07-28, declares MCP Apps | stdio     | 21    |
+| 2026-07-28, does not declare  | both      | 19    |
+| 2025 era, declares MCP Apps   | `/mcp`    | 19    |
+| 2025 era, declares MCP Apps   | stdio     | 21    |
+| 2025 era, does not declare    | both      | 19    |
+
+A 2026-07-28 request carries the client's capabilities, so `/mcp` sees them on each request. A
+2025-era client declares in `initialize`, and `/mcp` answers each request from a new server that
+never saw it: **a 2025-era client over `/mcp` is listed no view, whatever it declared**. Over stdio
+one server lives as long as the connection and sees it. A client that declares another page type
+is listed the 19. The server declares the extension in `initialize` and `server/discover` to a
+client that declared it, and to no other. A tool is also callable by name by a client that was not
+listed it, with the same scope and the same answers.
+
+Where the page comes from: the API's bundle holds the finished page as a string (built when the
+bundle is built, with no esbuild in it); `kiro-remote mcp` builds it from `packages/mcp/src/view`
+with esbuild the first time `resources/read` asks for it, about 150 ms once per process.
+
 ## The skill and the protocol eras
 
 ### The `kiro-remote-sessions` skill
@@ -579,7 +629,10 @@ most 680 characters, a limit `skills.test.ts` holds) that names the loop,
 | 2025       | `initialize` (2025-06-18 and 2025-11-25), then `tools/list`, `tools/call`                                                         | the SDK's stateless fallback, a fresh server per request |
 
 Both eras return the same 19 tools, byte for byte
-(`packages/mcp/test/fixtures/tools-list.json`), the same `insufficient_scope`
+(`packages/mcp/test/fixtures/tools-list.json`), to a client that does not declare
+MCP Apps, and to every 2025-era client over `/mcp`, which gets no more than
+these (see [the session view](#the-session-view-two-more-tools-for-clients-with-mcp-apps)).
+Both eras give the same `insufficient_scope`
 JSON-RPC error for a missing scope and `isError: true` for a tool that fails.
 The API authenticates a request before it reaches either era. The legacy handling
 is one constant (`LEGACY` in [`http-transport.ts`](../packages/mcp/src/http-transport.ts));

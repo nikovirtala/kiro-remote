@@ -10,11 +10,12 @@
  * check the output out of a checkout of `main`.
  */
 
-import { InMemoryTransport } from "@modelcontextprotocol/server";
+import { InMemoryTransport, type McpServerFactory } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { vi } from "vitest";
 import { createHttpTransportHandler } from "../src/http-transport.ts";
-import { createMcpServerFactory } from "../src/server.ts";
+import { MemoryKeychain } from "../src/keychain.ts";
+import { createStdioFactory } from "../src/stdio.ts";
 import { buildInProcess, MODERN_META, principal, type RpcAnswer } from "./helpers.ts";
 
 const UI = "io.modelcontextprotocol/ui";
@@ -41,6 +42,10 @@ const INITIALIZE = (declares: boolean) => ({
 
 type Seam = ReturnType<typeof createHttpTransportHandler>;
 
+/** The server `kiro-remote mcp` serves, over the in-memory fakes. */
+const stdioFactory = (client: ReturnType<typeof buildInProcess>["client"]) =>
+  createStdioFactory({ client, keychain: new MemoryKeychain() });
+
 async function post(handler: Seam, headers: Record<string, string>, rpc: object) {
   const res = await handler.handle({
     principal: principal(),
@@ -55,7 +60,7 @@ async function post(handler: Seam, headers: Record<string, string>, rpc: object)
 }
 
 /** Open stdio over a memory pair and send raw messages; each answer comes back as the bytes sent. */
-async function stdioPeer(factory: ReturnType<typeof createMcpServerFactory>) {
+async function stdioPeer(factory: McpServerFactory) {
   const [server, peer] = InMemoryTransport.createLinkedPair();
   const handle = serveStdio(factory, { transport: server });
   const inbox: RpcAnswer[] = [];
@@ -79,14 +84,11 @@ async function stdioPeer(factory: ReturnType<typeof createMcpServerFactory>) {
 }
 
 /** Every answer, keyed by transport, era and whether the client declares MCP Apps. */
-export async function captureOffReference(
-  /** What the server is built with on top of its defaults: the view's options, on a branch that has them. */
-  extra: Record<string, unknown> = {},
-): Promise<Record<string, string>> {
+export async function captureOffReference(): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   const { client } = buildInProcess();
 
-  const handler = createHttpTransportHandler({ client, ...extra });
+  const handler = createHttpTransportHandler({ client });
   for (const declares of [true, false]) {
     const tag = declares ? "apps" : "plain";
     for (const method of ["server/discover", "tools/list", "resources/list"]) {
@@ -117,18 +119,14 @@ export async function captureOffReference(
 
   for (const declares of [true, false]) {
     const tag = declares ? "apps" : "plain";
-    const legacy = await stdioPeer(
-      createMcpServerFactory({ client, principal: () => principal(), ...extra }),
-    );
+    const legacy = await stdioPeer(await stdioFactory(client));
     out[`stdio/legacy/${tag}/initialize`] = await legacy.ask("initialize", INITIALIZE(declares));
     await legacy.notify("notifications/initialized");
     out[`stdio/legacy/${tag}/tools/list`] = await legacy.ask("tools/list");
     out[`stdio/legacy/${tag}/resources/list`] = await legacy.ask("resources/list");
     await legacy.close();
 
-    const modern = await stdioPeer(
-      createMcpServerFactory({ client, principal: () => principal(), ...extra }),
-    );
+    const modern = await stdioPeer(await stdioFactory(client));
     for (const method of ["server/discover", "tools/list", "resources/list"]) {
       out[`stdio/modern/${tag}/${method}`] = await modern.ask(method, {
         _meta: envelope(declares),

@@ -628,6 +628,44 @@
         },
         "ui/resourceUri": "ui://kiro-remote/sessions.html"
       }
+    },
+    {
+      "name": "kiro_view_activity",
+      "description": "Read what happens in a session, for the view: the steps and texts after a cursor, the turns, the prompts waiting in the queue and the session's status, in one answer of at most 200 events and 120,000 characters. Only the view calls this, every few seconds, and it does not wait for new events. To find something out, use kiro_get_session, kiro_wait_for_events or kiro_get_transcript.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "after": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "turns": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["sessionId"]
+      },
+      "annotations": {
+        "title": "View Activity",
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "ui": {
+          "visibility": ["app"]
+        }
+      }
     }
   ]
 }

@@ -35,6 +35,7 @@ export async function connectMcp(
   baseUrl: string,
   tokens: TokenProvider,
   fetchImpl: typeof fetch = globalThis.fetch,
+  options: { declareMcpApps?: boolean } = {},
 ): Promise<McpSession> {
   const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
     fetch: async (url, init) => {
@@ -43,7 +44,19 @@ export async function connectMcp(
       return fetchImpl(url, { ...init, headers });
     },
   });
-  const client = new Client({ name: "kiro-remote-e2e", version: "0.0.0" });
+  // A 2025-era client declares in `initialize`, which /mcp cannot see: it is listed the 19 either way.
+  const client = new Client(
+    { name: "kiro-remote-e2e", version: "0.0.0" },
+    options.declareMcpApps
+      ? {
+          capabilities: {
+            extensions: {
+              "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] },
+            },
+          } as never,
+        }
+      : {},
+  );
   await client.connect(transport);
   return {
     async listToolNames() {

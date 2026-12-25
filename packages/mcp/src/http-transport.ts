@@ -28,9 +28,11 @@ import type { ToolClient } from "./client.ts";
 import {
   createMcpServerFactory,
   type Logger,
+  type McpAppsOptions,
   type McpServerFactoryDeps,
   silentLogger,
 } from "./server.ts";
+import { sessionsPage } from "./view/page-file.ts";
 
 /**
  * How 2025-era traffic is served: "stateless" answers each request from a
@@ -54,9 +56,15 @@ const STREAMING_METHODS: ReadonlySet<string> = new Set(["subscriptions/listen"])
 const PRINCIPAL_KEY = "principal";
 
 export interface HttpTransportDeps
-  extends Pick<McpServerFactoryDeps, "instructions" | "extensions" | "tasks" | "apps"> {
+  extends Pick<McpServerFactoryDeps, "instructions" | "extensions" | "tasks"> {
   client: ToolClient;
   logger?: Logger;
+  /**
+   * The view. Absent, `/mcp` offers it to a client that declares MCP Apps, with the page of
+   * {@link sessionsPage}, which the API's bundle replaces with the finished page. `false` offers
+   * none (tests of the server as it was); an object replaces the page (tests).
+   */
+  apps?: McpAppsOptions | false;
 }
 
 /**
@@ -137,7 +145,7 @@ export function createHttpTransportHandler(deps: HttpTransportDeps): McpTranspor
       ...(deps.instructions !== undefined ? { instructions: deps.instructions } : {}),
       ...(deps.extensions ? { extensions: deps.extensions } : {}),
       ...(deps.tasks ? { tasks: deps.tasks } : {}),
-      ...(deps.apps ? { apps: deps.apps } : {}),
+      ...(deps.apps === false ? {} : { apps: deps.apps ?? { page: sessionsPage } }),
       principal: (ctx) => ctx.authInfo?.extra?.[PRINCIPAL_KEY] as Principal,
     }),
     {

@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQFS6SWETEV2S55BFB5HR3M
+subject: qmyh1vqv
+type: assigned
+at: 2026-12-25T20:55:20Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: agent@kiro-remote.invalid
+data:
+  set:
+    - agent@kiro-remote.invalid

@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQFS5T75Y361RA2ZG1B37AZ
+subject: qmyh1vqv
+type: unlinked
+at: 2026-12-25T20:55:19Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: agent@kiro-remote.invalid
+data:
+  to: zrrvk5f1
+  rel: depends-on

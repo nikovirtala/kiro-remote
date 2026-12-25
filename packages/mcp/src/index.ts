@@ -90,7 +90,7 @@ export {
   silentLogger,
 } from "./server.ts";
 export { loadSkillCatalog, SKILLS_CACHE_HINT } from "./skills.ts";
-export { localPrincipal, type RunStdioDeps, runStdio } from "./stdio.ts";
+export { createStdioFactory, localPrincipal, type RunStdioDeps, runStdio } from "./stdio.ts";
 export {
   TASK_POLL_INTERVAL_MS,
   TASK_TTL_MS,
@@ -119,3 +119,4 @@ export {
   type ToolResult,
   toolListEntries,
 } from "./tools.ts";
+export { sessionsPage } from "./view/page-file.ts";
