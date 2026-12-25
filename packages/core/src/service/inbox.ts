@@ -23,7 +23,7 @@ export type DrainResult =
   | { status: "busy" }
   /** Items are pending but none is due yet (debounce). */
   | { status: "not_due"; nextDueAt: string }
-  /** The optimistic lock on META (or the item claim) was lost to a concurrent writer. */
+  /** The optimistic lock on META (or the item claim) was lost to a concurrent writer or a delete. */
   | { status: "contended" }
   /** The caller already has the maximum number of running sessions. */
   | { status: "limit"; running: number; limit: number }
@@ -98,8 +98,15 @@ export async function drainInbox(deps: DrainDeps, sessionId: string): Promise<Dr
 
   // The optimistic lock: bump META's version from the value we read. Anything
   // that changed the session since (a turn starting, a manual prompt) wins.
+  // A session that was deleted since the read answers `deleted` (or `missing`), and nothing was
+  // written: the drain lost to the delete like it loses to any other writer. It claims nothing and
+  // sends no wake prompt; the delete drops the items (the bridge's `dropPending`), and a later drain
+  // finds the session deleted and drops them too.
   try {
-    await deps.repo.updateSession(sessionId, session.version, {});
+    const write = await deps.repo.updateSession(sessionId, session.version, {});
+    if (write === "deleted" || write === "missing") {
+      return { status: "contended" };
+    }
   } catch (err) {
     if (err instanceof ConcurrentModificationError) {
       return { status: "contended" };

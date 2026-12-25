@@ -1598,7 +1598,12 @@ export class LambdaConsumer {
       return true;
     }
     if (source === "webhook") {
-      await this.repo.patchSession(id, { closeAfterQueue: true });
+      const { result } = await this.repo.patchSession(id, { closeAfterQueue: true });
+      if (result !== "written") {
+        // Deleted (or gone) since the read: nothing is deferred, and the delete finishes as for a
+        // redelivered one.
+        return true;
+      }
       this.logger.info("auto_close_deferred_queue", { sessionId: id, queued: open.length });
       await this.settler.drainQueue(id);
       return false;

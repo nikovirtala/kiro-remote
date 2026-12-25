@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQEB7JZ4M02C9V3VHZJ1GD9
+subject: fk4btfex
+type: closed
+at: 2026-12-25T20:30:13Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "drainInbox returns contended when updateSession answers deleted or missing (inbox.ts), tested in packages/core/test/drain-inbox.test.ts by deleting the session between the drain's read and its bump: no command on the queue, no claimed item. sendPrompt throws SessionNotFoundError when the bump answers deleted or missing (a retry whose first run stored its prompt hears what became of it), tested in the same file: no command, no stored prompt. Callers are covered in packages/github/test/consumer.test.ts and packages/bridge/test/settle-deleted-race.test.ts."
+data:
+  resolution: done
