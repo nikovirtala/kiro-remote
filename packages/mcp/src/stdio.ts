@@ -8,12 +8,14 @@
  * REST API still enforces authorization authoritatively server-side.
  */
 
+import type { McpServerFactory } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import type { Principal } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "./client.ts";
 import type { Keychain } from "./keychain.ts";
 import { createMcpServerFactory, type Logger, silentLogger } from "./server.ts";
 import { decodeTokenForDisplay } from "./token-provider.ts";
+import { sessionsPage } from "./view/page-file.ts";
 
 export interface RunStdioDeps {
   client: ToolClient;
@@ -47,16 +49,26 @@ export async function localPrincipal(keychain: Keychain): Promise<Principal> {
   return { sub: who.sub ?? "", clientId: stored.clientId, scopes: normalized };
 }
 
+/**
+ * The server factory that `kiro-remote mcp` serves: the shared factory with the caller the
+ * keychain holds and the view on, for a client that declares MCP Apps. The page is built when
+ * it is read and not when the server starts.
+ */
+export async function createStdioFactory(deps: RunStdioDeps): Promise<McpServerFactory> {
+  const logger = deps.logger ?? silentLogger;
+  const principal = await localPrincipal(deps.keychain);
+  return createMcpServerFactory({
+    client: deps.client,
+    logger,
+    principal: () => principal,
+    apps: { page: sessionsPage },
+  });
+}
+
 /** Serve the MCP server over stdio until the transport closes. */
 export async function runStdio(deps: RunStdioDeps): Promise<void> {
   const logger = deps.logger ?? silentLogger;
-  const principal = await localPrincipal(deps.keychain);
-  serveStdio(
-    createMcpServerFactory({
-      client: deps.client,
-      logger,
-      principal: () => principal,
-    }),
-    { onerror: (err) => logger.error("stdio transport error", { message: err.message }) },
-  );
+  serveStdio(await createStdioFactory(deps), {
+    onerror: (err) => logger.error("stdio transport error", { message: err.message }),
+  });
 }

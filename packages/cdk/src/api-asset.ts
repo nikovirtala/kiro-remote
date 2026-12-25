@@ -35,7 +35,7 @@ const OUT_DIR = join(here, "..", ".api-bundle");
  * {@link Code} asset pointing at that directory. The handler is `index.handler`.
  *
  * esbuild's synchronous API cannot run plugins, and the bundle needs one (it
- * embeds the MCP skills, see embed-skills.ts), while the CDK app wants its asset
+ * embeds the MCP skills and the sessions page, see embed-skills.ts and embed-page.ts), while the CDK app wants its asset
  * at once. So the bundle is built by bundle-api.ts in a child process, which uses
  * the asynchronous API, and this call waits for it.
  */

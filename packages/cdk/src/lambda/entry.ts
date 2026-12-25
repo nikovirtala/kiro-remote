@@ -22,19 +22,13 @@
  */
 
 import { buildContextFromEnv, createHandler } from "@nikovirtala/kiro-remote-api";
-import { createHttpTransportHandler, InProcessClient } from "@nikovirtala/kiro-remote-mcp";
+import { assembleMcp } from "./mcp.ts";
 
 // Build the context first WITHOUT mcp so we can reuse its service/repo/version
 // resolver when constructing the in-process MCP client, then plug the transport
 // back in (ctx.mcp is optional, so a second assembly would be wasteful).
 const base = buildContextFromEnv();
 
-const mcpClient = new InProcessClient({
-  service: base.service,
-  repo: base.repo,
-  kiroCliVersion: base.kiroCliVersion,
-});
-
-const ctx = { ...base, mcp: createHttpTransportHandler({ client: mcpClient }) };
+const ctx = { ...base, mcp: assembleMcp(base) };
 
 export const handler = createHandler(ctx);

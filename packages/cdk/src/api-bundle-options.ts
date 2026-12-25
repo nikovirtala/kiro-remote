@@ -4,6 +4,7 @@
  */
 
 import type { BuildOptions } from "esbuild";
+import { embedPagePlugin } from "./embed-page.ts";
 import { embedSkillsPlugin } from "./embed-skills.ts";
 
 /**
@@ -25,8 +26,9 @@ export function apiBundleOptions(): BuildOptions {
     // AWS SDK v3, so keep @aws-sdk/* external.
     external: ["@aws-sdk/*"],
     // The MCP skills are files of the mcp package; the bundle has no folder
-    // beside it to read them from, so they are embedded as strings.
-    plugins: [embedSkillsPlugin()],
+    // beside it to read them from, so they are embedded as strings. The sessions
+    // page is built here, and the bundle holds it as a string without esbuild.
+    plugins: [embedSkillsPlugin(), embedPagePlugin()],
     logLevel: "warning",
   };
 }

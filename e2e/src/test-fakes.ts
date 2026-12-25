@@ -13,6 +13,7 @@ import { HttpClientError, TOOL_NAMES } from "@nikovirtala/kiro-remote-mcp";
 import type { McpSession, ToolCallResult } from "./mcp-client.ts";
 import type { HarnessDeps } from "./steps.ts";
 import type { TasksCall, TasksOutcome, TasksSession } from "./tasks-client.ts";
+import type { ViewSession } from "./view-client.ts";
 
 export const FAKE_TOKEN = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ1MSJ9.fake-signature";
 
@@ -70,6 +71,8 @@ export function discoveryFetch(base: string, over: DiscoveryOverrides = {}): typ
 }
 
 export interface FakeKiroOptions {
+  /** What the session view's client sees: a server that does not offer the view, lists the page, or serves another page. */
+  view?: { noViewTools?: boolean; listsPage?: boolean; page?: string };
   /** The launch turn ends in turn.failed instead of a message. */
   failLaunchTurn?: boolean;
   /** tools/list omits one tool. */
@@ -323,6 +326,23 @@ export class FakeKiro {
    * answers with a task that settles once the turn's script has run out; other
    * tools are not used through it.
    */
+  view(): ViewSession {
+    const view = this.opts.view ?? {};
+    const page = view.page ?? "<!doctype html><html><body>sessions</body></html>";
+    return {
+      toolNames: async (declares) =>
+        declares && !view.noViewTools
+          ? [...TOOL_NAMES, "kiro_show_sessions", "kiro_view_activity"]
+          : [...TOOL_NAMES],
+      resourceUris: async () => [
+        "skill://kiro-remote-sessions/SKILL.md",
+        ...(view.listsPage ? ["ui://kiro-remote/sessions.html"] : []),
+      ],
+      readResource: async (uri) => ({ uri, mimeType: "text/html;profile=mcp-app", text: page }),
+      callTool: async () => ({ isError: true, text: "session not found: x" }),
+    };
+  }
+
   tasks(): TasksSession {
     /** A task for `turnId` that settles once the session's script has run out. */
     const taskFor = (sessionId: string, turnId: string): TasksCall => ({
@@ -454,6 +474,7 @@ export function throwingDeps(): Partial<HarnessDeps> {
     inspectorRun: boom("inspectorRun"),
     obtainToken: boom("obtainToken"),
     connectMcp: boom("connectMcp"),
+    connectView: boom("connectView"),
     rest: boom("rest"),
     sleep: boom("sleep"),
     progress: () => {},
@@ -486,6 +507,7 @@ export function fakeDeps(
       scopes: ["sessions:read", "sessions:write", "sessions:delete"],
     }),
     connectMcp: async () => kiro.mcp(),
+    connectView: () => kiro.view(),
     connectTasks: () => kiro.tasks(),
     rest: () => kiro.rest(),
     now: () => t,

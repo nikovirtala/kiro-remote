@@ -22,6 +22,7 @@ import type { Report } from "./report.ts";
 import type { Step } from "./runner.ts";
 import { type EventLike, type EventPage, waitForTurn } from "./settle.ts";
 import type { TasksSession } from "./tasks-client.ts";
+import type { ViewSession } from "./view-client.ts";
 
 /** Everything the steps reach the outside world through (faked in unit tests). */
 export interface HarnessDeps {
@@ -34,7 +35,13 @@ export interface HarnessDeps {
    */
   inspectorRun(baseUrl: string, call: InspectorCall): Promise<string>;
   obtainToken(baseUrl: string): Promise<ObtainedToken>;
-  connectMcp(baseUrl: string, tokens: TokenProvider): Promise<McpSession>;
+  connectMcp(
+    baseUrl: string,
+    tokens: TokenProvider,
+    options?: { declareMcpApps?: boolean },
+  ): Promise<McpSession>;
+  /** A 2026-07-28 client of `<baseUrl>/mcp` that declares MCP Apps, or not, as each call says. */
+  connectView(baseUrl: string, tokens: TokenProvider): ViewSession;
   /** A client of `<baseUrl>/mcp` that declares the Tasks extension (the extension's own requester). */
   connectTasks(baseUrl: string, tokens: TokenProvider): TasksSession;
   rest(baseUrl: string, tokens: TokenProvider): KiroRemoteClient;
@@ -524,6 +531,68 @@ const mcpTools: Step<HarnessContext> = {
     const models = await callOk(mcp, "kiro_list_models", {});
     const modelCount = list(models, "models", "kiro_list_models").length;
     return { toolCount: names.length, activeSessionCount, modelCount };
+  },
+};
+
+/** The two tools of the session view, after the 19. */
+const VIEW_TOOLS = ["kiro_show_sessions", "kiro_view_activity"] as const;
+const SESSIONS_PAGE_URI = "ui://kiro-remote/sessions.html";
+const PAGE_TYPE = "text/html;profile=mcp-app";
+
+const mcpView: Step<HarnessContext> = {
+  id: "mcp-view",
+  name: "MCP session view: 21 tools for a client with MCP Apps, 19 for the rest, and the page",
+  requires: ["baseUrl"],
+  needs: ["login"],
+  async run(ctx) {
+    const view = ctx.deps.connectView(baseOf(ctx), tokensOf(ctx));
+
+    // 2026-07-28, declares MCP Apps: the 19 and the two tools of the view, in that order.
+    const withApps = await view.toolNames(true);
+    assertToolSet(withApps.slice(0, TOOL_NAMES.length), "tools/list (declares MCP Apps)");
+    if (
+      withApps.length !== TOOL_NAMES.length + VIEW_TOOLS.length ||
+      VIEW_TOOLS.some((name, i) => withApps[TOOL_NAMES.length + i] !== name)
+    ) {
+      throw new Error(
+        `tools/list for a client that declares MCP Apps: expected the 19 and ${VIEW_TOOLS.join(", ")}, got ${withApps.length} tools`,
+      );
+    }
+
+    // 2026-07-28, does not declare it: the 19.
+    assertToolSet(await view.toolNames(false), "tools/list (does not declare MCP Apps)");
+
+    // 2025 era, declares it in `initialize`: /mcp cannot see that, and lists the 19.
+    const legacy = await ctx.deps.connectMcp(baseOf(ctx), tokensOf(ctx), {
+      declareMcpApps: true,
+    });
+    try {
+      assertToolSet(await legacy.listToolNames(), "tools/list (2025 era, declares MCP Apps)");
+    } finally {
+      await legacy.close();
+    }
+
+    // The page is read by its address and is not listed.
+    const uris = await view.resourceUris();
+    if (uris.includes(SESSIONS_PAGE_URI)) {
+      throw new Error("resources/list names the sessions page");
+    }
+    const page = await view.readResource(SESSIONS_PAGE_URI);
+    if (page.uri !== SESSIONS_PAGE_URI || page.mimeType !== PAGE_TYPE) {
+      throw new Error(`resources/read gave ${page.uri} as ${page.mimeType}`);
+    }
+    if (!/^<!doctype html>/i.test(page.text) || !page.text.includes("</html>")) {
+      throw new Error("the sessions page is not one HTML document");
+    }
+
+    // The page's read is wired: a session that is not there is "not found".
+    const missing = await view.callTool("kiro_view_activity", {
+      sessionId: `e2e-${ctx.deps.runId}-none`,
+    });
+    if (!missing.isError || !/not found/i.test(missing.text)) {
+      throw new Error("kiro_view_activity of a missing session did not answer not found");
+    }
+    return { toolCount: withApps.length, pageBytes: page.text.length };
   },
 };
 
@@ -2362,6 +2431,7 @@ export const STEPS: readonly Step<HarnessContext>[] = [
   mcpModernTools,
   login,
   mcpTools,
+  mcpView,
   mcpLaunch,
   mcpLaunchTurn,
   mcpFollowup,

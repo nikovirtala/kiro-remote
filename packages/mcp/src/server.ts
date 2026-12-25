@@ -124,8 +124,12 @@ export interface BuildMcpServerOptions {
 
 /** What turns the view on. */
 export interface McpAppsOptions {
-  /** The page `resources/read` serves at {@link SESSIONS_PAGE_URI}: one HTML document. */
-  page: string;
+  /**
+   * The page `resources/read` serves at {@link SESSIONS_PAGE_URI}: one HTML document, or
+   * what gives it. A function is called when the page is read and not before, so a server
+   * that builds the page (stdio, from source) does not build it for a client that never asks.
+   */
+  page: string | (() => string);
 }
 
 /**
@@ -213,7 +217,10 @@ export interface McpServerFactoryDeps {
   extensions?: () => Promise<readonly McpExtension[]>;
   /** Replaces the Tasks extension's defaults (tests). */
   tasks?: TasksExtensionOptions;
-  /** Turns the view on. Off by default, and no transport turns it on. */
+  /**
+   * The view: the app tools for a client that declared MCP Apps, and the page. Both transports
+   * pass it (stdio from stdio.ts, /mcp from the API's entry). Absent, the server has neither.
+   */
   apps?: McpAppsOptions;
 }
 

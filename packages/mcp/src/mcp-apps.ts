@@ -101,12 +101,20 @@ export function appToolMeta(
   };
 }
 
+/**
+ * The `_meta` of a tool that only the page calls: it is hidden from the model and
+ * names no page, since the page is named by the tool that opens it and by no other.
+ */
+export function appOnlyToolMeta(): Record<string, unknown> {
+  return { ui: { visibility: ["app"] } };
+}
+
 /** What {@link McpAppsPage} serves. */
 export interface McpAppsPageOptions {
   /** The page's address, `ui://...`. */
   uri: string;
-  /** The page: one HTML document. */
-  html: string;
+  /** The page: one HTML document, or what gives it when it is read (not before). */
+  html: string | (() => string);
   /** How long a client may reuse a read, and who may share it. */
   cacheHint?: { ttlMs: number; cacheScope: "public" | "private" };
 }
@@ -116,7 +124,9 @@ export interface McpAppsPageOptions {
  *
  * The page is served by `resources/read`, and left out of `resources/list`: the
  * SDK lists everything registered with it, so a handler in front of the list
- * removes the page's entry. Attach it only on a server that offers the view.
+ * removes the page's entry. The extension is declared in the answers to `initialize`
+ * and `server/discover` of a client that declared it, and in no other. Attach it only
+ * on a server that offers the view.
  */
 export class McpAppsPage implements McpExtension {
   readonly #options: McpAppsPageOptions;
@@ -131,7 +141,11 @@ export class McpAppsPage implements McpExtension {
       "mcp-apps-page",
       uri,
       { mimeType: MCP_APPS_MIME_TYPE, ...(cacheHint ? { cacheHint } : {}) },
-      async () => ({ contents: [{ uri, mimeType: MCP_APPS_MIME_TYPE, text: html }] }),
+      async () => ({
+        contents: [
+          { uri, mimeType: MCP_APPS_MIME_TYPE, text: typeof html === "function" ? html() : html },
+        ],
+      }),
     );
     // In front of the SDK's list: it names every registered resource.
     mcp.server.use("resources/list", async (request, ctx, next) => {
@@ -140,6 +154,33 @@ export class McpAppsPage implements McpExtension {
         ? { ...result, resources: result.resources.filter((r) => r.uri !== uri) }
         : result;
     });
-    mcp.server.registerCapabilities({ extensions: { [MCP_APPS_EXTENSION_ID]: {} } } as never);
+    // The extension is declared to a client that declared it, and to no other: what a client
+    // that does not use MCP Apps is answered stays what it was (SV-2).
+    const declare = <T extends { capabilities?: unknown }>(result: T): T => {
+      const capabilities = (isRecord(result.capabilities) ? result.capabilities : {}) as Record<
+        string,
+        unknown
+      >;
+      const extensions = isRecord(capabilities.extensions) ? capabilities.extensions : {};
+      return {
+        ...result,
+        capabilities: {
+          ...capabilities,
+          extensions: { ...extensions, [MCP_APPS_EXTENSION_ID]: {} },
+        },
+      };
+    };
+    // `initialize` carries the client's capabilities in its parameters (2025 era), and the
+    // server has not recorded them yet while it answers.
+    mcp.server.use("initialize", async (request, ctx, next) => {
+      const result = (await next(request, ctx)) as { capabilities?: unknown };
+      const asked = (request.params as { capabilities?: unknown } | undefined)?.capabilities;
+      return declaresMcpApps(asked) ? declare(result) : result;
+    });
+    // `server/discover` (2026-07-28) carries them in the request's envelope.
+    mcp.server.use("server/discover", async (request, ctx, next) => {
+      const result = (await next(request, ctx)) as { capabilities?: unknown };
+      return clientDeclaresMcpApps(mcp.server, ctx) ? declare(result) : result;
+    });
   }
 }

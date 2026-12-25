@@ -184,9 +184,16 @@ describe("the two TypeScript projects of this package", () => {
 
   it("the package's own does not take in the page's files, which need the DOM", () => {
     const main = files([]);
-    expect(main.some((f) => f.includes("/src/view/") && !f.includes("/src/view/actions/"))).toBe(
-      false,
-    );
+    // The server asks for the built page (page-file.ts, build.ts): Node only, no DOM.
+    const forServer = ["/src/view/page-file.ts", "/src/view/build.ts"];
+    expect(
+      main.some(
+        (f) =>
+          f.includes("/src/view/") &&
+          !f.includes("/src/view/actions/") &&
+          !forServer.some((s) => f.endsWith(s)),
+      ),
+    ).toBe(false);
     expect(main.some((f) => f.endsWith("/src/server.ts"))).toBe(true);
   });
 

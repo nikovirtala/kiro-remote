@@ -15,7 +15,7 @@ The server also offers a skill, `kiro-remote-sessions`, through the MCP Skills e
 
 Optionally, GitHub activity on a pull request the agent opened (merged, closed, changes requested, a comment from you, failing checks) can wake the session with a new turn: see [GitHub wake](./docs/github.md).
 
-You deploy it once into your own AWS account. After that, you (and the MCP clients you authorize) can do all of the above either over the REST API or through the 19 MCP tools. Both MCP transports expose the same tools.
+You deploy it once into your own AWS account. After that, you (and the MCP clients you authorize) can do all of the above either over the REST API or through the 19 MCP tools. A client that declares MCP Apps gets two more, 21 in all, over stdio and on `/mcp` with the 2026-07-28 protocol, and a 2025-era client over `/mcp` gets 19 whatever it declares (see [the session view](./docs/mcp.md#the-session-view-two-more-tools-for-clients-with-mcp-apps)).
 
 Remote MCP clients connect to `<host>/mcp` over Streamable HTTP and sign in through the bundled OAuth 2.1 facade (Dynamic Client Registration is supported, which is what a client's "Register automatically" option uses). Both the 2025 and the 2026-07-28 MCP protocol eras are served. Local clients can run the stdio `kiro-remote mcp` command instead. See [Using the MCP server](./docs/mcp.md).
 

@@ -435,6 +435,14 @@ other than that token file.
 - `mcp-tools`: The MCP SDK client connects over Streamable HTTP with that token.
   `tools/list` returns the 19 tools, and `kiro_capabilities` and
   `kiro_list_models` return their result shapes.
+- `mcp-view`: The session view, with the same token. A 2026-07-28 request that
+  declares MCP Apps (`io.modelcontextprotocol/ui` with `text/html;profile=mcp-app`)
+  lists the 19 tools and then `kiro_show_sessions` and `kiro_view_activity`; the
+  same request without the declaration lists exactly the 19, and so does the
+  SDK client of the 2025 era that declares it in `initialize`. `resources/list`
+  does not name `ui://kiro-remote/sessions.html`, `resources/read` of it gives one
+  HTML document of type `text/html;profile=mcp-app`, and `kiro_view_activity` of a
+  session that does not exist answers "not found". It needs no repo.
 - `mcp-launch`: `kiro_launch_session` on the repo returns a session id and the
   first turn's id.
   `kiro_get_session` returns it and `kiro_list_sessions` lists it.
@@ -586,3 +594,24 @@ basic-host names its sandbox's port in its build; the script builds the copy for
 
 `KIRO_REMOTE_SCREENSHOTS=<folder>` also writes the screenshots (five states of a session and three
 of the list: full, empty and with more to load; wide and phone, light and dark) into the folder.
+
+## The session view turned on
+
+The view (the two tools of [`docs/mcp.md`](mcp.md#the-session-view-two-more-tools-for-clients-with-mcp-apps) and the page) is tested as it is served, with no option set by the test:
+
+| Test                                                                            | What it shows                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/mcp/src/view/wire-contract.test.ts`                                   | The page's copy of the contract and the server's `ViewActivity` are the same type, optional fields included (a renamed field fails it). It is checked by `tsc` (`pnpm build`)                                                                  |
+| `packages/mcp/test/view-activity.test.ts`                                       | Both tools over `/mcp` and over stdio (through the REST router) on the real service in memory: the page's decoder reads the answers, an answer that fills 120,000 characters, "not found", scopes, Tasks                                       |
+| `packages/mcp/test/mcp-apps.test.ts`                                            | The four rows of the table in design section 5.2 on `createHttpTransportHandler` and `createStdioFactory`; a declared page type that is not the page's gives 19; the bytes a client without MCP Apps is answered, against `off-reference.json` |
+| `packages/cdk/src/api-bundle.test.ts`                                           | The bundle built with the deploy's options holds the finished page and no esbuild; its API handler, with a signed-in caller over a fake store, lists 21 or 19 tools, serves the page and lists nothing of it                                   |
+| `packages/mcp/test/page-lazy.test.ts`                                           | The page is built when `resources/read` asks and not before, on stdio and on `/mcp` (a server that builds it at every start fails it)                                                                                                          |
+| `packages/mcp/test/browser/session-view.test.ts`                                | basic-host against the real server (the stdio factory behind a stateful HTTP front, since basic-host speaks the 2025 protocol): the list of sessions, opening one and going back, a turn that runs and ends, a session that is not found       |
+| `e2e/src/view-client.test.ts`, and the step `mcp-view` in `e2e/src/run.test.ts` | The live harness's step: 21 tools for a 2026-07-28 client with MCP Apps, 19 for one without and for a 2025-era one, the page read and not listed. The step itself only runs against a deployment                                               |
+
+The browser tests (`session-page.test.ts` and `session-view.test.ts`) share basic-host's ports,
+so vitest runs the files of `test/browser` one after the other. They are run as above:
+
+```bash
+mise exec -- pnpm --filter @nikovirtala/kiro-remote-mcp test test/browser
+```

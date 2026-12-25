@@ -33,6 +33,7 @@ import {
   TURN_TIMEOUT_MS,
 } from "./steps.ts";
 import { connectTasks } from "./tasks-client.ts";
+import { connectView } from "./view-client.ts";
 
 /** The result of a harness run (used by the CLI exit code and tests). */
 export interface RunHarnessResult {
@@ -53,7 +54,8 @@ function realDeps(progress: (line: string) => void): HarnessDeps {
         login: () => defaultLogin(u, keychain),
       });
     },
-    connectMcp: (u, t) => connectMcp(u, t),
+    connectMcp: (u, t, options) => connectMcp(u, t, globalThis.fetch, options),
+    connectView: (u, t) => connectView(u, t),
     connectTasks: (u, t) => connectTasks(u, t),
     rest: (u, t) => new HttpClient({ baseUrl: u, tokens: t, fetch: nodeFetch }),
     now: () => Date.now(),

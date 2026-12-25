@@ -1,3 +1,4 @@
+import { TOOL_NAMES } from "@nikovirtala/kiro-remote-mcp";
 import { describe, expect, it } from "vitest";
 import type { RunReport, StepStatus } from "./report.ts";
 import { runHarness } from "./run.ts";
@@ -14,6 +15,7 @@ const STEP_IDS = [
   "mcp-modern-tools",
   "login",
   "mcp-tools",
+  "mcp-view",
   "mcp-launch",
   "mcp-launch-turn",
   "mcp-followup",
@@ -164,6 +166,51 @@ describe("runHarness", () => {
     const { report, exitCode } = await runHarness({ env: ENV, deps });
     expect(step(report, "mcp-modern-tools").status).toBe("failed");
     expect(exitCode).toBe(1);
+  });
+
+  it("(d6) the view step passes when both lists and the page are right, and needs no repo", async () => {
+    const kiro = new FakeKiro();
+    const { report } = await runHarness({
+      env: { KIRO_REMOTE_URL: BASE },
+      deps: fakeDeps(BASE, kiro),
+    });
+    expect(step(report, "mcp-view").status).toBe("passed");
+  });
+
+  it("(d7) the view step fails for a client with MCP Apps that is not listed the two tools", async () => {
+    const kiro = new FakeKiro({ view: { noViewTools: true } });
+    const { report, exitCode } = await runHarness({ env: ENV, deps: fakeDeps(BASE, kiro) });
+    expect(step(report, "mcp-view").status).toBe("failed");
+    expect(step(report, "mcp-view").reason).toContain("kiro_show_sessions");
+    expect(exitCode).toBe(1);
+  });
+
+  it("(d8) the view step fails when resources/list names the page or the page is not a document", async () => {
+    for (const [view, reason] of [
+      [{ listsPage: true }, "names the sessions page"],
+      [{ page: "plain text" }, "not one HTML document"],
+    ] as const) {
+      const { report } = await runHarness({
+        env: ENV,
+        deps: fakeDeps(BASE, new FakeKiro({ view }), {}),
+      });
+      expect(step(report, "mcp-view").status).toBe("failed");
+      expect(step(report, "mcp-view").reason).toContain(reason);
+    }
+  });
+
+  it("(d9) the view step fails when a client without MCP Apps is listed more than the 19", async () => {
+    const kiro = new FakeKiro();
+    const fake = fakeDeps(BASE, kiro);
+    const deps = fakeDeps(BASE, kiro, {
+      connectView: (...args) => {
+        const real = fake.connectView?.(...args);
+        if (!real) throw new Error("no fake");
+        return { ...real, toolNames: async () => [...TOOL_NAMES, "kiro_show_sessions"] };
+      },
+    });
+    const { report } = await runHarness({ env: ENV, deps });
+    expect(step(report, "mcp-view").status).toBe("failed");
   });
 
   it("(d5) the two Inspector steps ask for the era and the check they name", async () => {

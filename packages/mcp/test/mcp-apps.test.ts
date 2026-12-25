@@ -4,12 +4,14 @@
  * Clients here are the real SDK clients, so the table of the design (section 5.2)
  * is checked against what the SDK puts on the wire and keeps in the server:
  *
- *   2026-07-28, declares MCP Apps   /mcp and stdio   the longer list
+ *   2026-07-28, declares MCP Apps   /mcp and stdio   the 21 tools
  *   2026-07-28, does not            /mcp and stdio   the 19
  *   2025 era over /mcp                               the 19 (the server cannot see `initialize`)
- *   2025 era over stdio             declares / not   the longer list / the 19
+ *   2025 era over stdio             declares / not   the 21 / the 19
  *
- * With the switch off (the default), the server is byte for byte what it was.
+ * The four rows run on the servers as they are served (`createHttpTransportHandler` and
+ * `createStdioFactory`, no option of the view set by the test). A page that a test hands in
+ * (`APPS`) is for the tests of what is served at the page's address.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -36,7 +38,9 @@ import {
 } from "../src/mcp-apps.ts";
 import { createMcpServerFactory, listTools } from "../src/server.ts";
 import { SKILLS_CACHE_HINT } from "../src/skills.ts";
+import { createStdioFactory } from "../src/stdio.ts";
 import { APP_TOOL_DEFS, SESSIONS_PAGE_URI, TOOL_NAMES } from "../src/tools.ts";
+import { buildSessionsPage } from "../src/view/build.ts";
 import {
   buildInProcess,
   type InProcHarness,
@@ -46,6 +50,7 @@ import {
   seamFetch,
 } from "./helpers.ts";
 import { captureOffReference, clientCapabilities } from "./off-reference.ts";
+import { keychainFor } from "./view-world.ts";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const PAGE = "<!doctype html><title>sessions</title><p>a page that is handed in</p>";
@@ -59,28 +64,40 @@ if (process.env.UPDATE_TOOLS_LIST_FIXTURE === "1") {
 }
 const appsList = JSON.parse(readFileSync(APPS_FIXTURE, "utf8"));
 const NINETEEN = TOOL_NAMES;
-const NINETEEN_PLUS = [...TOOL_NAMES, "kiro_show_sessions"];
+const TWENTY_ONE = [...TOOL_NAMES, "kiro_show_sessions", "kiro_view_activity"];
 
 type Caps = Record<string, unknown>;
 type Wire = { kind: "http" | "stdio"; era: "2026-07-28" | "2025" };
+/** How the server is built: as it is served, with a page handed in, or without the view. */
+type View = "default" | "page" | "off";
 
 /** A client of the SDK that sends what a host of this kind sends, connected over this transport. */
 async function connect(
   wire: Wire,
   caps: Caps,
-  opts: { apps?: boolean; who?: ReturnType<typeof principal>; h?: InProcHarness } = {},
+  opts: {
+    /** `true` and `false` stand for "page" and "off". */
+    apps?: boolean;
+    view?: View;
+    who?: ReturnType<typeof principal>;
+    h?: InProcHarness;
+  } = {},
 ) {
   const h = opts.h ?? buildInProcess({ ids: ["sess-1", "cmd-1"] });
   const who = opts.who ?? principal();
-  const on = opts.apps ?? true;
+  const view: View = opts.view ?? (opts.apps === false ? "off" : "page");
   const seen: { version: string | null; method: string | null }[] = [];
   const closers: Array<() => Promise<unknown>> = [];
 
-  const factory = createMcpServerFactory({
-    client: h.client,
-    principal: () => who,
-    ...(on ? { apps: APPS } : {}),
-  });
+  const factory =
+    view === "default"
+      ? await createStdioFactory({ client: h.client, keychain: await keychainFor(who) })
+      : createMcpServerFactory({
+          client: h.client,
+          principal: () => who,
+          ...(view === "page" ? { apps: APPS } : {}),
+        });
+  const httpApps = view === "default" ? {} : { apps: view === "page" ? APPS : (false as const) };
 
   if (wire.era === "2026-07-28") {
     const client = new ClientV2({ name: "apps-host", version: "0.0.0" }, {
@@ -88,10 +105,7 @@ async function connect(
       versionNegotiation: { mode: { pin: "2026-07-28" } },
     } as never);
     if (wire.kind === "http") {
-      const handler = createHttpTransportHandler({
-        client: h.client,
-        ...(on ? { apps: APPS } : {}),
-      });
+      const handler = createHttpTransportHandler({ client: h.client, ...httpApps });
       const seam = seamFetch(handler, who);
       await client.connect(
         new StreamableHTTPClientTransportV2(new URL("https://seam.test/mcp"), {
@@ -120,7 +134,7 @@ async function connect(
     { capabilities: caps as never },
   );
   if (wire.kind === "http") {
-    const handler = createHttpTransportHandler({ client: h.client, ...(on ? { apps: APPS } : {}) });
+    const handler = createHttpTransportHandler({ client: h.client, ...httpApps });
     await client.connect(
       new StreamableHTTPClientTransportV1(new URL("https://seam.test/mcp"), {
         fetch: seamFetch(handler, who),
@@ -196,14 +210,15 @@ describe("the declaration the server counts", () => {
   });
 });
 
-describe("the four rows of the table, with the view on", () => {
+describe("the four rows of the table (section 5.2), on the servers as they are served", () => {
   const declares = clientCapabilities(true);
+  const real = { view: "default" } as const;
 
   for (const kind of ["http", "stdio"] as const) {
-    it(`2026-07-28 over ${kind}, declares MCP Apps: the longer list`, async () => {
-      const { client, seen, close } = await connect({ kind, era: "2026-07-28" }, declares);
+    it(`row 1: 2026-07-28 over ${kind}, declares MCP Apps: the 21`, async () => {
+      const { client, seen, close } = await connect({ kind, era: "2026-07-28" }, declares, real);
       const list = await client.listTools();
-      expect(names(list)).toEqual(NINETEEN_PLUS);
+      expect(names(list)).toEqual(TWENTY_ONE);
       expect(listed(list)).toEqual(appsList);
       if (kind === "http") {
         // The client spoke 2026-07-28 and declared it per request: the envelope is what the server read.
@@ -214,8 +229,8 @@ describe("the four rows of the table, with the view on", () => {
       await close();
     });
 
-    it(`2026-07-28 over ${kind}, does not declare it: the 19`, async () => {
-      const { client, close } = await connect({ kind, era: "2026-07-28" }, {});
+    it(`row 2: 2026-07-28 over ${kind}, does not declare it: the 19`, async () => {
+      const { client, close } = await connect({ kind, era: "2026-07-28" }, {}, real);
       const list = await client.listTools();
       expect(names(list)).toEqual(NINETEEN);
       expect(listed(list)).toEqual(plainList);
@@ -223,56 +238,96 @@ describe("the four rows of the table, with the view on", () => {
     });
 
     it(`2026-07-28 over ${kind}, declares another mime type: the 19`, async () => {
-      const { client, close } = await connect({ kind, era: "2026-07-28" }, OTHER_TYPE);
+      const { client, close } = await connect({ kind, era: "2026-07-28" }, OTHER_TYPE, real);
       expect(listed(await client.listTools())).toEqual(plainList);
+      expect(client.getServerCapabilities()?.extensions).not.toHaveProperty(MCP_APPS_EXTENSION_ID);
       await close();
     });
   }
 
-  it("2025 era over /mcp, declares MCP Apps: the 19, since each request gets a fresh server", async () => {
-    const { client, close } = await connect({ kind: "http", era: "2025" }, declares);
+  it("row 3: 2025 era over /mcp, declares MCP Apps: the 19, since each request gets a fresh server", async () => {
+    const { client, close } = await connect({ kind: "http", era: "2025" }, declares, real);
     expect(client.getServerVersion()?.name).toBe("kiro-remote");
+    expect(names(await client.listTools())).toEqual(NINETEEN);
     expect(listed(await client.listTools())).toEqual(plainList);
     await close();
   });
 
-  it("2025 era over stdio, declares MCP Apps: the longer list", async () => {
-    const { client, close } = await connect({ kind: "stdio", era: "2025" }, declares);
+  it("row 4: 2025 era over stdio, declares MCP Apps: the 21", async () => {
+    const { client, close } = await connect({ kind: "stdio", era: "2025" }, declares, real);
     expect(client.getServerCapabilities()?.extensions).toHaveProperty(MCP_APPS_EXTENSION_ID);
+    expect(names(await client.listTools())).toEqual(TWENTY_ONE);
     expect(listed(await client.listTools())).toEqual(appsList);
     await close();
   });
 
-  it("2025 era over stdio, does not declare it: the 19", async () => {
-    const { client, close } = await connect({ kind: "stdio", era: "2025" }, {});
+  it("row 4: 2025 era over stdio, does not declare it: the 19", async () => {
+    const { client, close } = await connect({ kind: "stdio", era: "2025" }, {}, real);
+    expect(listed(await client.listTools())).toEqual(plainList);
+    expect(client.getServerCapabilities()?.extensions).not.toHaveProperty(MCP_APPS_EXTENSION_ID);
+    await close();
+  });
+
+  it("row 4: 2025 era over stdio, declares another mime type: the 19", async () => {
+    const { client, close } = await connect({ kind: "stdio", era: "2025" }, OTHER_TYPE, real);
     expect(listed(await client.listTools())).toEqual(plainList);
     await close();
   });
 
-  it("2025 era over stdio, declares another mime type: the 19", async () => {
-    const { client, close } = await connect({ kind: "stdio", era: "2025" }, OTHER_TYPE);
-    expect(listed(await client.listTools())).toEqual(plainList);
-    await close();
-  });
+  for (const wire of [
+    { kind: "http", era: "2026-07-28" },
+    { kind: "stdio", era: "2026-07-28" },
+    { kind: "stdio", era: "2025" },
+  ] as const) {
+    it(`the page is read, and not listed, on the defaults (${wire.kind}, ${wire.era})`, async () => {
+      const { client, close } = await connect(wire, declares, real);
+      const page = await client.readResource({ uri: SESSIONS_PAGE_URI });
+      const [content] = json(page.contents);
+      expect(content).toMatchObject({ uri: SESSIONS_PAGE_URI, mimeType: MCP_APPS_MIME_TYPE });
+      expect(content.text).toBe(buildSessionsPage());
+      expect((await client.listResources()).resources.map((r) => r.uri)).toEqual([
+        "skill://kiro-remote-sessions/SKILL.md",
+      ]);
+      await close();
+    });
+  }
 });
 
 describe("the longer list", () => {
-  it("is the 19, then kiro_show_sessions, as a fixture of its own", () => {
+  it("is the 19, then kiro_show_sessions and kiro_view_activity, as a fixture of its own", () => {
     expect(appsList.tools.slice(0, 19)).toEqual(plainList.tools);
-    expect(appsList.tools).toHaveLength(20);
-    expect(appsList.tools[19].name).toBe("kiro_show_sessions");
+    expect(appsList.tools).toHaveLength(21);
+    expect(appsList.tools.slice(19).map((t: RpcAnswer) => t.name)).toEqual([
+      "kiro_show_sessions",
+      "kiro_view_activity",
+    ]);
   });
 
-  it("holds the one tool that names the page, read-only", () => {
-    const named = appsList.tools.filter((t: RpcAnswer) => t._meta !== undefined);
-    expect(named.map((t: RpcAnswer) => t.name)).toEqual(["kiro_show_sessions"]);
-    expect(named[0]._meta.ui.resourceUri).toBe(SESSIONS_PAGE_URI);
-    expect(named[0]._meta["ui/resourceUri"]).toBe(SESSIONS_PAGE_URI);
-    expect(named[0].annotations.readOnlyHint).toBe(true);
-    expect(named[0].inputSchema.properties).toEqual({
+  it("holds one tool that names the page, read-only, and one that only the page calls (SV-5, SV-6, SV-50)", () => {
+    const [show, activity] = appsList.tools.slice(19);
+    // Of all 21, the only tool that names the page is kiro_show_sessions.
+    const naming = appsList.tools.filter(
+      (t: RpcAnswer) => t._meta?.ui?.resourceUri !== undefined || t._meta?.["ui/resourceUri"],
+    );
+    expect(naming.map((t: RpcAnswer) => t.name)).toEqual(["kiro_show_sessions"]);
+    expect(show._meta.ui.resourceUri).toBe(SESSIONS_PAGE_URI);
+    expect(show._meta["ui/resourceUri"]).toBe(SESSIONS_PAGE_URI);
+    expect(show.annotations.readOnlyHint).toBe(true);
+    expect(show.inputSchema.properties).toEqual({
       sessionId: { type: "string", minLength: 1 },
     });
-    expect(named[0].inputSchema.required).toBeUndefined();
+    expect(show.inputSchema.required).toBeUndefined();
+
+    expect(activity._meta).toEqual({ ui: { visibility: ["app"] } });
+    expect(activity.annotations.readOnlyHint).toBe(true);
+    expect(Object.keys(activity.inputSchema.properties).sort()).toEqual([
+      "after",
+      "sessionId",
+      "turns",
+    ]);
+    expect(activity.inputSchema.required).toEqual(["sessionId"]);
+    expect(activity.inputSchema.properties.after).toMatchObject({ minimum: 0 });
+    expect(activity.inputSchema.properties.turns).toMatchObject({ type: "array", maxItems: 50 });
   });
 
   it("takes its schema from the generator the OpenAPI document uses, and the session id as kiro_get_session does", () => {
@@ -498,7 +553,7 @@ describe("with Tasks declared as well", () => {
     const who = principal();
 
     const list = await modernCall(handler, who, "tools/list", { _meta: both });
-    expect(names(list.json.result)).toEqual(NINETEEN_PLUS);
+    expect(names(list.json.result)).toEqual(TWENTY_ONE);
 
     const launch = await modernCall(handler, who, "tools/call", {
       name: "kiro_launch_session",
@@ -522,16 +577,48 @@ describe("with Tasks declared as well", () => {
   });
 });
 
-describe("with the view off, which is the default", () => {
+describe("what the servers answer, against the reference captured on main", () => {
   const reference = JSON.parse(
     readFileSync(join(FIXTURES, "off-reference.json"), "utf8"),
   ) as Record<string, string>;
+  const UI_EXTENSION = `,"${MCP_APPS_EXTENSION_ID}":{}`;
+  /** The JSON of an answer's bytes: the line of a stdio answer, or the body after an HTTP answer's status line. */
+  const bodyOf = (bytes: string) => JSON.parse(bytes.slice(bytes.indexOf("\n") + 1) || bytes);
+  const toolsOf = (bytes: string) => bodyOf(bytes).result.tools as Array<{ name: string }>;
 
-  it("every answer is byte for byte what main answered, for a client with MCP Apps and one without", async () => {
+  it("a client that does not declare MCP Apps is answered the same bytes: initialize, server/discover, tools/list, resources/list, over /mcp and stdio (SV-2)", async () => {
     const now = await captureOffReference();
     expect(Object.keys(now)).toEqual(Object.keys(reference));
-    for (const [key, bytes] of Object.entries(now)) {
-      expect(bytes === reference[key], key).toBe(true);
+    const plain = Object.keys(reference).filter((k) => k.includes("/plain/"));
+    expect(plain).toHaveLength(12);
+    for (const key of plain) {
+      expect(now[key] === reference[key], key).toBe(true);
+    }
+  });
+
+  it("a client that declares MCP Apps differs by the two tools and the extension, and by nothing else", async () => {
+    const now = await captureOffReference();
+    for (const key of Object.keys(reference).filter((k) => k.includes("/apps/"))) {
+      const then = reference[key] as string;
+      const bytes = now[key] as string;
+      if (key.endsWith("/resources/list")) {
+        // The page is left out of the list (SV-3).
+        expect(bytes === then, key).toBe(true);
+      } else if (key.endsWith("/initialize") || key.endsWith("/server/discover")) {
+        // Declared to the client that declared it, as the design asks (section 5.2).
+        expect(bytes.includes(UI_EXTENSION), key).toBe(true);
+        expect(bytes.replace(UI_EXTENSION, "") === then, key).toBe(true);
+      } else if (key === "http/legacy/apps/tools/list") {
+        // 2025 era over /mcp: the server cannot see the declaration (row 3).
+        expect(bytes === then, key).toBe(true);
+      } else {
+        expect(key).toMatch(/tools\/list$/);
+        expect(
+          toolsOf(bytes).map((t) => t.name),
+          key,
+        ).toEqual(TWENTY_ONE);
+        expect(toolsOf(bytes).slice(0, 19), key).toEqual(toolsOf(then));
+      }
     }
   });
 
@@ -558,9 +645,9 @@ describe("with the view off, which is the default", () => {
     }
   });
 
-  it("the list holds the 19 whatever the client declares (the fixture)", async () => {
+  it("the shared factory without the view lists the 19 whatever the client declares", async () => {
     const out = await connect({ kind: "stdio", era: "2026-07-28" }, clientCapabilities(true), {
-      apps: false,
+      view: "off",
     });
     expect(listed(await out.client.listTools())).toEqual(plainList);
     await out.close();
