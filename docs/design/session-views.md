@@ -1,6 +1,6 @@
 # Design document: Session views in the conversation
 
-Status: draft, 2026-12-25, ready to be decided. An experiment in Claude's desktop app showed that the view is worth building, and no question is open (section 10).
+Status: draft, 2026-12-25, ready to be decided. An experiment in Claude's desktop app and on iOS showed that the view is worth building, and no question is open (section 10).
 
 ## 1. Context and scope
 
@@ -92,23 +92,24 @@ sequenceDiagram
     H->>M: the sentence, as the person's message
 ```
 
-**The weakest part** is what the host does, because the design cannot decide it. In Claude's desktop app it does what the design needs: it declares MCP Apps on `tools/list`, asked before none of the view's tool calls, and the model did not report their results. That was one run of one app on one day, opened by the client named `claude-code`, and it read for a minute where a real view may read for hours. Claude on the web and on the phone were not tried, and an update can change any of it. It was also in Auto mode, where Claude asks only if something looks unsafe. What would prove the design wrong is a host that asks at each read, and the view then stops being useful there. Claude in a mode that asks before each tool may be such a host. That was not tried.
+**The weakest part** is what the host does, because the design cannot decide it. In Claude's desktop app and on iOS it does what the design needs: it declares MCP Apps on `tools/list`, asked before none of the view's tool calls, and the model did not report their results. That was three runs on one day, opened by the client named `claude-code`, and each read for a minute where a real view may read for hours. Claude on the web and on Android were not tried, and an update can change any of it. What would prove the design wrong is a host that asks at each read, and the view then stops being useful there. Claude does not do that even where it asks before the model's own calls.
 
 **What the experiment showed** (2026-12-25, [#54](https://github.com/nikovirtala/kiro-remote/pull/54)):
 
 | What was tried                                   | Result                                                                                      |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| 20 reads 3 seconds apart, writes, and a delete that only a view may call | No approval was asked for any of them. The conversation was in Auto mode, where Claude asks only if something looks unsafe |
+| 20 reads 3 seconds apart, writes, and a delete that only a view may call | No approval was asked for any of them, in all three runs. The first was in Auto mode. In the other two Claude asked before the model's own calls, and still not before the view's |
 | Results of the view's reads and writes           | Not reported by the model                                                                   |
 | The result that opened the view                  | The model reported the text block, and neither `structuredContent` nor `_meta`              |
 | Tools marked `["app"]` | Not in the report. Another conversation with the same connector was offered only the four tools meant for the model |
 | A tool that answers with a task if it can | Answered at once: the view's request did not declare Tasks |
-| The card scrolled out of sight | It got the signal 3 times and stopped its reads, and no read reached the server meanwhile |
-| Leaving the conversation during a call | The call finished. The view was loaded anew, 3 times in the run, and went on from the server's state |
+| The card scrolled out of sight | Desktop: no read reached the server meanwhile, in both runs. In the first the view got the signal 3 times. In the second the reads stopped for 32 seconds and the view was then loaded anew. iOS: not known. The view read on for 45 seconds without a signal, but the conversation was probably too short to scroll the card away |
+| Leaving the conversation during a call | The call finished, and the view went on from the server's state |
+| How long a view lives | Not long. On the desktop it was loaded 10 times in 28 minutes, on iOS 3 times in 6: after leaving the conversation, after scrolling away, on a change to full screen, and at times for no known reason |
 | A note for the model | Not in the model's own report. Asked further, the model said that the view had saved state, and read the note word for word when told to |
-| A note, then a message sent by the view (**Discuss in chat**) | Claude asked once. Which of the two it asked about was not recorded. The model then acted by itself |
+| A note, then a message sent by the view (**Discuss in chat**) | Claude never asked about the note. Where it asks before the model's calls it asked about the message, and again before the tool that the model then called. The host had answered the view's message within 0.6 seconds, before anyone could approve it |
 
-What the model reports is its own account, so "not reported" is strong evidence and no proof. Not tried: a mode that asks before each tool, the web, the phone, and an approval that comes late.
+What the model reports is its own account, so "not reported" is strong evidence and no proof. Not tried: the web, Android, a destructive tool that the model can call too, and an approval of a view's call that comes late, since none was asked for.
 
 ## 5. Detailed design
 
@@ -193,12 +194,13 @@ The tool does not wait for new events, unlike `kiro_wait_for_events`. A long pol
 | An action was sent, answered or not | Activity and the session's record at once, then every 3 seconds until its effect shows or 2 minutes pass. After that the record is read with each activity read while the call is unanswered |
 | Anything else, the list included                       | Activity or the list, every 30 seconds                 |
 | Nothing has changed for 10 minutes                     | The same, every 60 seconds                             |
+| Nothing has changed and nobody has touched the card for an hour | Nothing, until the person touches it or it comes back on screen |
 | The session is deleted, or two reads in a row failed   | Nothing, until the person chooses Refresh              |
 | Off screen                                             | Nothing                                                |
 
 Activity is read whatever the session's status is. A turn that a review starts can be over in 7 seconds, between two reads, and would be missed by a view that only looks for running turns. The links and waits come from `kiro_get_session`, read when the card opens, when a turn begins or ends, after an action, and when the first Delete click asks for confirmation.
 
-A view on a running turn makes about 20 calls a minute, 0.33 a second. The API's stage limit is 50 a second for everything. The rule for views off screen matters most: a long conversation holds many old cards, and each would otherwise go on reading.
+A view on a running turn makes about 20 calls a minute, 0.33 a second. The API's stage limit is 50 a second for everything. The rule for views off screen matters most: a long conversation holds many old cards, and each would otherwise go on reading. MCP Apps has no message that says a view is off screen, so the view has to notice it itself (`IntersectionObserver` and `visibilityState`), and a host can make that impossible. It works in Claude's desktop app and is not known on iOS. The rule of one hour is for hosts where it does not work: a forgotten card on an idle session then costs about 70 reads after its last change, and not one a minute for as long as the app is open.
 
 **Long turns lag.** When a turn outlives the consumer Lambda (about 13.5 minutes), a catch-up function follows it and looks once a minute. The card is then up to a minute behind, and says "updated a minute ago" rather than looking live.
 
@@ -216,6 +218,8 @@ A view on a running turn makes about 20 calls a minute, 0.33 a second. The API's
 
 Nothing else goes in it: no title, no text, no PR name. The host adds the message as the *person's*, and a title or an answer may repeat what a stranger wrote in a GitHub comment. The model then reads the turn through `kiro_get_transcript`, where it is a tool result and is treated as one. That tool returns every turn of the session, so on a long one the model reads more than it was asked about. The view sends it only on a click, never because a turn ended.
 
+One click sends one message. The button then says "Passed to Claude" and not "Sent", because the host answers before the person has approved the message. A smaller **Ask again** beside it covers a message that was declined. When the view is loaded anew it has forgotten the click and offers the button again. That is accepted: the earlier message is in the conversation for the person to see, and a second one only makes the model read the turn twice.
+
 **Linked pull requests** open in the browser through the host. The address is built from the repository and number of the link record and not taken from any text.
 
 **Actions on a session:**
@@ -231,7 +235,7 @@ Nothing else goes in it: no title, no text, no PR name. The host adds the messag
 
 **What counts as the effect.** For a follow-up: a turn or queued prompt that a person started, whose id was in no read before the click, whose text starts the same, and that no other click has claimed. The oldest such one is taken. If another client sends the same text at the same moment the view can take the wrong one, and the call's answer corrects it when it names a turn. For a delete: the session is being deleted or deleted. For a link or a wait: the pull request is in the session's record, compared as `owner/repo#n` in lower case, since a person may type an address. For an unlink or a stop: it is no longer there. A wait for a pull request that has already merged or closed fires at once and may never be in the record. In a host that answers late, the card then says "not confirmed", and the turn that the wait starts shows as GitHub's. Once an action is accepted, a later error from its call does not make it refused.
 
-A host can ask before a call to a tool marked destructive, as the delete is. Claude's desktop app did not ask for the probe's delete, which only a view could call. A destructive tool that the model can call too, as `kiro_delete_session` is, was not tried, and a strict host may ask before every action. The design assumes that the host does not ask, so the second click on a delete may be the only thing between a slip and a lost session. A login without the scope for an action gets a refusal, and the card shows it. So does a wait on a deployment without the GitHub feature. A link is accepted there and wakes nothing, so the view reads `kiro_capabilities` once, when it opens, and hides the pull request fields when the feature is off.
+A host can ask before a call to a tool marked destructive, as the delete is. Claude did not ask for the probe's delete, which only a view could call, not even where it asks before the model's own calls. A destructive tool that the model can call too, as `kiro_delete_session` is, was not tried, and a strict host may ask before every action. The design assumes that the host does not ask, so the second click on a delete may be the only thing between a slip and a lost session. A login without the scope for an action gets a refusal, and the card shows it. So does a wait on a deployment without the GitHub feature. A link is accepted there and wakes nothing, so the view reads `kiro_capabilities` once, when it opens, and hides the pull request fields when the feature is off.
 
 **A follow-up** runs now on an idle session and after the running turn on a busy one. Accepted does not mean that it will run: the session may be deleted first. The card keeps the full text until its turn starts, and offers it again, with the reason, if the prompt fails in the queue. There is no text box on a session that failed, nor on the card from which it was just deleted.
 
@@ -239,15 +243,15 @@ A host can ask before a call to a tool marked destructive, as the delete is. Cla
 
 **One click, one effect.** Each click gets an idempotency key of its own, and a retry of that click uses the same one. Today that is not enough: the server stores a key when the call has finished, so a retry that overlaps the first call runs as well (issue `s2e11hq8`). The view's actions wait for that fix. If it answers an overlapping retry with "still running", the card stays at "not confirmed" and does not show a refusal.
 
-**When the answer is lost** and no read shows the effect, the card says "not confirmed", locks the text and offers **Try again**, with the same key and text, and **Discard**, which says that it may have been sent. The view gives a call 5 minutes, since a host may first ask the person. Claude's desktop app never did, so how it treats a late approval is not known.
+**When the answer is lost** and no read shows the effect, the card says "not confirmed", locks the text and offers **Try again**, with the same key and text, and **Discard**, which says that it may have been sent. The view gives a call 5 minutes, since a host may first ask the person. Claude never did, so how it treats a late approval is not known.
 
-**When the view goes away.** A host may remove a view at any time, and what it held in memory goes with it: typed text, the key of a call under way, the list of actions for the note. An action that has reached the server is not lost. One that the host still held back, for instance to ask the person, may be. When the card opens again it shows queued and recent prompts from the server, so the person sees whether a follow-up arrived. A delete under way shows too. The first note of the new view replaces the last one of the old. The draft specification lets a host keep a view's state. The view uses that where it is offered and does not depend on it. Claude's desktop app does not offer it, and it loaded the view anew when the person came back to the conversation, so this is treated as the ordinary case.
+**When the view goes away.** A host may remove a view at any time, and what it held in memory goes with it: typed text, the key of a call under way, the list of actions for the note. An action that has reached the server is not lost. One that the host still held back, for instance to ask the person, may be. When the card opens again it shows queued and recent prompts from the server, so the person sees whether a follow-up arrived. A delete under way shows too. The first note of the new view replaces the last one of the old. The draft specification lets a host keep a view's state. The view uses that where it is offered and does not depend on it. Claude offers it neither on the desktop nor on iOS, and it loaded the view anew every few minutes, so this is the ordinary case. The cost is a follow-up that was typed and not sent: it is lost when the person scrolls away or leaves before sending it.
 
-**Telling the model.** After an action the view sends a note with `ui/update-model-context`, which starts no turn. How the model gets it is up to the host. A host may ask the person before it takes the note. Claude's desktop app asked once for a note and a message together, and which one caused it is not known. If it is the note, each action could bring a question. The view then stops sending notes after the first refusal, and the action stands. Claude's desktop app does not put it in front of the model. It says that the view has saved state, and the model reads the note when it looks there. The description of `kiro_show_sessions` therefore tells the model to look before it acts on a session. Whether a description is enough to make it look was not tried: in the experiment a person told it to. The note reads:
+**Telling the model.** After an action the view sends a note with `ui/update-model-context`, which starts no turn. How the model gets it is up to the host. A host may ask the person before it takes the note. Claude does not, on the desktop or on iOS. In a host that does, each action could bring a question, so the view stops sending notes after the first refusal, and the action stands. Claude does not put the note in front of the model. It says that the view has saved state, and the model reads the note when it looks there. The description of `kiro_show_sessions` therefore tells the model to look before it acts on a session. Whether a description is enough to make it look was not tried: in the experiment a person told it to. The note reads:
 
 > In the Kiro sessions view, the person: sent a follow-up to session `<session id>` (turn `<turn id>`); asked to delete session `<session id>`.
 
-Each note replaces the one before, so it lists the last ten actions since the view was opened. It has session ids, turn ids and PR references like `owner/repo#7`, taken from the server's record and not from what was typed. It leaves out what the follow-up said, which may quote a session. The model knows that something was asked and can read the answer, but not the question. A host may refuse the note. The action stands, and the model is then as unaware as when the person uses Kiro Web.
+Each note replaces the one before, so it lists the last ten actions since the view was opened. A view that was loaded anew starts a new list, so the note is a hint and the session's record is the truth. It has session ids, turn ids and PR references like `owner/repo#7`, taken from the server's record and not from what was typed. It leaves out what the follow-up said, which may quote a session. The model knows that something was asked and can read the answer, but not the question. A host may refuse the note. The action stands, and the model is then as unaware as when the person uses Kiro Web.
 
 **What is left out.** Launching a session (N1), and what does nothing on a cloud session: answering a permission, which is never asked for, cancelling a turn, which is refused while it runs, and changing the model or mode.
 
@@ -282,7 +286,7 @@ It loads nothing from the network and declares no outside address, so the host's
 | SV-15 | A refused cancel MUST NOT make a running turn look ended                                                                                    |
 | SV-16 | A turn that began and ended between two reads MUST appear at the next one, with or without a row                                            |
 | SV-17 | A turn started by GitHub MUST be marked as such                                                                                             |
-| SV-18 | The view MUST NOT call a tool to read while it is off screen                                                                                |
+| SV-18 | The view MUST NOT call a tool to read while it can tell that it is off screen                                                               |
 | SV-19 | The view MUST wait at least 3 seconds between two reads of the same kind, except when it opens, returns, is refreshed, acts or has more to read |
 | SV-20 | The view MUST take nothing but the session id from the call that opened it, except the title it shows for a deleted session                 |
 | SV-21 | Withdrawn: the view was to change nothing. It now has actions (section 5.5)                                                                 |
@@ -322,6 +326,9 @@ It loads nothing from the network and declares no outside address, so the host's
 | SV-55 | The view MUST show an action as accepted when a read shows its effect as section 5.5 defines it, also when its call has not been answered   |
 | SV-56 | A turn or queued prompt that was in a read before the click, or that another click has claimed, MUST NOT count as the effect of a follow-up |
 | SV-57 | An error from a call MUST NOT turn an action that was shown as accepted into a refused one                                                  |
+| SV-58 | The view MUST stop reading when nothing has changed and nobody has touched it for an hour, until it is touched or comes back on screen      |
+| SV-59 | One click on **Discuss in chat** MUST send one message                                                                                      |
+| SV-60 | The view MUST NOT say that a message to the conversation was sent or approved                                                               |
 
 ## 7. Worked examples
 
@@ -402,16 +409,16 @@ It loads nothing from the network and declares no outside address, so the host's
 - **Accounts.** The view reads and acts as its connection's login, so it reaches the sessions of that login's Kiro account and no others (ADR `a1c1q43y`).
 - **Observability.** Nothing logs a successful tool call today, and an action from the view looks like one from the model. Counting what views do would need a log line for every tool, which is left for when someone asks for it.
 - **Agent use.** Agents without MCP Apps see nothing new. For the others the risk is a model that opens a card where a read was meant, which only the description guards against. A model that does not look for the note may repeat something the person did. Reading the session first shows it.
-- **Cost.** About 20 API Lambda calls a minute for each view on screen with a running turn, one or two a minute without, and none off screen. Each reads the session, its new events, its queue and usually one turn record.
+- **Cost.** About 20 API Lambda calls a minute for each view on screen with a running turn, one or two a minute without, and none off screen where the view can tell. Where it cannot, reading ends an hour after the last change (SV-58). Each reads the session, its new events, its queue and usually one turn record.
 
 ## 10. Open questions
 
 None for this design. Whether Kiro stops a turn when its session is deleted is not known, and issue `jntc4zjb`, which the view's delete waits for, finds out first. The questions that were open, and their answers:
 
-On 2026-12-25, after the experiment ([#54](https://github.com/nikovirtala/kiro-remote/pull/54)) in Claude's desktop app:
+On 2026-12-25, after the experiment ([#54](https://github.com/nikovirtala/kiro-remote/pull/54)) in Claude's desktop app and on iOS:
 
-- **Q-1.** Does Claude declare MCP Apps where `tools/list` over `/mcp` can see it? Yes, as far as it was seen. Every `tools/list` was 2026-07-28 and declared it, under three client names (`Anthropic/Toolbox`, `Anthropic/ClaudeAI`, `claude-code`). A fourth, `claude-ai`, declared it on `server/discover` and was not seen to list tools. The report's own verdict for the run is "unknown", because no `tools/list` of the opening client came before its call. A 2025 client that sent only `initialize`, without the declaration, also came from Anthropic and never listed the tools.
-- **Q-2.** Does Claude ask before the calls a view makes, and does it add their results to the model's context? In the experiment it asked before none of them, and the model did not report their results. The conversation was in Auto mode, so nothing is known about a mode that asks before each tool, a destructive tool that the model can call too was not tried, and what the model reports is no proof (sections 4 and 5.5).
+- **Q-1.** Does Claude declare MCP Apps where `tools/list` over `/mcp` can see it? Yes, as far as it was seen. Every `tools/list` was 2026-07-28 and declared it, under three client names (`Anthropic/Toolbox`, `Anthropic/ClaudeAI`, `claude-code`). A fourth, `claude-ai`, declared it on `server/discover` and was not seen to list tools. The report's own verdict is "unknown" for the first run, where no `tools/list` of the opening client came before its call, and "yes" for the other two. A 2025 client that sent only `initialize`, without the declaration, also came from Anthropic and never listed the tools.
+- **Q-2.** Does Claude ask before the calls a view makes, and does it add their results to the model's context? In the experiment it asked before none of them, and the model did not report their results. That holds also where Claude asks before the model's own calls. A destructive tool that the model can call too was not tried, and what the model reports is no proof (sections 4 and 5.5).
 - **Q-5.** Does the note about what was done in the view reach the model? Only when the model looks for it, which it did when a person told it to. It does not arrive by itself (section 5.5).
 - **Q-6.** Does the view need action tools of its own? No. It calls the tools that exist (section 5.5, A9).
 
