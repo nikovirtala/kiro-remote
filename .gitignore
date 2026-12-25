@@ -34,3 +34,6 @@ deploy.env
 
 # Logs
 *.log
+
+# basic-host, built for the browser test of the sessions page (packages/mcp/scripts/prepare-basic-host.sh)
+packages/mcp/basic-host/

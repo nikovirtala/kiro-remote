@@ -1,0 +1,130 @@
+/**
+ * Starts basic-host, the reference host of ext-apps, and drives it with Playwright.
+ * Built by packages/mcp/scripts/prepare-basic-host.sh (docs/testing.md).
+ *
+ * basic-host names its sandbox's address in its build, so the copy that
+ * prepare-basic-host.sh makes is built for a port of its own, and only one run can use it at
+ * a time. The test says so when a port is taken.
+ */
+
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type FrameLocator, type Page } from "playwright";
+
+export const HOST_PORT = 18080;
+
+/** Where the built basic-host is, or undefined. */
+export function basicHostDir(): string | undefined {
+  const dir =
+    process.env.BASIC_HOST_DIR ?? fileURLToPath(new URL("../../basic-host", import.meta.url));
+  return existsSync(join(dir, "dist", "index.html")) &&
+    existsSync(join(dir, "node_modules", ".bin", "tsx"))
+    ? dir
+    : undefined;
+}
+
+/** The port of basic-host's sandbox, as the build of the copy named it (prepare-basic-host.sh). */
+export function sandboxPort(): number {
+  const dir = basicHostDir();
+  const file = dir ? join(dir, "sandbox-port") : "";
+  return existsSync(file) ? Number(readFileSync(file, "utf8").trim()) : 8081;
+}
+
+/** Whether Playwright has a Chromium to start. */
+export function browserAvailable(): boolean {
+  try {
+    return existsSync(chromium.executablePath());
+  } catch {
+    return false;
+  }
+}
+
+/** Why the browser test cannot run here, or undefined when it can. */
+export async function whyNotHere(): Promise<string | undefined> {
+  if (basicHostDir() === undefined) {
+    return "basic-host is not built (packages/mcp/scripts/prepare-basic-host.sh)";
+  }
+  if (!browserAvailable()) {
+    return "Playwright has no Chromium (pnpm --filter @nikovirtala/kiro-remote-mcp exec playwright install chromium)";
+  }
+  for (const port of [sandboxPort(), HOST_PORT]) {
+    const free = await new Promise<boolean>((resolve) => {
+      const probe = createServer();
+      probe.once("error", () => resolve(false));
+      probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
+    });
+    if (!free) {
+      return `port ${port} is in use, and basic-host needs it`;
+    }
+  }
+  return undefined;
+}
+
+export interface RunningHost {
+  url: string;
+  stop(): Promise<void>;
+}
+
+export async function startBasicHost(serverUrl: string): Promise<RunningHost> {
+  const dir = basicHostDir();
+  if (!dir) {
+    throw new Error("basic-host is not built");
+  }
+  const child: ChildProcess = spawn(join(dir, "node_modules/.bin/tsx"), ["serve.ts"], {
+    cwd: dir,
+    env: {
+      ...process.env,
+      HOST_PORT: String(HOST_PORT),
+      SANDBOX_PORT: String(sandboxPort()),
+      SERVERS: JSON.stringify([serverUrl]),
+    },
+    stdio: process.env.HOST_DEBUG ? "inherit" : "ignore",
+  });
+  const url = `http://localhost:${HOST_PORT}/index.html`;
+  for (let i = 0; ; i++) {
+    try {
+      const [host, sandbox] = await Promise.all([
+        fetch(url),
+        fetch(`http://localhost:${sandboxPort()}/sandbox.html`),
+      ]);
+      if (host.ok && sandbox.ok) {
+        break;
+      }
+    } catch {
+      // not up yet
+    }
+    if (i > 100) {
+      child.kill();
+      throw new Error("basic-host did not start");
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return {
+    url,
+    stop: () =>
+      new Promise<void>((resolve) => {
+        child.once("exit", () => resolve());
+        child.kill();
+      }),
+  };
+}
+
+/** The card: the page inside the host's two frames. */
+export const viewOf = (page: Page): FrameLocator =>
+  page.frameLocator("iframe").first().frameLocator("iframe");
+
+/** Choose `kiro_show_sessions`, give it `args`, and call it: the card then opens. */
+export async function open(
+  page: Page,
+  hostUrl: string,
+  args: Record<string, unknown>,
+): Promise<FrameLocator> {
+  await page.goto(hostUrl);
+  await page.locator("select").last().selectOption("kiro_show_sessions");
+  await page.locator("textarea").fill(JSON.stringify(args));
+  await page.getByRole("button", { name: /call tool/i }).click();
+  return viewOf(page);
+}

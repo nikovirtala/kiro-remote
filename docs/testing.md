@@ -514,3 +514,29 @@ them:
 
 The claude.ai connector and forced detach / catch-up stay manual checks (see
 the [live-test checklist](#live-test-checklist-lambda-direct-engine)).
+
+## The sessions page in a browser
+
+`packages/mcp/test/browser/session-page.test.ts` runs the page (`packages/mcp/src/view`) in
+basic-host, the reference host of ext-apps, against a fixture server that exists only in the
+tests (`fixture-server.ts`, `fixture-world.ts`). It covers a running turn that gets steps and
+ends, a turn that GitHub started between two reads, a failed turn, a deleted session, one that
+is not found, a failed read, text with HTML, a script and a very long word, the keyboard, and the
+calls that reach the server while the card is scrolled away. It reads in real time and takes
+about a minute.
+
+It needs a built basic-host and a Chromium for Playwright. Without them the test is skipped
+and says why, so `pnpm check` does not need a browser. To run it:
+
+```bash
+mise exec -- packages/mcp/scripts/prepare-basic-host.sh          # once: builds packages/mcp/basic-host (git, npm, network)
+mise exec -- pnpm --filter @nikovirtala/kiro-remote-mcp exec playwright install chromium   # once
+mise exec -- pnpm --filter @nikovirtala/kiro-remote-mcp test session-page
+```
+
+basic-host names its sandbox's port in its build; the script builds the copy for port 18081
+(`SANDBOX_PORT=… ` changes it), and the test uses 18080 for the host. Both must be free.
+`BASIC_HOST_DIR=<folder>` points the test at another build.
+
+`KIRO_REMOTE_SCREENSHOTS=<folder>` also writes the screenshots (five states, wide and phone,
+light and dark) into the folder.

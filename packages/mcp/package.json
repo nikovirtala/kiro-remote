@@ -10,19 +10,23 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "tsc --noEmit && tsc --noEmit -p src/view/tsconfig.json",
     "test": "vitest run",
     "lint": "biome check ."
   },
   "dependencies": {
+    "@modelcontextprotocol/ext-apps": "2.2.0",
     "@modelcontextprotocol/ext-tasks": "0.2.3",
     "@modelcontextprotocol/server": "2.6.0",
     "@nikovirtala/kiro-remote-api": "workspace:*",
     "@nikovirtala/kiro-remote-auth": "workspace:*",
-    "@nikovirtala/kiro-remote-core": "workspace:*"
+    "@nikovirtala/kiro-remote-core": "workspace:*",
+    "esbuild": "0.28.2"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.6.0",
-    "@modelcontextprotocol/sdk": "1.32.3"
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@playwright/test": "1.66.1",
+    "playwright": "1.66.1"
   }
 }

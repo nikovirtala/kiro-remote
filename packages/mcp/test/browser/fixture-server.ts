@@ -1,0 +1,232 @@
+/**
+ * An MCP server over HTTP that answers the four tools the page uses, from a {@link World}.
+ * It is only for the tests of the page: a host (basic-host) connects to it, calls
+ * `kiro_show_sessions`, reads the page's resource, and then answers the page's own calls.
+ *
+ * It counts every call, with the time it arrived, so that a test can say what reached the
+ * server while the card was out of sight.
+ */
+
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import {
+  createMcpHandler,
+  McpServer,
+  type McpServerFactory,
+  ProtocolError,
+  ProtocolErrorCode,
+} from "@modelcontextprotocol/server";
+import { buildSessionsPage } from "../../src/view/build.ts";
+import { NotFound, World } from "./fixture-world.ts";
+
+export const PAGE_URI = "ui://kiro-remote/sessions.html";
+export const APP_MIME = "text/html;profile=mcp-app";
+
+export interface CallRecord {
+  tool: string;
+  args: Record<string, unknown>;
+  at: number;
+}
+
+export interface FixtureServer {
+  /** Where a host connects. */
+  url: string;
+  world: World;
+  calls: CallRecord[];
+  /** Make the next `count` calls of `tool` fail the way a broken server does. */
+  failNext(tool: string, count: number, sessionId?: string): void;
+  /** The page the server serves, built from the sources. */
+  page: string;
+  close(): Promise<void>;
+}
+
+const idSchema = {
+  type: "object",
+  properties: { sessionId: { type: "string" } },
+  additionalProperties: false,
+};
+
+const TOOLS = [
+  {
+    name: "kiro_show_sessions",
+    description: "Open the view on a session.",
+    inputSchema: idSchema,
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: PAGE_URI }, "ui/resourceUri": PAGE_URI },
+  },
+  {
+    name: "kiro_get_session",
+    description: "Read a session's record.",
+    inputSchema: { ...idSchema, required: ["sessionId"] },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ["app"] } },
+  },
+  {
+    name: "kiro_view_activity",
+    description: "Read what happens in a session.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        after: { type: "number" },
+        turns: { type: "array", items: { type: "string" } },
+      },
+      required: ["sessionId"],
+    },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ["app"] } },
+  },
+];
+
+function toWebRequest(req: IncomingMessage, body: string): Request {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value !== undefined && !/^(host|connection|content-length|origin|referer)$/i.test(name)) {
+      headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+    }
+  }
+  headers.set("content-type", "application/json");
+  headers.set("accept", "application/json, text/event-stream");
+  return new Request("http://fixture.invalid/mcp", { method: "POST", headers, body });
+}
+
+/** The stateless 2025-era leg answers over SSE, one message per event: unwrap it to JSON. */
+function unwrapSse(body: string): string | undefined {
+  const data: string[] = [];
+  for (const event of body.trim().split(/\r?\n\r?\n/)) {
+    const payload = event.split(/\r?\n/).filter((l) => l.startsWith("data:"));
+    if (payload.length !== 1) {
+      return undefined;
+    }
+    data.push((payload[0] ?? "").slice(5).trimStart());
+  }
+  return data.length === 0 ? undefined : data.length === 1 ? data[0] : `[${data.join(",")}]`;
+}
+
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers":
+    "*, mcp-protocol-version, mcp-method, mcp-name, content-type, accept",
+  "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
+};
+
+export async function startFixtureServer(world = new World()): Promise<FixtureServer> {
+  const calls: CallRecord[] = [];
+  const failures = new Map<string, number>();
+  const key = (tool: string, sessionId?: string) => `${tool}:${sessionId ?? ""}`;
+  const page = buildSessionsPage();
+
+  const asText = (value: unknown) => ({
+    content: [{ type: "text", text: JSON.stringify(value) }],
+    structuredContent: value as Record<string, unknown>,
+  });
+
+  function call(name: string, args: Record<string, unknown>) {
+    calls.push({ tool: name, args, at: Date.now() });
+    const k = key(name, String(args.sessionId ?? ""));
+    const left = failures.get(k) ?? 0;
+    if (left > 0) {
+      failures.set(k, left - 1);
+      throw new Error("The fixture server was told to fail");
+    }
+    const id = String(args.sessionId ?? "");
+    try {
+      switch (name) {
+        case "kiro_show_sessions":
+          return asText(world.show(id));
+        case "kiro_get_session":
+          return asText(world.record(id));
+        case "kiro_view_activity": {
+          const asked = Array.isArray(args.turns) ? args.turns.map(String) : [];
+          const after = typeof args.after === "number" ? args.after : undefined;
+          return asText(world.activity(id, after, asked));
+        }
+        default:
+          throw new ProtocolError(ProtocolErrorCode.MethodNotFound, `unknown tool: ${name}`);
+      }
+    } catch (err) {
+      if (err instanceof NotFound) {
+        return { isError: true, content: [{ type: "text", text: err.message }] };
+      }
+      throw err;
+    }
+  }
+
+  const factory: McpServerFactory = async () => {
+    const mcp = new McpServer(
+      { name: "kiro-remote-fixture", version: "0.0.0" },
+      { capabilities: { tools: { listChanged: false }, resources: { listChanged: false } } },
+    );
+    mcp.server.registerCapabilities({
+      extensions: { "io.modelcontextprotocol/ui": {} },
+    } as never);
+    mcp.server.setRequestHandler("tools/list", async () => ({ tools: TOOLS }) as never);
+    mcp.server.setRequestHandler(
+      "tools/call",
+      async (req) =>
+        call(req.params.name, (req.params.arguments ?? {}) as Record<string, unknown>) as never,
+    );
+    // The page is not in resources/list (SV-3): a host reads it by the address the tool names.
+    mcp.server.setRequestHandler("resources/list", async () => ({ resources: [] }));
+    mcp.server.setRequestHandler("resources/read", async (req) => {
+      if (req.params.uri !== PAGE_URI) {
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Resource not found");
+      }
+      return {
+        contents: [
+          { uri: PAGE_URI, mimeType: APP_MIME, text: page, _meta: { ui: { prefersBorder: true } } },
+        ],
+      } as never;
+    });
+    return mcp;
+  };
+
+  const handler = createMcpHandler(factory, { legacy: "stateless" });
+
+  const server: Server = createServer(async (req, res) => {
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, CORS).end();
+      return;
+    }
+    if (req.method !== "POST") {
+      res.writeHead(405, { ...CORS, allow: "POST" }).end();
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      chunks.push(chunk);
+    }
+    try {
+      const response = await handler.fetch(
+        toWebRequest(req, Buffer.concat(chunks).toString("utf8")),
+      );
+      let body = await response.text();
+      let type = response.headers.get("content-type") ?? "application/json";
+      if (type.startsWith("text/event-stream")) {
+        const json = unwrapSse(body);
+        if (json !== undefined) {
+          body = json;
+          type = "application/json";
+        }
+      }
+      res.writeHead(response.status, { ...CORS, "content-type": type }).end(body);
+    } catch {
+      res.writeHead(500, CORS).end();
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+
+  return {
+    url: `http://127.0.0.1:${port}/mcp`,
+    world,
+    calls,
+    page,
+    failNext: (tool, count, sessionId) => failures.set(key(tool, sessionId), count),
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
