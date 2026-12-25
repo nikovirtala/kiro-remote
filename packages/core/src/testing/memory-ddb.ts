@@ -152,6 +152,43 @@ export function feedViolations(log: readonly LoggedCommand[]): LoggedCommand[] {
   return out;
 }
 
+/**
+ * The status clauses of a condition, `#status <> :v` and `#status IN (:a, :b)`, kept apart from
+ * {@link holds}: they are read here, against the item the command is for, and taken out of the
+ * expression that goes on. `<>` holds when the attribute (or the whole item) is absent, as in
+ * DynamoDB, and `IN` does not.
+ */
+const STATUS_CLAUSE = /^#status\s*(?:<>\s*(:\w+)|IN\s*\(([^)]*)\))$/;
+
+function takeStatusClauses(
+  expr: string | undefined,
+  item: Item | undefined,
+  names: Names,
+  values: Values,
+): { rest: string | undefined; holds: boolean } {
+  if (!expr) {
+    return { rest: expr, holds: true };
+  }
+  const status = item?.[resolveName("#status", names)];
+  const kept: string[] = [];
+  let ok = true;
+  for (const clause of expr.split(/\s+AND\s+/)) {
+    const m = STATUS_CLAUSE.exec(clause.trim());
+    if (!m) {
+      kept.push(clause);
+    } else if (m[1]) {
+      ok &&= JSON.stringify(status ?? null) !== JSON.stringify(values[m[1]] ?? null);
+    } else {
+      ok &&=
+        status !== undefined &&
+        (m[2] ?? "")
+          .split(",")
+          .some((v) => JSON.stringify(values[v.trim()]) === JSON.stringify(status));
+    }
+  }
+  return { rest: kept.length > 0 ? kept.join(" AND ") : undefined, holds: ok };
+}
+
 export class MemoryDdb {
   /** `PK\u0000SK` -> item. */
   readonly store = new Map<string, Item>();
@@ -161,6 +198,22 @@ export class MemoryDdb {
   readonly log: LoggedCommand[] = [];
   /** Optional fault injection: throw this for the next command with that name. */
   failNext = new Map<string, Error>();
+  private readonly interleaved: Array<{
+    when: (name: string, input: Record<string, unknown>) => boolean;
+    run: () => void | Promise<void>;
+  }> = [];
+
+  /**
+   * Run `run` once, just before the next command `when` accepts is applied: another worker's write
+   * landing between this worker's read and its write. `run` may send commands of its own (it is
+   * taken off the list first, so it does not trigger itself).
+   */
+  interleave(
+    when: (name: string, input: Record<string, unknown>) => boolean,
+    run: () => void | Promise<void>,
+  ): void {
+    this.interleaved.push({ when, run });
+  }
 
   private k(pk: unknown, sk: unknown): string {
     return `${String(pk)}\u0000${String(sk)}`;
@@ -185,12 +238,30 @@ export class MemoryDdb {
     const name = cmd.constructor.name;
     this.sent.push(name);
     this.log.push({ name, input: cmd.input });
+    const hookAt = this.interleaved.findIndex((h) => h.when(name, cmd.input));
+    if (hookAt >= 0) {
+      const [hook] = this.interleaved.splice(hookAt, 1);
+      await hook?.run();
+    }
     const injected = this.failNext.get(name);
     if (injected) {
       this.failNext.delete(name);
       throw injected;
     }
-    const input = cmd.input;
+    const target = (cmd.input.Key ?? cmd.input.Item) as Item | undefined;
+    const status = takeStatusClauses(
+      cmd.input.ConditionExpression as string | undefined,
+      target ? this.store.get(this.k(target.PK, target.SK)) : undefined,
+      (cmd.input.ExpressionAttributeNames ?? {}) as Names,
+      (cmd.input.ExpressionAttributeValues ?? {}) as Values,
+    );
+    if (!status.holds) {
+      throw conditionalFailure();
+    }
+    const input =
+      status.rest === cmd.input.ConditionExpression
+        ? cmd.input
+        : { ...cmd.input, ConditionExpression: status.rest };
     const names = (input.ExpressionAttributeNames ?? {}) as Names;
     const values = (input.ExpressionAttributeValues ?? {}) as Values;
     switch (name) {
@@ -345,6 +416,51 @@ export class MemoryDdb {
       }
     }
     return {};
+  }
+}
+
+/**
+ * Wraps any document client (the AWS Emulator's too) so that a test can run something just before a
+ * command is sent: another worker's write landing between this worker's read and its write. Like
+ * {@link MemoryDdb.interleave}, each hook runs once and is taken off the list before it runs.
+ */
+export class InterleavingClient {
+  /** Every command sent, with its input. */
+  readonly log: LoggedCommand[] = [];
+  private readonly hooks: Array<{
+    when: (name: string, input: Record<string, unknown>) => boolean;
+    run: () => void | Promise<void>;
+  }> = [];
+
+  private readonly inner: {
+    send(cmd: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown>;
+  };
+
+  constructor(inner: {
+    send(cmd: { constructor: { name: string }; input: Record<string, unknown> }): Promise<unknown>;
+  }) {
+    this.inner = inner;
+  }
+
+  interleave(
+    when: (name: string, input: Record<string, unknown>) => boolean,
+    run: () => void | Promise<void>,
+  ): void {
+    this.hooks.push({ when, run });
+  }
+
+  async send(cmd: {
+    constructor: { name: string };
+    input: Record<string, unknown>;
+  }): Promise<unknown> {
+    const name = cmd.constructor.name;
+    this.log.push({ name, input: cmd.input });
+    const at = this.hooks.findIndex((h) => h.when(name, cmd.input));
+    if (at >= 0) {
+      const [hook] = this.hooks.splice(at, 1);
+      await hook?.run();
+    }
+    return this.inner.send(cmd);
   }
 }
 

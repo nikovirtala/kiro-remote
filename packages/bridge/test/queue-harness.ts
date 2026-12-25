@@ -128,6 +128,7 @@ export async function wire(scenarios: unknown[], options: WireOptions = {}) {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "kiro-remote-queue-loss-"));
   const { spawnFn, specs } = fakeAgentSpawner(scenarios);
   const logLines: string[] = [];
+  const sink = new CollectingMetricSink();
   const consumer = await LambdaConsumer.create({
     config: { tableName: "t", bucketName: "b", workspaceRoot, region: "us-east-1" },
     ddb: ddb as never,
@@ -138,7 +139,7 @@ export async function wire(scenarios: unknown[], options: WireOptions = {}) {
     githubQueue,
     detachMarginMs: 100,
     logger: createLogger({ level: "debug", sink: (l) => logLines.push(l) }),
-    metricSink: new CollectingMetricSink(),
+    metricSink: sink,
     env: options.env ?? {},
     kiroKeys: options.kiroKeys ?? testKiroKeys,
     now,
@@ -154,9 +155,33 @@ export async function wire(scenarios: unknown[], options: WireOptions = {}) {
   let delivered = 0;
   return {
     consumer,
+    /**
+     * Another worker on the same table, queues and clock: its own runtimes and its own engine, as
+     * a second container or the catch-up function would have.
+     */
+    async anotherWorker(otherScenarios: unknown[]) {
+      const other = fakeAgentSpawner(otherScenarios);
+      return await LambdaConsumer.create({
+        config: { tableName: "t", bucketName: "b", workspaceRoot, region: "us-east-1" },
+        ddb: ddb as never,
+        s3: s3 as never,
+        spawnFn: other.spawnFn,
+        catchUpScheduler: scheduler,
+        commandQueue: commands,
+        githubQueue,
+        detachMarginMs: 100,
+        logger: createLogger({ level: "debug", sink: (l) => logLines.push(l) }),
+        metricSink: sink,
+        env: options.env ?? {},
+        kiroKeys: options.kiroKeys ?? testKiroKeys,
+        now,
+      });
+    },
     /** What each engine was started with, in order. */
     specs,
     logLines,
+    /** What every worker of this world counted. */
+    metrics: sink,
     ddb,
     workspaceRoot,
     repo,

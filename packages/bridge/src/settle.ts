@@ -17,6 +17,10 @@
  *     close waits until none is left: it is owed (META `closeAfterQueue`) and decided again when
  *     the queue is empty.
  *
+ * The first ending of a turn stands. When the turn had ended already and the session is deleted,
+ * the settle stops at once, without a harvest, an automatic close, a drain or a log line, and says
+ * so (`session_deleted`): the caller, which knows the runtime, owns that late finish.
+ *
  * It never throws: the turn is already settled, and a hiccup here must not
  * make SQS redeliver the command. Pending inbox items are retried by the next
  * drain, which every later settle and every webhook runs.
@@ -27,6 +31,7 @@ import {
   drainInbox,
   drainQueuedPrompts,
   type GithubQueue,
+  isLockedStatus,
   openQueuedPrompts,
   type QueueDrainResult,
   type Repository,
@@ -61,7 +66,7 @@ export class TurnSettler {
     stopReason?: string;
     /** META eventSeq when the turn began (the harvest scans events after it). */
     afterSeq?: number;
-  }): Promise<void> {
+  }): Promise<"settled" | "session_deleted"> {
     const { repo, logger } = this.d;
     const { sessionId, turnId, outcome } = args;
     let autoClose = false;
@@ -69,17 +74,23 @@ export class TurnSettler {
       if (turnId) {
         const turn = await repo.getTurn(sessionId, turnId);
         autoClose = outcome === "completed" && turn?.trigger?.autoClose === true;
-        await repo.finishTurn(sessionId, turnId, {
+        const ended = await repo.finishTurn(sessionId, turnId, {
           status: outcome === "completed" ? "completed" : "failed",
           stopReason: args.stopReason ?? null,
         });
+        if (ended === "already_ended") {
+          const session = await repo.getSession(sessionId);
+          if (session && isLockedStatus(session.status)) {
+            return "session_deleted";
+          }
+        }
       }
     } catch (err) {
       logger.warn("settle_turn_record_failed", { sessionId, turnId, error: String(err) });
     }
 
     if (!this.d.queue) {
-      return;
+      return "settled";
     }
 
     // Prompts still queued: no automatic close (it is owed, and decided again once the queue is
@@ -116,11 +127,11 @@ export class TurnSettler {
           autoClose: true,
         });
         logger.info("auto_close_requested", { sessionId, turnId });
-        return;
+        return "settled";
       }
       if (autoClose) {
         await this.autoClose(sessionId);
-        return;
+        return "settled";
       }
       if (turnId && outcome !== "session_failed" && this.d.githubQueue) {
         await this.d.githubQueue.send({
@@ -142,6 +153,7 @@ export class TurnSettler {
     } catch (err) {
       logger.warn("settle_hook_failed", { sessionId, turnId, step: "drain", error: String(err) });
     }
+    return "settled";
   }
 
   /** Whether this consumer can send the command that starts a queued prompt (COMMAND_QUEUE_URL is set). */

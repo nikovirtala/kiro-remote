@@ -62,6 +62,16 @@
  * settles goes through ONE helper (TurnSettler.settled in settle.ts), which
  * closes the TURN# row, harvests PR links, and drains the inbox.
  *
+ * A DELETED SESSION STAYS DELETED
+ * A worker that finishes after its session was deleted (a turn it followed, a catch-up round, a
+ * launch that was starting its sandbox) learns it from the repository's write, which refuses to
+ * change a deleted session (`Repository.updateSession`), or from a read just before the write.
+ * It then stops: no settle, harvest, drain or automatic close, no event or metric that says the
+ * turn failed or completed, one info line (`turn_finished_after_delete`), and its runtime is
+ * forgotten as after a delete ({@link LambdaConsumer.finishedAfterDelete}). The turn row's first
+ * ending stands, so a turn that was running when the delete landed ended as failed
+ * (`session_deleted`, or `session_deleted_externally`) and stays so.
+ *
  * OUTCOME HANDLING
  *  - An {@link UnsupportedCloudOperationError} is PERMANENT: log a warning,
  *    persist a client-visible rejection event, and ack the record (`adopt` is
@@ -85,6 +95,7 @@ import {
   failOpenQueuedPrompts,
   failQueuedPrompt,
   type GithubQueue,
+  isLockedStatus,
   type NormalizedEvent,
   normalizeUpdate,
   openQueuedPrompts,
@@ -706,7 +717,7 @@ export class LambdaConsumer {
         rt.activeTurnId = turnId;
         const current = await this.repo.getSession(id);
         if (current) {
-          await this.repo.patchSession(id, {
+          const { result } = await this.repo.patchSession(id, {
             status: rt.machine.session,
             activeTurnId: turnId,
             kiroSessionId,
@@ -714,13 +725,25 @@ export class LambdaConsumer {
             mode: args.mode ?? current.mode,
             effort: args.effort ?? current.effort,
           });
+          if (result === "deleted") {
+            // Deleted while the sandbox started: the delete found no Kiro session to remove, so
+            // this one is removed here (best effort), and no turn starts.
+            await this.deleteOrphanRemote(engine, id, kiroSessionId);
+            await this.finishedAfterDelete(rt, turnId, { started: false });
+            return;
+          }
         }
         this.metrics.count("SessionsLaunched");
         this.metrics.count("LaunchPath", 1, { path: "engine" });
         this.logger.info("session_launched", { sessionId: id, path: "engine", kiroSessionId });
 
         // The launch turn is the session's first turn.
-        await this.cloud.recordTurnStart(rt, turnId, args.prompt, USER_TRIGGER);
+        if (!(await this.cloud.recordTurnStart(rt, turnId, args.prompt, USER_TRIGGER))) {
+          // The delete landed after the Kiro id was written; it may have read the row before.
+          await this.deleteOrphanRemote(engine, id, kiroSessionId);
+          await this.finishedAfterDelete(rt, turnId, { started: false });
+          return;
+        }
         if (args.turnId) {
           // The turn row is the record from here on; the queue entry says it started.
           await this.repo.startQueuedPrompt(id, turnId);
@@ -736,6 +759,11 @@ export class LambdaConsumer {
    * something its owner can put right, so the event log says so first.
    */
   private async failLaunch(rt: SessionRuntime, err: unknown): Promise<void> {
+    if (await this.isDeleted(rt.id)) {
+      // Deleted while it launched: it stays deleted, and nobody is told the launch failed.
+      await this.finishedAfterDelete(rt, null, { started: false });
+      return;
+    }
     if (err instanceof KiroKeyUnavailableError) {
       await this.cloud.writeEvent(
         rt,
@@ -753,11 +781,18 @@ export class LambdaConsumer {
     }
     rt.launched = true;
     this.cloud.applyMachine(rt, { kind: "provision_failed" });
-    this.metrics.count("CloudLaunchFailed");
-    this.logger.error("cloud_launch_failed", { sessionId: rt.id, error: String(err) });
     rt.activeTurnId = null;
     rt.turnStartedAt = null;
-    await this.repo.patchSession(rt.id, { status: rt.machine.session, activeTurnId: null });
+    const { result } = await this.repo.patchSession(rt.id, {
+      status: rt.machine.session,
+      activeTurnId: null,
+    });
+    if (result === "deleted") {
+      await this.finishedAfterDelete(rt, null, { started: false });
+      return;
+    }
+    this.metrics.count("CloudLaunchFailed");
+    this.logger.error("cloud_launch_failed", { sessionId: rt.id, error: String(err) });
     // The session is failed: any pending wake items are dropped.
     await this.settler.settled({ sessionId: rt.id, turnId: null, outcome: "session_failed" });
   }
@@ -941,10 +976,28 @@ export class LambdaConsumer {
     }
     const tid = turnId ?? ulid();
     const begun = await this.cloud.beginResume(rt, id, turnId, tid);
-    if (!begun) {
+    if (begun === "duplicate") {
       return;
     }
-    await this.cloud.recordTurnStart(rt, tid, prompt, trigger ?? USER_TRIGGER);
+    if (
+      begun === "deleted" ||
+      !(await this.cloud.recordTurnStart(rt, tid, prompt, trigger ?? USER_TRIGGER))
+    ) {
+      // Deleted since the command was read: the turn does not start, and a prompt that was
+      // claimed for it fails as the delete would have failed it.
+      if (queuedPrompt) {
+        await failQueuedPrompt(this.queueDeps, id, tid, {
+          reason: "session_deleted",
+          source: "bridge",
+        });
+      }
+      if (trigger) {
+        // A wake's inbox items go back to pending, and the drain drops them for a deleted session.
+        await this.releaseWake(id, tid, trigger);
+      }
+      await this.finishedAfterDelete(rt, tid, { started: false });
+      return;
+    }
     if (queuedPrompt) {
       await this.repo.startQueuedPrompt(id, tid);
     }
@@ -1077,13 +1130,19 @@ export class LambdaConsumer {
           kind: "prompt.response",
           stopReason: outcome.stopReason ?? "end_turn",
         });
-        if (rt.turnStartedAt !== null) {
-          this.metrics.duration("TurnDuration", this.now() - rt.turnStartedAt);
+        {
+          const startedAt = rt.turnStartedAt;
+          rt.activeTurnId = null;
+          rt.turnStartedAt = null;
+          if ((await this.cloud.persistSessionStatus(rt)) === "deleted") {
+            await this.finishedAfterDelete(rt, turnId);
+            return;
+          }
+          if (startedAt !== null) {
+            this.metrics.duration("TurnDuration", this.now() - startedAt);
+          }
         }
-        rt.activeTurnId = null;
-        rt.turnStartedAt = null;
-        await this.cloud.persistSessionStatus(rt);
-        await this.settler.settled({
+        await this.settle(rt, {
           sessionId: rt.id,
           turnId,
           outcome: "completed",
@@ -1127,6 +1186,20 @@ export class LambdaConsumer {
       return;
     }
     const failedTurnId = rt.activeTurnId;
+    if (await this.isDeleted(rt.id)) {
+      await this.finishedAfterDelete(rt, failedTurnId);
+      return;
+    }
+    // The row decides who ended the turn first: a failure that lost to a delete says nothing.
+    if (
+      failedTurnId &&
+      (await this.repo.finishTurn(rt.id, failedTurnId, { status: "failed", stopReason: null })) ===
+        "already_ended" &&
+      (await this.isDeleted(rt.id))
+    ) {
+      await this.finishedAfterDelete(rt, failedTurnId);
+      return;
+    }
     this.metrics.count("CloudTurnFailed");
     this.logger.error("cloud_turn_failed", { sessionId: rt.id, rawType, error: String(err) });
     await this.cloud.writeEvent(
@@ -1146,13 +1219,17 @@ export class LambdaConsumer {
       this.now(),
     );
     this.cloud.applyMachine(rt, { kind: "prompt.error" });
-    if (rt.turnStartedAt !== null) {
-      this.metrics.duration("TurnDuration", this.now() - rt.turnStartedAt);
-    }
+    const startedAt = rt.turnStartedAt;
     rt.activeTurnId = null;
     rt.turnStartedAt = null;
-    await this.cloud.persistSessionStatus(rt);
-    await this.settler.settled({
+    if ((await this.cloud.persistSessionStatus(rt)) === "deleted") {
+      await this.finishedAfterDelete(rt, failedTurnId);
+      return;
+    }
+    if (startedAt !== null) {
+      this.metrics.duration("TurnDuration", this.now() - startedAt);
+    }
+    await this.settle(rt, {
       sessionId: rt.id,
       turnId: failedTurnId,
       outcome: "failed",
@@ -1218,6 +1295,8 @@ export class LambdaConsumer {
       item.activeTurnId !== msg.turnId
     ) {
       this.logger.info("catch_up_stale", { ...fields, status: item?.status ?? null });
+      // A session found deleted gets the turn its delete interrupted ended, if the delete did not.
+      await this.endInterruptedTurn(rt, item);
       return { state: "stale", eventsWritten: 0 };
     }
 
@@ -1271,6 +1350,12 @@ export class LambdaConsumer {
     if (plan.mismatch) {
       this.logger.warn("catch_up_segment_mismatch", fields);
     }
+    // The session was read before the engine loaded Kiro's replay, which can take a while: a delete
+    // that landed meanwhile has ended this turn, and what the replay adds would follow its ending.
+    if (await this.isDeleted(id)) {
+      await this.finishedAfterDelete(rt, msg.turnId);
+      return { state: "stale", eventsWritten: 0 };
+    }
     for (const ev of plan.events) {
       await this.cloud.writeEvent(rt, ev, this.now());
     }
@@ -1289,10 +1374,13 @@ export class LambdaConsumer {
     });
     rt.activeTurnId = null;
     rt.turnStartedAt = null;
-    await this.cloud.persistSessionStatus(rt);
+    if ((await this.cloud.persistSessionStatus(rt)) === "deleted") {
+      await this.finishedAfterDelete(rt, msg.turnId);
+      return { state: "stale", eventsWritten: plan.events.length };
+    }
     this.metrics.count("CatchUpCompleted");
     this.logger.info("catch_up_completed", { ...fields, eventsWritten: plan.events.length });
-    await this.settler.settled({
+    await this.settle(rt, {
       sessionId: id,
       turnId: msg.turnId,
       outcome: "completed",
@@ -1352,16 +1440,22 @@ export class LambdaConsumer {
   ): Promise<void> {
     const { rt } = await this.refresh(id);
     const kiroSessionId = rt.kiroSessionId;
-    this.cloud.applyMachine(rt, { kind: "deleted" });
-    await this.repo.patchSession(id, {
+    this.cloud.learnDeleted(rt);
+    // A session that is deleted already keeps what its first delete wrote (`deletedReason`, and
+    // `deletedTurnId`: the turn this write found running, read at the version it replaces).
+    await this.repo.patchSession(id, (item) => ({
       status: "deleted",
       activeTurnId: null,
+      ...(item.activeTurnId ? { deletedTurnId: item.activeTurnId } : {}),
       ...(reason === "session_deleted_externally" ? { deletedReason: "external" as const } : {}),
-    });
-    this.runtimes.delete(id);
-    if (kiroSessionId) {
-      this.kiroToLocal.delete(kiroSessionId);
-    }
+    }));
+    // The turn the delete interrupted ends here, as failed, so that no turn row reads `running` for
+    // ever. It is read back from the row, not from this call's own write: a redelivered delete, or a
+    // write that was sent twice, finds the session deleted already and still ends the turn the first
+    // write recorded. Ending it twice is harmless (the first ending stands). A failure is not
+    // swallowed: the command is delivered again.
+    await this.endInterruptedTurn(rt, await this.repo.getSession(id));
+    this.forget(id, kiroSessionId);
     await this.settler.dropPending(id, reason);
     // No wait outlives its session: each goes with its own wait.removed event (docs/github.md). A
     // failure here must not fail the deletion: the scheduled sweep removes the waits of a deleted
@@ -1390,7 +1484,18 @@ export class LambdaConsumer {
     why: { detectedBy: "turn" | "catch_up" | "reconcile"; error: unknown },
   ): Promise<void> {
     const { rt, item } = await this.refresh(id);
-    if (!item || item.status === "deleted") {
+    if (!item) {
+      return;
+    }
+    if (item.status === "deleted") {
+      // Deleted already, by the caller or by an earlier try of this close that did not get to its
+      // end: finish what a delete leaves (the turn it interrupted, the wakes, the waits). Each step
+      // is a no-op the second time.
+      await this.finishDelete(
+        id,
+        "bridge",
+        item.deletedReason === "external" ? "session_deleted_externally" : "session_deleted",
+      );
       return;
     }
     this.logger.warn("session_deleted_externally", {
@@ -1402,31 +1507,7 @@ export class LambdaConsumer {
 
     const turnId = item.activeTurnId ?? rt.activeTurnId;
     if (turnId) {
-      await this.cloud.writeEvent(
-        rt,
-        {
-          type: "turn.failed",
-          sessionId: id,
-          turnId,
-          replay: false,
-          rawType: "session_deleted_externally",
-          failureReason: "error",
-          payload: { source: "kas-engine", reason: "session_deleted_externally" },
-        },
-        this.now(),
-      );
-      try {
-        await this.repo.finishTurn(id, turnId, {
-          status: "failed",
-          stopReason: "session_deleted_externally",
-        });
-      } catch (err) {
-        this.logger.warn("settle_turn_record_failed", {
-          sessionId: id,
-          turnId,
-          error: String(err),
-        });
-      }
+      await this.endTurnOfDeleted(rt, turnId, "session_deleted_externally");
     }
     await this.cloud.writeEvent(
       rt,
@@ -1529,6 +1610,121 @@ export class LambdaConsumer {
     this.logger.info("queued_prompts_failed_on_delete", { sessionId: id, failed });
     this.metrics.count("QueuedPromptsFailed", failed, { reason: "session_deleted" });
     return true;
+  }
+
+  /* ------------------------ a late finish after a delete ------------------------ */
+
+  /** Whether the session's record says it is deleted (a fresh, consistent read). */
+  private async isDeleted(id: string): Promise<boolean> {
+    const item = await this.repo.getSession(id);
+    return item !== null && isLockedStatus(item.status);
+  }
+
+  /** Forget a session's runtime: nothing in this container may act on it any more. */
+  private forget(id: string, kiroSessionId: string | null): void {
+    this.runtimes.delete(id);
+    if (kiroSessionId) {
+      this.kiroToLocal.delete(kiroSessionId);
+    }
+  }
+
+  /**
+   * End a turn that was running when its session was deleted: failed, with `reason`, and a
+   * `turn.failed` event, unless it ended before (the first ending stands, and then nothing is
+   * written). A turn row that is not there gets the event only.
+   */
+  private async endTurnOfDeleted(
+    rt: SessionRuntime,
+    turnId: string,
+    reason: "session_deleted" | "session_deleted_externally",
+  ): Promise<void> {
+    // No catch: a write that fails here fails the command, which is delivered again, and the turn
+    // row, not this call, says whether the turn still has to end.
+    const ended = await this.repo.finishTurn(rt.id, turnId, {
+      status: "failed",
+      stopReason: reason,
+    });
+    if (ended === "already_ended") {
+      return;
+    }
+    await this.cloud.writeEvent(
+      rt,
+      {
+        type: "turn.failed",
+        sessionId: rt.id,
+        turnId,
+        replay: false,
+        rawType: reason,
+        failureReason: "error",
+        payload: { source: "kas-engine", reason },
+      },
+      this.now(),
+    );
+  }
+
+  /**
+   * End the turn a deleted session's row says the delete interrupted (`deletedTurnId`), when the
+   * session is deleted. Every path that finds a session deleted calls it, so a delete that died
+   * between its two writes, or whose second write failed, is finished by the next delivery, the
+   * next catch-up round or the late worker. The reason comes from the row: `external` or not.
+   */
+  private async endInterruptedTurn(
+    rt: SessionRuntime,
+    item: SessionMetaItem | null,
+  ): Promise<void> {
+    if (item && isLockedStatus(item.status) && item.deletedTurnId) {
+      await this.endTurnOfDeleted(
+        rt,
+        item.deletedTurnId,
+        item.deletedReason === "external" ? "session_deleted_externally" : "session_deleted",
+      );
+    }
+  }
+
+  /** Best effort: delete a Kiro session that no record of kiro-remote will ever name. Twice is harmless. */
+  private async deleteOrphanRemote(engine: KasEngine, id: string, kiroSessionId: string) {
+    try {
+      await engine.deleteRemote(kiroSessionId);
+    } catch (err) {
+      this.logger.warn("delete_session_engine_failed", { sessionId: id, error: String(err) });
+    }
+  }
+
+  /**
+   * A worker found its session deleted when it came to finish: a turn it followed, a catch-up
+   * round, a launch. It stops here and writes nothing that says the turn failed or completed. The
+   * turn's first ending stands: a delete ends the turn it finds running, and when it did not see
+   * this one (a turn that had not begun, or that began as the delete landed), it is ended here, so
+   * that no turn row reads `running` for ever. One info line, ids only; the runtime is forgotten as
+   * after a delete.
+   */
+  private async finishedAfterDelete(
+    rt: SessionRuntime,
+    turnId: string | null,
+    opts: { started?: boolean } = {},
+  ): Promise<void> {
+    this.logger.info("turn_finished_after_delete", { sessionId: rt.id, turnId });
+    this.cloud.learnDeleted(rt);
+    this.forget(rt.id, rt.kiroSessionId);
+    const item = await this.repo.getSession(rt.id);
+    if (turnId && opts.started !== false) {
+      await this.endTurnOfDeleted(
+        rt,
+        turnId,
+        item?.deletedReason === "external" ? "session_deleted_externally" : "session_deleted",
+      );
+    }
+    await this.endInterruptedTurn(rt, item);
+  }
+
+  /** {@link TurnSettler.settled}, and the late finish when the session turns out deleted. */
+  private async settle(
+    rt: SessionRuntime,
+    args: Parameters<TurnSettler["settled"]>[0],
+  ): Promise<void> {
+    if ((await this.settler.settled(args)) === "session_deleted") {
+      await this.finishedAfterDelete(rt, args.turnId, { started: false });
+    }
   }
 
   /* ------------------------- unsupported rejection ------------------------- */

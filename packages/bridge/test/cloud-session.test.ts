@@ -155,7 +155,7 @@ describe("CloudSession follow-up turn (resume)", () => {
     const w = wire();
     const rt = await idleLaunched(w, "sr");
 
-    expect(await w.cloud.beginResume(rt, "sr", "turn-1", "turn-1")).toBe(true);
+    expect(await w.cloud.beginResume(rt, "sr", "turn-1", "turn-1")).toBe("begun");
     expect(rt.machine.turn).toBe("running");
     expect(rt.activeTurnId).toBe("turn-1");
     const session = await w.repo.getSession("sr");
@@ -167,9 +167,9 @@ describe("CloudSession follow-up turn (resume)", () => {
     const w = wire();
     const rt = await idleLaunched(w, "sdd");
 
-    expect(await w.cloud.beginResume(rt, "sdd", "t-7", "t-7")).toBe(true);
+    expect(await w.cloud.beginResume(rt, "sdd", "t-7", "t-7")).toBe("begun");
     // Redelivery of the SAME turn id is a logged no-op (returns false).
-    expect(await w.cloud.beginResume(rt, "sdd", "t-7", "t-7")).toBe(false);
+    expect(await w.cloud.beginResume(rt, "sdd", "t-7", "t-7")).toBe("duplicate");
     expect(w.logLines.some((l) => l.includes("prompt_idempotent_skip"))).toBe(true);
   });
 

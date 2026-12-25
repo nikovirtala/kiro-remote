@@ -38,6 +38,7 @@ import {
   type Repository,
   type SessionInputs,
   type SessionMetaItem,
+  type SessionWrite,
   sessionPk,
   type TurnTrigger,
   transition,
@@ -189,16 +190,35 @@ export class CloudSession {
     }
   }
 
-  /** Persist the runtime's current session status to the durable row. */
-  async persistSessionStatus(rt: SessionRuntime): Promise<void> {
+  /**
+   * Persist the runtime's current session status to the durable row. Says what the write did
+   * ({@link SessionWrite}): `deleted` means the session was deleted since this worker read it, so
+   * nothing was written and the worker must stop (the runtime then reads `deleted` too).
+   */
+  async persistSessionStatus(rt: SessionRuntime): Promise<SessionWrite> {
     // Retries on a version conflict: a manual prompt or a wake drain bumps META
     // without changing the status, and losing this write would leave the
     // session looking busy (or idle) when it is not.
-    await this.repo.patchSession(rt.id, {
+    const { result } = await this.repo.patchSession(rt.id, {
       status: rt.machine.session,
       activeTurnId: rt.activeTurnId,
       ...(rt.kiroSessionId ? { kiroSessionId: rt.kiroSessionId } : {}),
     });
+    if (result === "deleted") {
+      this.learnDeleted(rt);
+    }
+    return result;
+  }
+
+  /** The runtime learns that its session is deleted: the machine is final, and no turn is active. */
+  learnDeleted(rt: SessionRuntime): void {
+    if (rt.machine.session !== "deleted" && rt.machine.session !== "failed") {
+      this.applyMachine(rt, { kind: "deleted" });
+    } else {
+      rt.machine = { session: "deleted", turn: null };
+    }
+    rt.activeTurnId = null;
+    rt.turnStartedAt = null;
   }
 
   /* ------------------------------ turn records ----------------------------- */
@@ -207,15 +227,16 @@ export class CloudSession {
    * Write the TURN# row for a turn that is starting, with why it started. A
    * turn started by a GitHub wake also gets a `session.info` event
    * (`rawType: "turn_started"`), so a client reading the event log sees the
-   * trigger in place; user turns write the row only.
+   * trigger in place; user turns write the row only. Returns false, and writes
+   * nothing, when the session was deleted in the meantime.
    */
   async recordTurnStart(
     rt: SessionRuntime,
     turnId: string,
     prompt: string,
     trigger: TurnTrigger,
-  ): Promise<void> {
-    await this.repo.putTurn({
+  ): Promise<boolean> {
+    const written = await this.repo.putTurn({
       PK: sessionPk(rt.id),
       SK: turnSk(turnId),
       id: turnId,
@@ -228,6 +249,10 @@ export class CloudSession {
       metering: null,
       trigger,
     });
+    if (written === "deleted") {
+      this.learnDeleted(rt);
+      return false;
+    }
     if (trigger.source !== "user") {
       await this.writeEvent(
         rt,
@@ -243,6 +268,7 @@ export class CloudSession {
         this.now(),
       );
     }
+    return true;
   }
 
   /* -------------------------- follow-up turn (resume) ---------------------- */
@@ -250,15 +276,16 @@ export class CloudSession {
   /**
    * Begin a follow-up cloud turn on the runtime: dedupe a redelivered turn id,
    * record the turn id, set the turn id/timing, and drive idle -> running +
-   * persist. Returns false when the turn is an idempotent no-op, true once the
-   * turn has begun (the caller then runs it on the engine).
+   * persist. Returns `duplicate` when the turn is an idempotent no-op, `deleted`
+   * when the session was deleted since the caller read it (nothing began), and
+   * `begun` once the turn has begun (the caller then runs it on the engine).
    */
   async beginResume(
     rt: SessionRuntime,
     id: string,
     turnId: string | undefined,
     tid: string,
-  ): Promise<boolean> {
+  ): Promise<"begun" | "duplicate" | "deleted"> {
     // Idempotency: a redelivered `prompt` command (SQS at-least-once, or a
     // visibility-timeout redelivery) must NOT start a second turn. When a turn
     // id is supplied (the command carries one) and we have already accepted it,
@@ -267,15 +294,14 @@ export class CloudSession {
     // command; a bare prompt with no id is always a fresh turn.
     if (turnId !== undefined && rt.issuedTurns.has(turnId)) {
       this.logger.info("prompt_idempotent_skip", { sessionId: id, turnId });
-      return false;
+      return "duplicate";
     }
     this.recordIssuedTurn(rt, tid);
 
     rt.activeTurnId = tid;
     rt.turnStartedAt = this.now();
     this.applyMachine(rt, { kind: "prompt.sent" });
-    await this.persistSessionStatus(rt);
-    return true;
+    return (await this.persistSessionStatus(rt)) === "deleted" ? "deleted" : "begun";
   }
 
   /* ------------------------------ idempotency ------------------------------ */

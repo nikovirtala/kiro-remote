@@ -79,7 +79,12 @@ export class FakeDocClient {
       const cond = String(body.ConditionExpression ?? "");
       const failed =
         (cond.includes("attribute_not_exists(PK)") && exists) ||
-        (cond.startsWith("attribute_exists(PK)") && !exists);
+        (cond.startsWith("attribute_exists(PK)") && !exists) ||
+        statusConditionFails(
+          cond,
+          this.store.get(this.key(key.PK, key.SK)),
+          (body.ExpressionAttributeValues ?? {}) as Record<string, unknown>,
+        );
       return { Code: failed ? "ConditionalCheckFailed" : "None" };
     });
     if (reasons.some((r) => r.Code !== "None")) {
@@ -120,6 +125,9 @@ export class FakeDocClient {
         throw named("ConditionalCheckFailedException");
       }
       if (cond.includes("#status = :pending") && item.status !== values[":pending"]) {
+        throw named("ConditionalCheckFailedException");
+      }
+      if (statusConditionFails(cond, this.store.get(k), values)) {
         throw named("ConditionalCheckFailedException");
       }
     }
@@ -185,6 +193,28 @@ export class FakeDocClient {
     items = items.sort((a, b) => String(a.SK).localeCompare(String(b.SK)));
     return { Items: input.Limit ? items.slice(0, input.Limit) : items };
   }
+}
+
+/** The `#status <> :v` and `#status IN (:a, :b)` clauses of a condition, which hold when the item has no status. */
+function statusConditionFails(
+  cond: string,
+  item: Item | undefined,
+  values: Record<string, unknown>,
+): boolean {
+  const status = item?.status;
+  for (const m of cond.matchAll(/#status <> (:\w+)/g)) {
+    if (status === values[m[1]]) {
+      return true;
+    }
+  }
+  const inList = /#status IN \(([^)]*)\)/.exec(cond);
+  if (inList) {
+    const allowed = inList[1].split(",").map((v) => values[v.trim()]);
+    if (!allowed.includes(status)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function resolveName(token: string, names: Record<string, string>): string {

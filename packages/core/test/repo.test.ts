@@ -62,7 +62,8 @@ class FakeDdb {
       if (input.ConditionExpression === "attribute_exists(PK)" && !item) {
         throw Object.assign(new Error("missing"), { name: "ConditionalCheckFailedException" });
       }
-      if (input.ConditionExpression === "#version = :expected") {
+      // The version check, with or without the status conditions that follow it (see deleted-final.test.ts).
+      if (String(input.ConditionExpression).startsWith("#version = :expected")) {
         if (!item || item.version !== values[":expected"]) {
           throw Object.assign(new Error("stale"), { name: "ConditionalCheckFailedException" });
         }

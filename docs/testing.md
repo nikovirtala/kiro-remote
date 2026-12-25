@@ -138,6 +138,20 @@ KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-
 `packages/bridge/test/queue-loss.test.ts` follows the two sessions of 23 November
 2026 on the in-memory stores (each failed on the commit that added it).
 
+`packages/core/test/deleted-final.test.ts` and `packages/bridge/test/deleted-emulator.test.ts` cover
+[a deleted session staying deleted](./mcp.md#a-session-deleted-outside-kiro-remote) on a real
+DynamoDB. The first runs every case twice, on the in-memory fake and on the emulator: the condition
+on a session's stored status (from `deleted`, no value of `SessionStatus` can be written, with a
+status or without), the delete landing between a worker's read and its write, two writers at once,
+a turn that ends once, and the turn row of a deleted session. The second runs the consumer with a
+second worker deleting the session just before the late worker's write: a catch-up round, a followed
+turn, a launch whose sandbox was starting and a launch that failed:
+
+```bash
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-core test deleted-final
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test deleted-emulator
+```
+
 The tests create and delete their own table and refuse to run unless
 `AWS_ENDPOINT_URL` is a loopback address, so they cannot reach real AWS.
 

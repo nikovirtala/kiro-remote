@@ -46,6 +46,13 @@ export interface SessionMetaItem {
    * closed its own record. Absent: deleted by the owner, or not deleted.
    */
   deletedReason?: "external";
+  /**
+   * The turn that was running when the session was deleted, written with `deleted` in the same
+   * write (so it is the turn the delete interrupted, read at the version it replaced). It stays on
+   * the deleted row, for whoever finds the session deleted to end that turn if the delete did not
+   * get to it. Never shown to clients: a deleted session's `activeTurnId` is null.
+   */
+  deletedTurnId?: string;
 }
 
 /**
