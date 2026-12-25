@@ -34,9 +34,28 @@ mise exec -- pnpm --filter @nikovirtala/kiro-remote-cdk test
 
 ## DynamoDB paths against the AWS Emulator
 
+The emulator tests last ran, all green five times in a row, on **AWS Emulator 1.0.1392
+(2026.12.25)**, installed from `LTS/latest`. Start a fresh emulator for a run: the tests
+create and delete their own tables and queues, but a stopped emulator is the only reset.
+
+What the emulator does differently from DynamoDB, as far as these tests meet it:
+
+- **A `TransactWriteItems` takes about 54 ms on the emulator, whatever its size** (a
+  `PutItem` takes 2 ms). On DynamoDB, CloudWatch shows `SuccessfulRequestLatency` for
+  `TransactWriteItems` at 20 ms on average and 15 ms at least, over 89 requests on this
+  repository's table. Every other transaction on an item that is part of one in flight is
+  cancelled with `TransactionConflict` at once, as DynamoDB does, so writers that share a
+  counter (the change feed's `seq`) wait about 2.7 times longer for each other. The feed
+  retries with an exponential pause that is longer than that (`packages/core/src/repo/feed.ts`),
+  and the tests of ten writers and of a sweep with five webhooks pass on it. Measured on 1.0.1392,
+  three runs each: 10 and 20 writers at once on one account all commit; of 30, one or two gave
+  up in each run, and the feed they left had no gap and no repeat.
+- It evaluates no IAM, so no test proves a permission.
+
 `packages/api/test/emulator.test.ts` runs the OAuth facade's storage (the
-single-use transaction, the one-time code, `ConsistentRead`, the registered-client
-`ttl` and its renewal) against the [AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/),
+single-use transaction, driven through a whole sign-in with a cookie: authorize, the first
+callback, Connect and the second callback; the same callback replayed and made twice at once, the
+one-time code, `ConsistentRead`, the registered-client `ttl` and its renewal) against the [AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/),
 which implements the real DynamoDB conditional-write and `ReturnValues` behavior
 that the in-memory fakes only imitate. It is skipped by default. To run it, start
 the emulator, load its connection variables (see the user guide), and set
@@ -137,7 +156,8 @@ KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-
 ```
 
 `packages/github/test/sweep-emulator.test.ts` covers [the sweep](./github.md#the-sweep)
-on a real DynamoDB (a table with GSI1 and GSI2 as `packages/cdk` creates it) and SQS: the
+on a real DynamoDB (a table with GSI1 and GSI2 as `packages/cdk` creates it, one for each test,
+because the sweep reads the whole table) and SQS: the
 sparse index across two accounts and its membership as links open and close, a deleted
 session's waits removed with their events in order and without gaps in `seq`, a wait whose PR
 merged with no webhook fired by the sweep and read back on the feed with source `sweep`
@@ -153,7 +173,8 @@ KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-
 queue](./mcp.md#the-prompt-queue-kiro_send_prompt-with-whenbusy) on a real DynamoDB
 and a real FIFO queue, with the fake ACP agent as the engine and the API's service
 calls (`launchSession`, `sendPrompt`, `deleteSession`) feeding the queue the consumer
-reads one message at a time: a prompt queued behind a turn that detached runs after
+reads one message at a time (a queue for each test; the session's `queue` lists the first turn,
+started, in front of the prompts that wait): a prompt queued behind a turn that detached runs after
 it, two queued prompts and a steer behind a turn and then a merge wake (the steer fails
 in the call with `steer_unsupported`; a steer that raced is kept on the queue; queued
 prompts in order, once each, nothing failed, the close asked for once, after the queue), a delete that fails each queued prompt

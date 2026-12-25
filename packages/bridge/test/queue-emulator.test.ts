@@ -50,7 +50,7 @@ import {
   sessionPk,
 } from "@nikovirtala/kiro-remote-core";
 import { sessionItem } from "@nikovirtala/kiro-remote-core/testing";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import type { CatchUpMessage, CatchUpScheduler } from "../src/catch-up.ts";
 import { LambdaConsumer } from "../src/lambda-consumer.ts";
 import { createLogger } from "../src/logger.ts";
@@ -116,22 +116,28 @@ describe.skipIf(!ENABLED)("the prompt queue against the AWS Emulator", () => {
       }
       await new Promise((r) => setTimeout(r, 500));
     }
-    // As the CDK construct creates the command queue: FIFO with content-based deduplication.
-    queueUrl =
-      (
-        await sqs.send(
-          new CreateQueueCommand({
-            QueueName: `kr-queue-${suffix}.fifo`,
-            Attributes: { FifoQueue: "true", ContentBasedDeduplication: "true" },
-          }),
-        )
-      ).QueueUrl ?? "";
     repo = new Repository({
       ddb: ddb as never,
       s3: {} as never,
       tableName: table,
       bucketName: "b",
     });
+  });
+
+  // A command queue of its own for each test: a message one test leaves behind (or one that fails
+  // before it drains) must not reach the next.
+  let queues = 0;
+  beforeEach(async () => {
+    // As the CDK construct creates the command queue: FIFO with content-based deduplication.
+    queueUrl =
+      (
+        await sqs.send(
+          new CreateQueueCommand({
+            QueueName: `kr-queue-${suffix}-${++queues}.fifo`,
+            Attributes: { FifoQueue: "true", ContentBasedDeduplication: "true" },
+          }),
+        )
+      ).QueueUrl ?? "";
     service = {
       repo,
       queue: new SqsCommandQueue({ sqs, queueUrl }),
@@ -139,11 +145,14 @@ describe.skipIf(!ENABLED)("the prompt queue against the AWS Emulator", () => {
     };
   });
 
+  afterEach(async () => {
+    await sqs.send(new DeleteQueueCommand({ QueueUrl: queueUrl })).catch(() => undefined);
+  });
+
   afterAll(async () => {
     if (process.env.QUEUE_EVIDENCE_FILE) {
       writeFileSync(process.env.QUEUE_EVIDENCE_FILE, `${JSON.stringify(evidence, null, 2)}\n`);
     }
-    await sqs.send(new DeleteQueueCommand({ QueueUrl: queueUrl })).catch(() => undefined);
     await rawDdb.send(new DeleteTableCommand({ TableName: table })).catch(() => undefined);
   });
 
@@ -234,18 +243,24 @@ describe.skipIf(!ENABLED)("the prompt queue against the AWS Emulator", () => {
 
   test("01M84N1Z: a prompt queued behind a detached first turn runs after it, as the turn id the caller got", async () => {
     const w = await world([LAUNCH_NEVER_ENDS, DETACHED_DONE, FOLLOW_UP]);
-    const { id } = await launchSession(service, P, { prompt: "first", repos: ["octo/repo"] });
+    const { id, firstTurnId } = await launchSession(service, P, {
+      prompt: "first",
+      repos: ["octo/repo"],
+    });
     await w.pump(true);
     expect((await repo.getSession(id))?.status).toBe("running");
 
     // Sent while the turn runs; the FIFO group delivers it to the consumer after the detach.
     const sent = await sendPrompt(service, P, id, { prompt: "second", whenBusy: "queue" });
     expect(sent.status).toBe("queued");
+    // The queue lists the first turn too, started, in front of the prompt that waits.
     expect((await getSession(service, P, id)).queue).toMatchObject([
+      { turnId: firstTurnId, status: "started" },
       { turnId: sent.id, status: "queued" },
     ]);
     await w.pump(true);
     expect((await getSession(service, P, id)).queue).toMatchObject([
+      { turnId: firstTurnId, status: "started" },
       { turnId: sent.id, status: "queued" },
     ]);
     expect(await repo.getTurn(id, sent.id)).toBeNull();
@@ -260,7 +275,10 @@ describe.skipIf(!ENABLED)("the prompt queue against the AWS Emulator", () => {
     });
     const view = await getSession(service, P, id);
     expect(view.status).toBe("idle");
-    expect(view.queue).toMatchObject([{ turnId: sent.id, status: "started", reason: null }]);
+    expect(view.queue).toMatchObject([
+      { turnId: firstTurnId, status: "started", reason: null },
+      { turnId: sent.id, status: "started", reason: null },
+    ]);
     evidence["01M84N1Z"] = {
       turn: sent.id,
       sentAs: sent.status,
@@ -273,7 +291,10 @@ describe.skipIf(!ENABLED)("the prompt queue against the AWS Emulator", () => {
 
   test("01M84TV2: two queued prompts and a steer behind a turn, then the merge wake: the steer fails in the call, the queue runs in order, no close until it is empty", async () => {
     const w = await world([LAUNCH_NEVER_ENDS, DETACHED_DONE, FOLLOW_UP, FOLLOW_UP, FOLLOW_UP]);
-    const { id } = await launchSession(service, P, { prompt: "first", repos: ["octo/repo"] });
+    const { id, firstTurnId } = await launchSession(service, P, {
+      prompt: "first",
+      repos: ["octo/repo"],
+    });
     await w.pump(true);
 
     const q1 = await sendPrompt(service, P, id, { prompt: "one", whenBusy: "queue" });
@@ -285,7 +306,11 @@ describe.skipIf(!ENABLED)("the prompt queue against the AWS Emulator", () => {
     }).catch((e) => e);
     expect(steerError).toMatchObject({ status: 409, reason: "steer_unsupported" });
     expect(steerError.message).toContain('whenBusy "queue"');
-    expect((await repo.listQueuedPrompts(id)).map((q) => q.id)).toEqual([q1.id, q2.id]);
+    expect((await repo.listQueuedPrompts(id)).map((q) => q.id)).toEqual([
+      firstTurnId,
+      q1.id,
+      q2.id,
+    ]);
     // The race: a steer the API saw as idle reaches the bridge when the session is busy. It is kept
     // on the queue behind the two prompts, not rejected.
     const raceId = "race-steer";
@@ -300,6 +325,7 @@ describe.skipIf(!ENABLED)("the prompt queue against the AWS Emulator", () => {
     });
     await w.pump(true);
     expect((await repo.listQueuedPrompts(id)).map((q) => [q.id, q.status])).toEqual([
+      [firstTurnId, "started"],
       [q1.id, "queued"],
       [q2.id, "queued"],
       [raceId, "queued"],
@@ -351,6 +377,7 @@ describe.skipIf(!ENABLED)("the prompt queue against the AWS Emulator", () => {
     expect(closes).toMatchObject([{ turnId: wakeTurn }]);
     expect((await repo.getSession(id))?.status).toBe("idle");
     expect((await getSession(service, P, id)).queue?.map((q) => [q.turnId, q.status])).toEqual([
+      [firstTurnId, "started"],
       [q1.id, "started"],
       [q2.id, "started"],
       [raceId, "started"],
@@ -366,7 +393,10 @@ describe.skipIf(!ENABLED)("the prompt queue against the AWS Emulator", () => {
 
   test("a delete by the caller fails each queued prompt before the delete reaches the bridge; the feed has no gap", async () => {
     const w = await world([LAUNCH_NEVER_ENDS, DETACHED_DONE, FOLLOW_UP]);
-    const { id } = await launchSession(service, P, { prompt: "first", repos: ["octo/repo"] });
+    const { id, firstTurnId } = await launchSession(service, P, {
+      prompt: "first",
+      repos: ["octo/repo"],
+    });
     await w.pump(true);
     const q1 = await sendPrompt(service, P, id, { prompt: "one", whenBusy: "queue" });
     const q2 = await sendPrompt(service, P, id, { prompt: "two", whenBusy: "queue" });
@@ -375,6 +405,7 @@ describe.skipIf(!ENABLED)("the prompt queue against the AWS Emulator", () => {
     await deleteSession(service, P, id, { source: "mcp" });
     // Before the delete command is handled the prompts have already failed, visibly.
     expect((await getSession(service, P, id)).queue).toMatchObject([
+      { turnId: firstTurnId, status: "started" },
       { turnId: q1.id, status: "failed", reason: "session_deleted" },
       { turnId: q2.id, status: "failed", reason: "session_deleted" },
     ]);

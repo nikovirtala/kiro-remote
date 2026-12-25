@@ -316,23 +316,39 @@ describe.skipIf(!ENABLED)("the change feed against the AWS Emulator", () => {
 
   test("ten writers at once on one account: seq 1..10, no gaps, no repeats", async () => {
     await seed("D1", "acct-d");
-    await Promise.all(
+    // Every writer is waited for, so that a failure of one cannot leave the others writing into
+    // the next test.
+    const settled = await Promise.allSettled(
       Array.from({ length: 10 }, (_, i) =>
         repo.createWait({ sessionId: "D1", pr: `octo/repo#${100 + i}`, source: "rest" }),
       ),
     );
+    for (const r of settled) {
+      if (r.status === "rejected") {
+        throw r.reason;
+      }
+    }
     const { events } = await readAll("acct-d", 4);
     expect(events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(new Set(events.map((e) => e.pr)).size).toBe(10);
   });
 
   test("a page boundary: pages of 4 over 10 events return each once, in order", async () => {
-    const { events, pages } = await readAll("acct-d", 4);
+    // Its own account and its own ten events, written one after the other: this test is about
+    // reading, and does not depend on another test having written them.
+    await seed("P1", "acct-p");
+    for (let i = 0; i < 10; i++) {
+      await repo.createWait({ sessionId: "P1", pr: `octo/repo#${200 + i}`, source: "rest" });
+    }
+    const { events, pages } = await readAll("acct-p", 4);
     expect(pages).toBe(3);
-    expect(events).toHaveLength(10);
-    const exact = await repo.readFeed("acct-d", 6, 4);
+    expect(events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(events.map((e) => e.pr)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `octo/repo#${200 + i}`),
+    );
+    const exact = await repo.readFeed("acct-p", 6, 4);
     expect([exact.events.length, exact.hasMore, exact.nextCursor]).toEqual([4, false, 10]);
-    const edge = await repo.readFeed("acct-d", 0, 10);
+    const edge = await repo.readFeed("acct-p", 0, 10);
     expect([edge.events.length, edge.hasMore]).toEqual([10, false]);
   });
 
@@ -344,14 +360,21 @@ describe.skipIf(!ENABLED)("the change feed against the AWS Emulator", () => {
   });
 
   test("events keep a TTL of at least 30 days", async () => {
+    await seed("T1", "acct-t");
+    await repo.createWait({ sessionId: "T1", pr: "octo/repo#51", source: "rest" });
     const res = await ddb.send(
-      new GetCommand({ TableName: table, Key: { PK: "FEED#acct-e", SK: "EVT#000000000001" } }),
+      new GetCommand({ TableName: table, Key: { PK: "FEED#acct-t", SK: "EVT#000000000001" } }),
     );
     const ttl = (res.Item as { ttl: number }).ttl;
     expect(ttl - T0 / 1000).toBeGreaterThanOrEqual(30 * 24 * 60 * 60);
   });
 
-  test("the whole run changed no link or wait without an event", () => {
+  test("the whole run changed no link or wait without an event", async () => {
+    // Its own writes, so that it has something to check when it runs first or alone.
+    await seed("V1", "acct-v");
+    await repo.createWait({ sessionId: "V1", pr: "octo/repo#61", source: "rest" });
+    await repo.deleteWait("V1", "octo/repo#61");
+    expect(log.filter((c) => c.name === "TransactWriteCommand").length).toBeGreaterThanOrEqual(2);
     expect(feedViolations(log)).toEqual([]);
   });
 });

@@ -605,7 +605,10 @@ its event or the other way round. `packages/core/src/repo/feed.ts` numbers the e
 a transaction reads the account's counter and writes `seq = last + 1` guarded by the
 value it read, together with the change and the events. Two writers that read the same
 counter cannot both commit, the second is cancelled and reads again, so commits are
-serialised in `seq` order. **`seq` has no gaps** and an event with a lower `seq` is
+serialised in `seq` order. A cancelled writer pauses for a random time, up to a bound
+that doubles from 20 ms to 640 ms (a transaction holds the counter for about 20 ms on
+DynamoDB), and makes up to 12 attempts; after that the call fails with the cancellation and
+writes nothing. **`seq` has no gaps** and an event with a lower `seq` is
 never committed after a higher one: a reader that holds a cursor cannot miss an event,
 and a jump in `seq` means the events in between have expired. A test
 (`feedViolations()` over the commands of every write path, in the unit and emulator

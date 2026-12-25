@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQHCSMJR4D3ESMC65CH0TTR
+subject: exzkv5rd
+type: closed
+at: 2026-12-25T21:23:30Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro-agent@users.noreply.github.com
+reason: "Met on AWS Emulator 1.0.1392, the latest: every emulator test of every package (129) passed five runs out of five, none skipped. None of the listed failures was an emulator fault. The OAuth test sent no cookie and skipped the connect page (since 00545f5). The queue test expected a queue without the first turn (since 01c579b), and tests that shared a queue, a table or a feed reported one failure again in the next. The feed retried before a transaction that holds its counter (54 ms on the emulator, about 20 ms on DynamoDB) had finished, so its pause now grows (core feed.ts, with a unit test). docs/testing.md names the version, the emulator's 54 ms transaction and what was measured."
+data:
+  resolution: done
