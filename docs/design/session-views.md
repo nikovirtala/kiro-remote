@@ -1,6 +1,6 @@
 # Design document: Session views in the conversation
 
-Status: draft, 2026-12-25. An experiment in Claude's desktop app showed that the view is worth building. One smaller question is open (section 10).
+Status: draft, 2026-12-25, ready to be decided. An experiment in Claude's desktop app showed that the view is worth building, and no question is open (section 10).
 
 ## 1. Context and scope
 
@@ -62,7 +62,7 @@ One new tool, `kiro_show_sessions`, opens the view: on one session when it gets 
 
 The view then reads by itself. It uses `kiro_list_sessions`, `kiro_get_session` and `kiro_capabilities` as they are, and one new tool for what happens in a session, `kiro_view_activity`, which only a view may call. That tool returns the few fields a person reads. In the measured session they were 2 KB, where `kiro_wait_for_events` needs 23 KB for the same events.
 
-The view also acts on a session: it sends a follow-up, deletes the session, and links, unlinks and waits for pull requests. Each happens on a click and goes to kiro-remote without passing the model. Three of them get a tool of their own that only a view may call, because the tools that exist would answer when the turn is over. The view then leaves the model a note that says what was done, and a button can ask it to read a turn. Both hold fixed words and ids, never text from a session.
+The view also acts on a session: it sends a follow-up, deletes the session, and links, unlinks and waits for pull requests. Each happens on a click, calls the tool that exists for it, and goes to kiro-remote without passing the model. The view then leaves the model a note that says what was done, and a button can ask it to read a turn. Both hold fixed words and ids, never text from a session.
 
 The new tools are listed only for a client that declares MCP Apps.
 
@@ -83,7 +83,7 @@ sequenceDiagram
         S-->>V: new rows, through the host
     end
     P->>V: a follow-up, Send
-    V->>H: kiro_view_send_prompt { sessionId, prompt, idempotencyKey }
+    V->>H: kiro_send_prompt { sessionId, prompt, whenBusy: queue, idempotencyKey }
     H->>S: the same call
     S-->>V: the turn's id, at once
     V->>H: a note for the model, with the ids
@@ -127,16 +127,16 @@ Accepting no arguments also fits the *entrypoints* of the draft specification, w
 
 ### 5.2 Who gets the tools
 
-`tools/list` is the same for every client today, and a test compares it to a fixture byte for byte. It becomes one of two lists: the 19 tools, or the 19 plus the five new ones when the server can see that the client declared `io.modelcontextprotocol/ui` with the type `text/html;profile=mcp-app`.
+`tools/list` is the same for every client today, and a test compares it to a fixture byte for byte. It becomes one of two lists: the 19 tools, or the 19 plus the two new ones when the server can see that the client declared `io.modelcontextprotocol/ui` with the type `text/html;profile=mcp-app`.
 
 The server declares the extension as well, since a client uses an extension only when both sides do.
 
 | Client                                  | Can the server see it?                                                                       | Tools |
 | --------------------------------------- | -------------------------------------------------------------------------------------------- | ----- |
-| 2026-07-28, declares MCP Apps           | Yes, each request carries the client's capabilities                                          | 24    |
+| 2026-07-28, declares MCP Apps           | Yes, each request carries the client's capabilities                                          | 21    |
 | 2026-07-28, does not                    | Yes                                                                                          | 19    |
 | 2025 era over `/mcp`                    | No. Capabilities come in `initialize`, and each request gets a fresh server that forgets them | 19    |
-| 2025 era over stdio                     | Yes, one server lives as long as the connection                                              | 19 or 24 |
+| 2025 era over stdio                     | Yes, one server lives as long as the connection                                              | 19 or 21 |
 
 The four rows were checked on SDK 2.5.0, and the two over `/mcp` again on 2.6.0. The place to look differs: the request's envelope in the first two, the server's record of `initialize` in the last.
 
@@ -144,7 +144,7 @@ The third row is a real loss: a host that supports MCP Apps but still speaks the
 
 Today both protocol eras return the same tools, and `docs/mcp.md` says so. This design ends that. The page itself is left out of `resources/list`, which the specification allows, so that list stays the same too. The SDK lists every resource registered with it, so the page is answered by a handler of our own in front of the one for the skills' files.
 
-Only `kiro_show_sessions` is meant for the model. Hiding the other four is tidiness and not protection: the host keeps them from the model, and the server cannot tell who called. They give a caller nothing that it could not read or do with the tools that exist, under the same scopes.
+Only `kiro_show_sessions` is meant for the model. Hiding `kiro_view_activity` is tidiness and not protection: the host keeps it from the model, and the server cannot tell who called. It gives a caller nothing that it could not read with the tools that exist, under the same scope.
 
 ### 5.3 What the view reads
 
@@ -222,14 +222,14 @@ Nothing else goes in it: no title, no text, no PR name. The host adds the messag
 
 | Action                                    | How                                                                                    | Tool                                                                                   |
 | ----------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Send a follow-up                          | A text box on the session's page. Runs now, or after the running turn (`whenBusy: "queue"`) | `kiro_view_send_prompt`                                                           |
-| Delete the session                        | A button, and a second one that says what is lost                                      | `kiro_view_delete_session`                                                             |
-| Wait for a pull request, or stop          | A field for the PR, a button on each wait                                              | `kiro_view_wait_for_pull_request`, `kiro_stop_waiting_for_pull_request`                |
+| Send a follow-up                          | A text box on the session's page. Runs now, or after the running turn (`whenBusy: "queue"`) | `kiro_send_prompt`                                                           |
+| Delete the session                        | A button, and a second one that says what is lost                                      | `kiro_delete_session`                                                             |
+| Wait for a pull request, or stop          | A field for the PR, a button on each wait                                              | `kiro_wait_for_pull_request`, `kiro_stop_waiting_for_pull_request`                |
 | Link a pull request, or unlink it         | The same field, a button on each link                                                  | `kiro_link_pull_request`, `kiro_unlink_pull_request`                                   |
 
-**Why three new tools.** `kiro_send_prompt`, `kiro_delete_session` and `kiro_wait_for_pull_request` answer with a task when the client declares Tasks, as Claude does. A task ends when the work does: a turn, a delete, a wait of up to seven days. The host makes the view's calls, so the view would get its answer only then, and the card shows the work anyway. The three view tools run the same code and always answer at once. The other three never answer with a task, so the view calls them as they are.
+**The view calls the tools that exist.** Three of them, `kiro_send_prompt`, `kiro_delete_session` and `kiro_wait_for_pull_request`, answer with a task when the request declares Tasks, and a task ends when the work does: a turn, a delete, a wait of up to seven days. Claude's desktop app declares Tasks for the model's calls and not for the view's, so there the view is answered at once. In a host that declares it for both, the answer would come late. The view therefore doesn't depend on it: an action counts as accepted when the call answers or when a read shows its effect, whichever is first.
 
-They take the input of their namesakes, except that `kiro_view_send_prompt` has no `whenBusy` and always queues. They carry the same annotations, so a host can ask before a destructive one. Claude's desktop app did not, so the second click on a delete is the only thing between a slip and a lost session. A login without the scope for an action gets a refusal, and the card shows it. So does a wait on a deployment without the GitHub feature. A link is accepted there and wakes nothing, so the view reads `kiro_capabilities` once, when it opens, and hides the pull request fields when the feature is off.
+A host can ask before a call to a tool marked destructive, as the delete is. Claude's desktop app did not, so the second click on a delete is the only thing between a slip and a lost session. A login without the scope for an action gets a refusal, and the card shows it. So does a wait on a deployment without the GitHub feature. A link is accepted there and wakes nothing, so the view reads `kiro_capabilities` once, when it opens, and hides the pull request fields when the feature is off.
 
 **A follow-up** runs now on an idle session and after the running turn on a busy one. Accepted does not mean that it will run: the session may be deleted first. The card keeps the full text until its turn starts, and offers it again, with the reason, if the prompt fails in the queue. There is no text box on a session that failed, nor on the card from which it was just deleted.
 
@@ -237,7 +237,7 @@ They take the input of their namesakes, except that `kiro_view_send_prompt` has 
 
 **One click, one effect.** Each click gets an idempotency key of its own, and a retry of that click uses the same one. Today that is not enough: the server stores a key when the call has finished, so a retry that overlaps the first call runs as well (issue `s2e11hq8`). The view's actions wait for that fix. If it answers an overlapping retry with "still running", the card stays at "not confirmed" and does not show a refusal.
 
-**When the answer is lost,** the card says "not confirmed", locks the text and offers **Try again**, with the same key and text, and **Discard**, which says that it may have been sent. The view gives a call 5 minutes, since a host may first ask the person. Claude's desktop app never did, so how it treats a late approval is not known.
+**When the answer is lost** and no read shows the effect, the card says "not confirmed", locks the text and offers **Try again**, with the same key and text, and **Discard**, which says that it may have been sent. The view gives a call 5 minutes, since a host may first ask the person. Claude's desktop app never did, so how it treats a late approval is not known.
 
 **When the view goes away.** A host may remove a view at any time, and what it held in memory goes with it: typed text, the key of a call under way, the list of actions for the note. An action that has reached the server is not lost. One that the host still held back, for instance to ask the person, may be. When the card opens again it shows queued and recent prompts from the server, so the person sees whether a follow-up arrived. A delete under way shows too. The first note of the new view replaces the last one of the old. The draft specification lets a host keep a view's state. The view uses that where it is offered and does not depend on it. Claude's desktop app does not offer it, and it loads the view anew each time the person comes back to the conversation, so this is the ordinary case and not a rare one.
 
@@ -270,14 +270,14 @@ It loads nothing from the network and declares no outside address, so the host's
 
 | Id    | Requirement                                                                                                                                 |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| SV-1  | `tools/list` MUST include `kiro_show_sessions` and the four `kiro_view_` tools when the server can see that the client declared MCP Apps     |
+| SV-1  | `tools/list` MUST include `kiro_show_sessions` and `kiro_view_activity` when the server can see that the client declared MCP Apps           |
 | SV-2  | `tools/list` MUST be unchanged, byte for byte, for every other client                                                                       |
 | SV-3  | `resources/list` MUST NOT name the page                                                                                                     |
 | SV-4  | `kiro_show_sessions` MUST return the session's record with a `sessionId`, and the first page of sessions without one                        |
 | SV-5  | No tool other than `kiro_show_sessions` MUST name the page                                                                                  |
-| SV-6  | Every `kiro_view_` tool MUST declare the visibility `["app"]`                                                                               |
+| SV-6  | `kiro_view_activity` MUST declare the visibility `["app"]`                                                                                  |
 | SV-7  | `kiro_show_sessions` and `kiro_view_activity` MUST require `sessions:read`                                                                  |
-| SV-8  | All five MUST answer "not found" for another login's session                                                                              |
+| SV-8  | Both tools MUST answer "not found" for another login's session                                                                              |
 | SV-9  | `kiro_view_activity` MUST tell the owner of a session that it is deleted or being deleted                                                   |
 | SV-10 | `kiro_view_activity` MUST answer without waiting for new events                                                                             |
 | SV-11 | `kiro_view_activity` MUST NOT read more than 200 events for one answer                                                                      |
@@ -299,10 +299,10 @@ It loads nothing from the network and declares no outside address, so the host's
 | SV-27 | A step SHOULD show within 5 seconds of its event when the view has seen the turn running and the consumer still follows it                  |
 | SV-28 | A turn that the view shows as running MUST show as ended at the first read after its session went idle or was deleted                       |
 | SV-29 | The view MUST call a tool that changes something only when the person clicks                                                                |
-| SV-30 | `kiro_view_send_prompt`, `kiro_view_delete_session` and `kiro_view_wait_for_pull_request` MUST NOT answer with a task                       |
-| SV-31 | Each of those three MUST require the scope of the tool it is named after                                                                    |
+| SV-30 | Withdrawn: it was about action tools of the view's own. The view calls the tools that exist (section 5.5)                                   |
+| SV-31 | Withdrawn, with SV-30                                                                                                                       |
 | SV-32 | A follow-up MUST reach the session exactly as typed                                                                                         |
-| SV-33 | A follow-up to a busy session MUST be queued                                                                                                |
+| SV-33 | The view MUST send a follow-up with `whenBusy: "queue"`                                                                                     |
 | SV-34 | While the view lives, the text of a follow-up MUST stay available until its turn starts                                                     |
 | SV-35 | A delete MUST take a second click, on a button that says what is lost                                                                       |
 | SV-36 | Each click MUST have an idempotency key of its own, used by every retry of that click and by nothing else                                   |
@@ -312,18 +312,19 @@ It loads nothing from the network and declares no outside address, so the host's
 | SV-40 | A note MUST list the last ten actions since the view was opened, or all when there are fewer                                                |
 | SV-41 | Withdrawn: it repeated section 5.5, where an action stands without its note                                                                 |
 | SV-42 | Two overlapping calls with one idempotency key MUST have one effect                                                                         |
-| SV-43 | A tool named after another MUST carry that tool's annotations                                                                               |
+| SV-43 | Withdrawn, with SV-30                                                                                                                       |
 | SV-44 | `kiro_view_activity` MUST list what each turn was asked and the queued prompts, oldest first, and say how many it left out                  |
 | SV-45 | The view MUST read the session at once after an accepted action, or when it is back on screen                                               |
 | SV-46 | A follow-up that fails in the queue MUST be shown with its reason                                                                           |
 | SV-47 | A button MUST do nothing while its call is under way                                                                                        |
 | SV-48 | The view MUST NOT offer an action on a session that is deleted, being deleted or not found                                                  |
-| SV-49 | The server MUST log each call of a `kiro_view_` tool with its name, session id and outcome, and nothing of its input                        |
+| SV-49 | Withdrawn: it was to log the action tools of SV-30                                                                                          |
 | SV-50 | `kiro_show_sessions` and `kiro_view_activity` MUST declare `readOnlyHint: true`                                                             |
 | SV-51 | The view MUST NOT offer a follow-up on a failed session                                                                                     |
 | SV-52 | A session that is being deleted MUST be shown as such, also when the card is opened again                                                   |
 | SV-53 | The view MUST NOT offer a delete on a server without the state from issue `jntc4zjb`                                                        |
 | SV-54 | The description of `kiro_show_sessions` MUST tell the model to read the view's saved state or the session before it acts on that session    |
+| SV-55 | The view MUST show an action as accepted when a read shows its effect, also when its call has not been answered                             |
 
 ## 7. Worked examples
 
@@ -337,7 +338,7 @@ It loads nothing from the network and declares no outside address, so the host's
 
 **A follow-up from the card.** Turn `T1` of `S1` is running. The person types "also update the changelog" and chooses **Send**.
 
-- Result: one `kiro_view_send_prompt` call, answered at once with turn `T2`, `queued`. The card shows the text as a queued prompt. When `T1` ends, `T2` runs with exactly that text. With the person's next message the model gets the note "sent a follow-up to session `S1` (turn `T2`)". No model turn was spent.
+- Result: one `kiro_send_prompt` call with `whenBusy: "queue"`, answered at once with turn `T2`, `queued`. The card shows the text as a queued prompt. When `T1` ends, `T2` runs with exactly that text. The view leaves the note "sent a follow-up to session `S1` (turn `T2`)", which the model finds when it looks at the view's state. No model turn was spent.
 
 **The answer is lost.** The same, but the connection drops while the server is still taking the prompt.
 
@@ -353,7 +354,7 @@ It loads nothing from the network and declares no outside address, so the host's
 
 **Deleting during a turn.** A turn of `S1` has run for 2 minutes. The person chooses **Delete**, reads that a turn is running and that its work is lost, and chooses **Delete session and transcript**.
 
-- Result: the first click changes nothing. The second makes one `kiro_view_delete_session` call, answered at once, and the card says "deleting". So does a second card on the same session, and neither offers an action. A later read answers `deleted`, and the turn's record ends with that reason.
+- Result: the first click changes nothing. The second makes one `kiro_delete_session` call, answered at once, and the card says "deleting". So does a second card on the same session, and neither offers an action. A later read answers `deleted`, and the turn's record ends with that reason.
 
 **A review wakes a session.** A review on `me/tool#7` starts a turn in `S1` while the card is on screen. The turn takes 7 seconds and falls between two reads.
 
@@ -391,28 +392,29 @@ It loads nothing from the network and declares no outside address, so the host's
 | A6. A read-only view                                     | A bug in the view cannot change a session, and three tools fewer                   | It leaves the detour through the model for everything the person wants to say or do. The first draft proposed it, and it was judged too little to be useful               |
 | A7. List the tools for every client                      | Also reaches hosts on the 2025 protocol                                            | Every agent pays for a tool that opens nothing (5.2). The simpler fallback for such a host                                                                       |
 | A8. Remember a 2025 client in a signed session id        | Reaches those hosts and spares every other client                                  | `/mcp` has no sessions today, and the SDK's stateless handling may not allow one. Untested. The other fallback for such a host                                                    |
-| A9. Let the view use `kiro_send_prompt` and `kiro_delete_session` | No new action tools                                                       | With Tasks they answer when the work is over, so a button hangs for a turn (5.5)                                                                                         |
+| A9. Give the view action tools of its own                 | A button is answered at once in every host, and the logs show what a view did      | Three more tools to build and keep alike, for a host that has not been seen. In Claude's desktop app the tools that exist answer at once, and SV-55 covers the rest (5.5) |
 
 ## 9. Cross-cutting concerns
 
 - **Security.** The page runs in the host's sandbox and holds no token: the host makes its calls on the connection it already has. Session text is untrusted, because Kiro repeats what it reads in repositories and comments. SV-23 to SV-26 and SV-39 keep it from becoming markup, a link, a request, the person's words or a note. That matters more now that the view can act: script that got into the page could send prompts and delete sessions as the person. The page therefore has no way to insert HTML from data. The view can do nothing that the connection's model cannot do already.
 - **Privacy.** The host sees what the view reads, as it sees every tool result today. Commands are new in a place where they are shown by default, and a command can hold a secret that the agent typed. `kiro_wait_for_events` returns the same commands already.
 - **Accounts.** The view reads and acts as its connection's login, so it reaches the sessions of that login's Kiro account and no others (ADR `a1c1q43y`).
-- **Observability.** Nothing logs a successful tool call today, so SV-49 adds it for the `kiro_view_` tools. Link, unlink and stop waiting stay unlogged, and could not be told apart from the model's calls.
+- **Observability.** Nothing logs a successful tool call today, and an action from the view looks like one from the model. Counting what views do would need a log line for every tool, which is left for when someone asks for it.
 - **Agent use.** Agents without MCP Apps see nothing new. For the others the risk is a model that opens a card where a read was meant, which only the description guards against. A model that does not look for the note may repeat something the person did. Reading the session first shows it.
 - **Cost.** About 20 API Lambda calls a minute for each view on screen with a running turn, one or two a minute without, and none off screen. Each reads the session, its new events, its queue and usually one turn record.
 
 ## 10. Open questions
 
-- **Q-6.** Are the three action tools of section 5.5 needed? They exist because a tool that answers with a task would keep a button waiting. In the experiment the view's calls did not declare Tasks, although the model's calls in the same conversation did, so `kiro_send_prompt` would have answered the view at once. Recommendation: drop the three, and let the view call the tools that exist, with `whenBusy: "queue"`. That is A9, with three tools fewer to build and keep alike. The risk is a host that declares Tasks for a view's calls too. There the button would wait, but the card reads the session meanwhile and shows the effect. Decided by the owner.
+None. The questions that were open, and their answers:
 
-Answered on 2026-12-25, by the experiment ([#54](https://github.com/nikovirtala/kiro-remote/pull/54)) in Claude's desktop app:
+On 2026-12-25, after the experiment ([#54](https://github.com/nikovirtala/kiro-remote/pull/54)) in Claude's desktop app:
 
 - **Q-1.** Does Claude declare MCP Apps where `tools/list` over `/mcp` can see it? Yes. Every `tools/list` was 2026-07-28 and declared it, under each of the three names that Claude used. A 2025 client that asked only `initialize`, without the declaration, also came from Anthropic and never listed the tools.
 - **Q-2.** Does Claude ask before the calls a view makes, and does it add their results to the model's context? No to both, as section 4 shows.
 - **Q-5.** Does the note about what was done in the view reach the model? Yes, when the model looks for it. It does not arrive by itself (section 5.5).
+- **Q-6.** Does the view need action tools of its own? No. It calls the tools that exist (section 5.5, A9).
 
-Answered on 2026-12-23:
+On 2026-12-23:
 
 - **Q-3.** Is a read-only first version right? No. The view gets the actions of section 5.5.
 - **Q-4.** Is a new tool right, rather than a card on the tools that exist? Yes, `kiro_show_sessions`.
