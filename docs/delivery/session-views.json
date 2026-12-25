@@ -6,12 +6,45 @@
  "issue": "te9ps5ny",
  "source": {
   "repo": "nikovirtala/kiro-remote",
-  "commit": "65650cd",
-  "builtAt": "2026-12-25T12:36:52.023Z",
-  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/",
-  "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/design/session-views.md"
+  "commit": "c4750af",
+  "builtAt": "2026-12-25T13:20:44.541Z",
+  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/",
+  "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/design/session-views.md"
  },
- "openPrs": [],
+ "openPrs": [
+  {
+   "number": 64,
+   "state": "open",
+   "mergedAt": null,
+   "head": "session-views/1.2-page",
+   "title": "feat(session-views/1.2): build the page that follows a session",
+   "url": "https://github.com/nikovirtala/kiro-remote/pull/64"
+  },
+  {
+   "number": 63,
+   "state": "open",
+   "mergedAt": null,
+   "head": "session-views/2.5-action-rules",
+   "title": "feat(session-views/2.5): decide what became of a click",
+   "url": "https://github.com/nikovirtala/kiro-remote/pull/63"
+  },
+  {
+   "number": 62,
+   "state": "open",
+   "mergedAt": null,
+   "head": "session-views/1.1-activity-read",
+   "title": "feat(session-views/1.1): read a session's activity for the view",
+   "url": "https://github.com/nikovirtala/kiro-remote/pull/62"
+  },
+  {
+   "number": 61,
+   "state": "open",
+   "mergedAt": null,
+   "head": "session-views/1.5-detect-mcp-apps",
+   "title": "feat(session-views/1.5): tell clients with MCP Apps apart, switched off",
+   "url": "https://github.com/nikovirtala/kiro-remote/pull/61"
+  }
+ ],
  "phases": [
   {
    "id": "1",
@@ -27,12 +60,21 @@
      "id": "1.1",
      "text": "**Read a session's activity for the view.** A service function and a method of `KiroRemoteClient` answer what the view shows: rows, turns with who started them and what they were asked, the queue, the session's status, and a cursor. No tool uses it yet.",
      "doneWhen": "- The measured session of the design (47 events, as a fixture) gives six rows, `nextCursor` 47 and nothing more to read - Reading page by page from any cursor gives every later text once, and no answer is over 200 events or 120,000 characters, counted as it is sent - Tests cover a refused cancel, a turn that failed before its first step, a turn between two reads, a turn that GitHub started, queued and failed prompts, the owner of a deleted session, and another login - Both clients answer the same, shown by the parity test",
-     "status": "todo",
+     "status": "in_review",
      "statusNote": null,
      "date": null,
      "issue": "1n45r0b1",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/1n45r0b1-1-1-read-a-sessions-activity-for-the-view.md",
-     "prs": [],
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/1n45r0b1-1-1-read-a-sessions-activity-for-the-view.md",
+     "prs": [
+      {
+       "number": 62,
+       "state": "open",
+       "mergedAt": null,
+       "head": "session-views/1.1-activity-read",
+       "title": "feat(session-views/1.1): read a session's activity for the view",
+       "url": "https://github.com/nikovirtala/kiro-remote/pull/62"
+      }
+     ],
      "reqs": [
       "SV-8",
       "SV-9",
@@ -45,12 +87,21 @@
      "id": "1.2",
      "text": "**Build the page that follows one session.** The page `sessions.html`, built into one file in `packages/mcp`, connects to a host, shows one session and reads its activity on the schedule of the design. Nothing serves it yet.",
      "doneWhen": "- The page runs in basic-host, the reference host of ext-apps, against fixture answers. Screenshots of a running, completed, failed, GitHub-started and deleted session, wide and phone-sized, light and dark - Tests with a fake clock show each row of the schedule in section 5.4, also off screen, and the stop after an hour - Text with HTML, a link and a script in it shows as text, and the page has no request to anything outside itself - The size of the built page is in the pull request",
-     "status": "todo",
+     "status": "in_review",
      "statusNote": null,
      "date": null,
      "issue": "x8b4jp7c",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/x8b4jp7c-1-2-build-the-page-that-follows-one-session.md",
-     "prs": [],
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/x8b4jp7c-1-2-build-the-page-that-follows-one-session.md",
+     "prs": [
+      {
+       "number": 64,
+       "state": "open",
+       "mergedAt": null,
+       "head": "session-views/1.2-page",
+       "title": "feat(session-views/1.2): build the page that follows a session",
+       "url": "https://github.com/nikovirtala/kiro-remote/pull/64"
+      }
+     ],
      "reqs": [
       "SV-18",
       "SV-19",
@@ -72,7 +123,7 @@
      "statusNote": null,
      "date": null,
      "issue": "zrrvk5f1",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/zrrvk5f1-1-3-show-the-list-of-sessions-in-the-page.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/zrrvk5f1-1-3-show-the-list-of-sessions-in-the-page.md",
      "prs": [],
      "reqs": []
     },
@@ -84,7 +135,7 @@
      "statusNote": null,
      "date": null,
      "issue": "qmyh1vqv",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/qmyh1vqv-1-4-turn-the-view-on-for-clients-that-declare-mcp-apps.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/qmyh1vqv-1-4-turn-the-view-on-for-clients-that-declare-mcp-apps.md",
      "prs": [],
      "reqs": [
       "SV-1",
@@ -98,12 +149,21 @@
      "id": "1.5",
      "text": "**Tell clients with MCP Apps apart, behind a switch that is off.** The MCP server can see that a client declared MCP Apps, and can add tools and a page for it alone. A switch in the server factory keeps it off, so nobody's tools change.",
      "doneWhen": "- With the switch off, the fixture of 19 tools and `resources/list` are byte for byte what they were, over `/mcp` and stdio, for clients with and without MCP Apps - With the switch on, in tests: the four rows of the table in section 5.2, on both transports - With the switch on, `resources/read` serves a page that is handed in, and `resources/list` doesn't name it",
-     "status": "todo",
+     "status": "in_review",
      "statusNote": null,
      "date": null,
      "issue": "r4nqp0d5",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/r4nqp0d5-1-5-tell-clients-with-mcp-apps-apart-behind-a-switch-that-is.md",
-     "prs": [],
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/r4nqp0d5-1-5-tell-clients-with-mcp-apps-apart-behind-a-switch-that-is.md",
+     "prs": [
+      {
+       "number": 61,
+       "state": "open",
+       "mergedAt": null,
+       "head": "session-views/1.5-detect-mcp-apps",
+       "title": "feat(session-views/1.5): tell clients with MCP Apps apart, switched off",
+       "url": "https://github.com/nikovirtala/kiro-remote/pull/61"
+      }
+     ],
      "reqs": [
       "SV-1",
       "SV-7",
@@ -139,7 +199,7 @@
      "statusNote": null,
      "date": null,
      "issue": "n25mqcn5",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/n25mqcn5-2-1-discuss-a-turn-in-the-chat.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/n25mqcn5-2-1-discuss-a-turn-in-the-chat.md",
      "prs": [],
      "reqs": [
       "SV-22",
@@ -156,7 +216,7 @@
      "statusNote": null,
      "date": null,
      "issue": "9zya5q1n",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/9zya5q1n-2-2-send-a-follow-up-from-the-card.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/9zya5q1n-2-2-send-a-follow-up-from-the-card.md",
      "prs": [],
      "reqs": [
       "SV-29",
@@ -184,7 +244,7 @@
      "statusNote": null,
      "date": null,
      "issue": "8rmnb9rb",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/8rmnb9rb-2-3-tell-the-model-what-was-done-in-the-view.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/8rmnb9rb-2-3-tell-the-model-what-was-done-in-the-view.md",
      "prs": [],
      "reqs": [
       "SV-38",
@@ -201,7 +261,7 @@
      "statusNote": null,
      "date": null,
      "issue": "m8wwpgp1",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/m8wwpgp1-2-4-link-wait-for-and-release-pull-requests-from-the-card.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/m8wwpgp1-2-4-link-wait-for-and-release-pull-requests-from-the-card.md",
      "prs": [],
      "reqs": [
       "SV-24",
@@ -216,12 +276,21 @@
      "id": "2.5",
      "text": "**The rules of an action, without the page.** Plain functions decide what became of a click: which key it has, whether it was accepted, refused or is not confirmed, which turn is its effect, and what the note and the message say. No page uses them yet.",
      "doneWhen": "- Every rule of section 5.5, \"What counts as the effect\", \"One click, one effect\" and \"When the answer is lost\", is a test - The worked examples of section 7 about a follow-up and a delete run as sequences of clicks, answers and reads - The functions use no DOM, no clock and no random source of their own",
-     "status": "todo",
+     "status": "in_review",
      "statusNote": null,
      "date": null,
      "issue": "r2acev4j",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/r2acev4j-2-5-the-rules-of-an-action-without-the-page.md",
-     "prs": [],
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/r2acev4j-2-5-the-rules-of-an-action-without-the-page.md",
+     "prs": [
+      {
+       "number": 63,
+       "state": "open",
+       "mergedAt": null,
+       "head": "session-views/2.5-action-rules",
+       "title": "feat(session-views/2.5): decide what became of a click",
+       "url": "https://github.com/nikovirtala/kiro-remote/pull/63"
+      }
+     ],
      "reqs": [
       "SV-23",
       "SV-36",
@@ -257,11 +326,11 @@
      "id": "3.1",
      "text": "**Find out what Kiro does with a turn when its session is deleted.** Delete a Kiro session while a turn runs, and see whether the sandbox stops or goes on working.",
      "doneWhen": "- The time of the delete and of each commit, for a delete early in a turn and one late, on that issue - One sentence that says whether deleted work can still reach GitHub, and for how long",
-     "status": "todo",
-     "statusNote": null,
-     "date": null,
+     "status": "done",
+     "statusNote": "Closed 2026-12-25",
+     "date": "2026-12-25",
      "issue": "fp7fckaw",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/fp7fckaw-3-1-find-out-what-kiro-does-with-a-turn-when-its-session-is.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/fp7fckaw-3-1-find-out-what-kiro-does-with-a-turn-when-its-session-is.md",
      "prs": [],
      "reqs": []
     },
@@ -273,7 +342,7 @@
      "statusNote": null,
      "date": null,
      "issue": "gj7vt2te",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/gj7vt2te-3-2-design-how-a-delete-ends-a-running-turn.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/gj7vt2te-3-2-design-how-a-delete-ends-a-running-turn.md",
      "prs": [],
      "reqs": []
     },
@@ -285,7 +354,7 @@
      "statusNote": null,
      "date": null,
      "issue": "3w77d8qc",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/issues/items/3w77d8qc-3-3-delete-a-session-from-the-card.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/c4750af/docs/issues/items/3w77d8qc-3-3-delete-a-session-from-the-card.md",
      "prs": [],
      "reqs": [
       "SV-9",
