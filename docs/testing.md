@@ -68,6 +68,15 @@ the ids), a completing transaction cancelled for a reason other than a failed co
 and a reservation, a transaction or a release that the SDK sends twice. The emulator
 does not evaluate IAM, so neither test proves permissions.
 
+`packages/api/test/idempotency-effect-emulator.test.ts` runs the same way and covers
+what link, unlink, wait and stop waiting record on their reservation: the write, its
+feed event and the record in one transaction conditional on the owner's token, a
+write whose key was taken over that writes nothing, the record handed to the retry
+that takes the key over (and kept by a second takeover), the REST routes finishing a
+call that died after its write (also when a webhook or another caller changed the row
+meanwhile), the command id that set config, cancel and answer permission keep on the
+reservation, and the `CMD#` record of a handled command.
+
 The offline tests of the same behaviour run on the in-memory DynamoDB
 (`packages/core/src/testing/memory-ddb.ts`, which understands `OR`, `AND`, `=`,
 `<` and `<=`, `if_not_exists` and `ALL_OLD` for this) and are not proof of how
@@ -78,6 +87,16 @@ wait, stop waiting; REST and the in-process client), end a call at each of three
 points (before anything is written, after the rows and before the command, after the
 command and before the result is stored) for a prompt, a launch and a delete, and
 check one session, one prompt row and one turn after the retry.
+`packages/api/test/idempotency-retry-after-death.test.ts` and
+`packages/mcp/test/idempotency-retry-after-death.test.ts` do the same for link, unlink,
+wait, stop waiting, set config, cancel, answer permission and (api only) steer, over REST
+and over /mcp: the first run ends at (a) before anything is written, (b) after the write and
+before the check of a wait, or (c) after everything and before the result is stored; the
+reservation runs out; the retry's answer and what it leaves behind (rows, feed events,
+commands, GitHub messages) are compared with an undisturbed call. They also cover another
+caller changing the link or wait between the death and the retry, and the same calls without
+a key. `packages/bridge/test/duplicate-command-effects.test.ts` is what they rely on in the
+bridge: a cancel or steer delivered again after the queue's five minutes has no second effect.
 `packages/bridge/test/duplicate-command.test.ts` shows that the consumer drops a
 launch, a `steer`, a `reject` and a `queue` command that arrives again after the
 queue's five minutes of deduplication. `packages/cdk/src/construct.test.ts` fails

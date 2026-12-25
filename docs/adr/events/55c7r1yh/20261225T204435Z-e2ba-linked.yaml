@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAQF5HJBNRY229W04RCBE2BA
+subject: 55c7r1yh
+type: linked
+at: 2026-12-25T20:44:35Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  to: j9je733j
+  rel: relates-to

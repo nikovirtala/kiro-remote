@@ -26,7 +26,12 @@ import {
 import { trailerInstruction } from "../github/pr-ref.ts";
 import type { GithubQueue } from "../github/queue.ts";
 import { sessionPk } from "../repo/keys.ts";
-import { ConcurrentModificationError, type Repository } from "../repo/repository.ts";
+import {
+  ConcurrentModificationError,
+  type EffectMark,
+  type IdempotencyHold,
+  type Repository,
+} from "../repo/repository.ts";
 import type { PrWaitItem, QueuedPromptItem, SessionMetaItem } from "../repo/types.ts";
 import type { FeedSource } from "../schemas/feed.ts";
 import type {
@@ -103,7 +108,8 @@ function genId(deps: ServiceDeps): string {
 /**
  * What a call that runs under an idempotency key carries: the ids its first run minted and kept on
  * the key's reservation, in the order the call uses them (launch: session, first turn, command;
- * adopt: session, command; prompt: turn, command; delete: command), and whether this run took the
+ * adopt: session, command; prompt: turn, command; delete, set config, cancel, answer permission and
+ * steer: command; link, unlink, wait and stop waiting mint none), and whether this run took the
  * key over from a run that died. Ids are kept, not derived from the login and the key, because a
  * call that fails releases its key and its retry must not meet the failed run's rows: a release
  * deletes the reservation and the next run mints new ids.
@@ -114,6 +120,25 @@ function genId(deps: ServiceDeps): string {
 export interface IdempotentRun {
   ids: readonly string[];
   recovered: boolean;
+  /**
+   * The key this run holds. A write that has no row to keep its ids on (link, unlink, wait, stop
+   * waiting) records its answer on the reservation in the transaction of the write itself
+   * ({@link effectMark}). Absent for a run built by hand (tests).
+   */
+  hold?: IdempotencyHold;
+  /**
+   * What the run that died recorded with its write, when it got that far: the answer it would have
+   * given (see {@link effectMark}). Only a run that took the key over has it.
+   */
+  effect?: Record<string, unknown>;
+}
+
+/** The record a write makes on the run's reservation, or none for a call without a key. */
+export function effectMark(
+  run: IdempotentRun | undefined,
+  effect: Record<string, unknown>,
+): EffectMark | undefined {
+  return run?.hold ? { hold: run.hold, effect } : undefined;
 }
 
 /** The ids a call with `count` ids uses, minted the way the service mints its own. */
@@ -552,6 +577,7 @@ export async function steer(
   principal: Principal,
   sessionId: string,
   content: string,
+  run?: IdempotentRun,
 ): Promise<void> {
   const session = await loadOwned(deps, principal, sessionId);
   authorize(principal, "steer", { createdBy: session.createdBy });
@@ -559,7 +585,7 @@ export async function steer(
     kind: "steer",
     sub: principal.sub,
     sessionId,
-    commandId: genId(deps),
+    commandId: idSource(deps, run)(),
     content,
   });
 }
@@ -568,6 +594,7 @@ export async function cancelTurn(
   deps: ServiceDeps,
   principal: Principal,
   sessionId: string,
+  run?: IdempotentRun,
 ): Promise<void> {
   const session = await loadOwned(deps, principal, sessionId);
   authorize(principal, "cancel", { createdBy: session.createdBy });
@@ -575,7 +602,7 @@ export async function cancelTurn(
     kind: "cancel",
     sub: principal.sub,
     sessionId,
-    commandId: genId(deps),
+    commandId: idSource(deps, run)(),
   });
 }
 
@@ -588,6 +615,7 @@ export async function answerPermission(
     optionId: string;
     consent?: { scope: string; resource: string; workspaceRoot: string };
   },
+  run?: IdempotentRun,
 ): Promise<void> {
   const session = await loadOwned(deps, principal, sessionId);
   authorize(principal, "answerPermission", { createdBy: session.createdBy });
@@ -611,7 +639,7 @@ export async function answerPermission(
     kind: "answerPermission",
     sub: principal.sub,
     sessionId,
-    commandId: genId(deps),
+    commandId: idSource(deps, run)(),
     requestId,
     optionId: args.optionId,
     ...(args.consent ? { consent: args.consent } : {}),
@@ -623,6 +651,7 @@ export async function setConfig(
   principal: Principal,
   sessionId: string,
   args: { model?: string; effort?: string; mode?: string },
+  run?: IdempotentRun,
 ): Promise<void> {
   const session = await loadOwned(deps, principal, sessionId);
   authorize(principal, "config", { createdBy: session.createdBy });
@@ -630,7 +659,7 @@ export async function setConfig(
     kind: "setConfig",
     sub: principal.sub,
     sessionId,
-    commandId: genId(deps),
+    commandId: idSource(deps, run)(),
     ...(args.model ? { model: args.model } : {}),
     ...(args.effort ? { effort: args.effort } : {}),
     ...(args.mode ? { mode: args.mode } : {}),

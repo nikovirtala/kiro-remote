@@ -28,6 +28,7 @@ import {
   FeedQuerySchema,
   getServerInfo,
   hasExtensionMethod,
+  type IdempotentRun,
   LaunchSessionSchema,
   LinkPullRequestSchema,
   ListSessionsQuerySchema,
@@ -380,11 +381,11 @@ export async function postCancel(
     principal.sub,
     key,
     fingerprintRestRequest(req),
-    async () => {
-      await cancelTurn(ctx.service, principal, req.params.id);
+    async (run) => {
+      await cancelTurn(ctx.service, principal, req.params.id, run);
       return acceptedResponse({ sessionId: req.params.id, status: "cancelling" });
     },
-    idempotencyOptions(ctx),
+    idempotencyOptions(ctx, 1),
   );
 }
 
@@ -400,9 +401,16 @@ export async function postAnswerPermission(
     principal.sub,
     key,
     fingerprintRestRequest(req, body),
-    async () => {
+    async (run) => {
       try {
-        await answerPermission(ctx.service, principal, req.params.id, req.params.requestId, body);
+        await answerPermission(
+          ctx.service,
+          principal,
+          req.params.id,
+          req.params.requestId,
+          body,
+          run,
+        );
       } catch (err) {
         // A non-offered optionId is a 422, not a generic 409.
         if (
@@ -416,7 +424,7 @@ export async function postAnswerPermission(
       }
       return acceptedResponse({ requestId: req.params.requestId, status: "answered" });
     },
-    idempotencyOptions(ctx),
+    idempotencyOptions(ctx, 1),
   );
 }
 
@@ -431,8 +439,8 @@ export async function patchConfig(
   if (body.model !== undefined || body.effort !== undefined) {
     await requireCapability(ctx, "_kiro/setConfigOption");
   }
-  const apply = async (): Promise<HttpResponse> => {
-    await setConfig(ctx.service, principal, req.params.id, body);
+  const apply = async (run?: IdempotentRun): Promise<HttpResponse> => {
+    await setConfig(ctx.service, principal, req.params.id, body, run);
     return acceptedResponse({ sessionId: req.params.id, status: "configuring" });
   };
   // The key is optional here: PATCH never required one, so clients without it
@@ -446,7 +454,7 @@ export async function patchConfig(
         key,
         fingerprintRestRequest(req, body),
         apply,
-        idempotencyOptions(ctx),
+        idempotencyOptions(ctx, 1),
       );
 }
 
@@ -463,12 +471,14 @@ export async function postLink(
     principal.sub,
     key,
     fingerprintRestRequest(req, body),
-    async () => {
+    async (run) => {
       const { link, created } = await linkPullRequest(
         ctx.service,
         principal,
         req.params.id,
         body.pr,
+        "rest",
+        run,
       );
       if (created) {
         ctx.obs.linkCreated("manual");
@@ -486,8 +496,15 @@ export async function deleteLink(
   principal: Principal,
 ): Promise<HttpResponse> {
   const { owner, repo, n } = req.params;
-  const apply = async (): Promise<HttpResponse> => {
-    await unlinkPullRequest(ctx.service, principal, req.params.id, `${owner}/${repo}#${n}`);
+  const apply = async (run?: IdempotentRun): Promise<HttpResponse> => {
+    await unlinkPullRequest(
+      ctx.service,
+      principal,
+      req.params.id,
+      `${owner}/${repo}#${n}`,
+      "rest",
+      run,
+    );
     return noContentResponse();
   };
   // Optional key, as for PATCH config: DELETE of a link never required one.
@@ -517,13 +534,14 @@ export async function postWait(
     principal.sub,
     key,
     fingerprintRestRequest(req, body),
-    async () => {
+    async (run) => {
       const { wait, created } = await waitForPullRequest(
         ctx.service,
         principal,
         req.params.id,
         body.pr,
         "rest",
+        run,
       );
       return jsonResponse(created ? 201 : 200, wait);
     },
@@ -538,8 +556,15 @@ export async function deleteWait(
   principal: Principal,
 ): Promise<HttpResponse> {
   const { owner, repo, n } = req.params;
-  const apply = async (): Promise<HttpResponse> => {
-    await stopWaitingForPullRequest(ctx.service, principal, req.params.id, `${owner}/${repo}#${n}`);
+  const apply = async (run?: IdempotentRun): Promise<HttpResponse> => {
+    await stopWaitingForPullRequest(
+      ctx.service,
+      principal,
+      req.params.id,
+      `${owner}/${repo}#${n}`,
+      "rest",
+      run,
+    );
     return noContentResponse();
   };
   const key = optionalIdempotencyKey(req);

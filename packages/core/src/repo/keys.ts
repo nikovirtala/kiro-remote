@@ -83,6 +83,9 @@ export const SINGLETON_SK = "A";
 /** SK of the reservation next to a stored idempotency result (which uses {@link SINGLETON_SK}). */
 export const RESERVATION_SK = "R";
 
+/** PK of the record that the consumer handled a command (SK {@link SINGLETON_SK}). */
+export const commandPk = (commandId: string): string => `CMD#${commandId}`;
+
 export const idempotencyPk = (sub: string, key: string): string => `IDEMP#${sub}#${key}`;
 
 export const userGsi1Pk = (sub: string): string => `USER#${sub}`;

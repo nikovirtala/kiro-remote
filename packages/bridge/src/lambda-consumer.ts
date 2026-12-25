@@ -544,8 +544,25 @@ export class LambdaConsumer {
       return false;
     }
     const command = body as Command;
+    // A cancel and a steer leave no row of their own to tell a repeat by (a rejected cancel is an
+    // event, a steer starts a turn without an id from the caller). The API sends the same command
+    // again when a call died and its retry came, and the command queue drops the repeat only for
+    // five minutes; after that the record of the handled id is what stops a second rejection or a
+    // second turn. Set config and answer permission do nothing on a cloud session.
+    const onceOnly = command.kind === "cancel" || command.kind === "steer";
     try {
+      if (onceOnly && (await this.repo.commandHandled(command.commandId))) {
+        this.logger.info("command_already_handled", {
+          kind: command.kind,
+          sessionId: command.sessionId,
+          commandId: command.commandId,
+        });
+        return false;
+      }
       await this.dispatch(command, opts);
+      if (onceOnly) {
+        await this.markHandled(command);
+      }
       return false;
     } catch (err) {
       if (err instanceof UnsupportedCloudOperationError) {
@@ -566,6 +583,9 @@ export class LambdaConsumer {
             error: String(persistErr),
           });
         }
+        if (onceOnly) {
+          await this.markHandled(command);
+        }
         return false;
       }
       this.logger.error("command_dispatch_error", {
@@ -574,6 +594,23 @@ export class LambdaConsumer {
         error: String(err),
       });
       return true;
+    }
+  }
+
+  /**
+   * Record that a command was handled. A record that cannot be written leaves the command as it was
+   * before the record existed (a repeat after the queue's window is handled again), and must not
+   * turn a command that ran into one the queue delivers again at once.
+   */
+  private async markHandled(command: Command): Promise<void> {
+    try {
+      await this.repo.markCommandHandled(command.commandId, command.sessionId);
+    } catch (err) {
+      this.logger.warn("command_handled_record_error", {
+        kind: command.kind,
+        commandId: command.commandId,
+        error: String(err),
+      });
     }
   }
 

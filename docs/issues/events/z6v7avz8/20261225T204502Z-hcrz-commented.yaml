@@ -1,0 +1,43 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQF6BQJM4K5XZBJ3AC0HCRZ
+subject: z6v7avz8
+type: commented
+at: 2026-12-25T20:45:02Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  text: |-
+    Settled before building. What the function leaves behind when it dies at (a) before anything is written, (b) after the write and before what follows it, (c) after everything and before the result is stored, and what the retry answered on main and answers now.
+
+    | Call | (a) | (b) | (c) left behind | Retry on main | Retry now |
+    | --- | --- | --- | --- | --- | --- |
+    | link | nothing | none: row, reverse row and `link.added` are one transaction | link, event | 200 (created false) for a call that answered 201 | 201, the link as made |
+    | unlink | nothing | none (one transaction) | link gone, `link.removed` | 409 "not linked" | 204 |
+    | wait | nothing | wait and `wait.registered` stored, check of the PR not asked for | the same, check asked | 200; the check is never asked for (a PR already merged is missed) | 201, check asked (again in (c)) |
+    | stop waiting | nothing | none (one transaction) | wait gone, `wait.removed` | 409 "not waiting" | 204 |
+    | set config | nothing | none (no write) | command on the queue | new command id: a second command | same command id |
+    | cancel | nothing | none | command | second command | same command id |
+    | answer permission | nothing | none | command | second command | same command id |
+    | steer | nothing | none | command | second command | same command id |
+
+    In (a) the retry runs the call and gets what an undisturbed call gets, on main and now.
+
+    How a retry tells its own write from someone else's (link, unlink, wait, stop waiting):
+
+    - Key (or a call id) on the row. Works for link and wait only: unlink and stop waiting leave no row. A link someone else unlinked and linked again carries another call's id, so a retry cannot tell its own write from theirs after the fact. A webhook updates `prState`, `headSha` and the GSI keys of the link row, and a webhook or the sweep deletes a wait row when it fires (`fireWait`), so the row cannot be the witness.
+    - A recovered run reads a missing row as done. Wrong when another caller unlinked it, or the PR merged and the wait fired: the retry answers success for a call that never wrote, and for a wait whose first call died after the write it would register a second wait for a PR that already fired (a second wake).
+    - Chosen: the call records its answer on its reservation (`effect`), in the same transaction as the row and the feed event, conditional on its owner token. A retry that takes the reservation over is handed the record (`ALL_OLD`) and answers from it, whatever the row became. No record means the first run wrote nothing, so the retry runs and meets what others did. It needs no new item, no field on the rows, and the answer is rebuilt without the row. ADR 55c7r1yh (proposed).
+
+    What the first call answered, and whether it can be rebuilt: link 201 with the link as made (the record holds it: prState "unknown", headSha null, linkedAt), wait 201 with the wait as made, unlink and stop waiting 204 without a body, the commands 202 with the session id (rebuilt from the request). Not rebuildable: a link or wait that existed when the first call came (200, the row as it was) is answered from the row as it is; and set config, cancel and answer permission after the session was deleted answer 404 where the first answered 202. Documented in docs/mcp.md and docs/rest-api.md.
+
+    Rolled-back version: reads only `owner`, `ids` and the fingerprint of a reservation and never reads `SK` `R` as a result; the takeover update leaves other attributes alone, so a reservation with `effect` is taken over and ignored, and the call answers as it did before this change. No row gets a new field. `CMD#` items (bridge) are unknown to it and expire with their ttl.
+
+    Bridge, a second command with the same id after the queue's five minutes: set config and answer permission are logged no-ops on a cloud session (tested twice, nothing changes). Cancel on a running turn wrote a second `turn.failed` rejection, and steer on an idle session started a second turn. The consumer now keeps `CMD#<commandId>` after handling a cancel or a steer and drops a repeat. Tested in packages/bridge/test/duplicate-command-effects.test.ts, failing on main.
+
+    Not wired: the `steer` service function has no REST route or tool; it takes the run, so a caller added later is safe.

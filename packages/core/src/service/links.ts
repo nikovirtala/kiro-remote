@@ -9,6 +9,7 @@
 import type { Principal } from "../auth/authenticate.ts";
 import { authorize } from "../auth/authorize.ts";
 import { parsePrRef, prKeyOf, repoOf } from "../github/pr-ref.ts";
+import type { PrLinkItem } from "../repo/types.ts";
 import type { LinkView, UnmatchedDeliveryView } from "../schemas/index.ts";
 import { matchesAllowList } from "./allowlist.ts";
 import {
@@ -17,7 +18,7 @@ import {
   RepoNotAllowedError,
   SessionNotFoundError,
 } from "./errors.ts";
-import { loadOwned, type ServiceDeps } from "./index.ts";
+import { effectMark, type IdempotentRun, loadOwned, type ServiceDeps } from "./index.ts";
 
 function toLinkView(l: {
   pr: string;
@@ -56,8 +57,17 @@ export async function linkPullRequest(
   sessionId: string,
   input: string,
   source: "mcp" | "rest" = "rest",
+  run?: IdempotentRun,
 ): Promise<{ link: LinkView; created: boolean }> {
   authorize(principal, "link");
+  // A run that took the key over from one that died after its write answers what that call
+  // answered: the link as it was made, created. The row may be changed or gone since (a webhook
+  // updated the PR's state, someone unlinked it, a PR links to one session only), and none of it
+  // is this call's doing.
+  const written = run?.effect?.link as LinkView | undefined;
+  if (run?.effect?.kind === "link" && written) {
+    return { link: written, created: true };
+  }
   const session = await loadOwned(deps, principal, sessionId);
   authorize(principal, "link", { createdBy: session.createdBy });
   const ref = parsePrRef(input);
@@ -76,6 +86,14 @@ export async function linkPullRequest(
     prState: "unknown",
     headSha: null,
     source,
+    ...(run?.hold
+      ? {
+          mark: {
+            hold: run.hold,
+            effect: (made: PrLinkItem) => ({ kind: "link", link: toLinkView(made) }),
+          },
+        }
+      : {}),
   });
   if (result.created) {
     return { link: toLinkView(result.link), created: true };
@@ -96,8 +114,15 @@ export async function unlinkPullRequest(
   sessionId: string,
   input: string,
   source: "mcp" | "rest" = "rest",
+  run?: IdempotentRun,
 ): Promise<void> {
   authorize(principal, "link");
+  // The run that died removed the link in the transaction that recorded it here: nothing is left
+  // to do, and the answer is the one that call gave. Without the record the link is gone because
+  // someone else removed it (or it never existed), and "not linked" is the true answer.
+  if (run?.effect?.kind === "unlink") {
+    return;
+  }
   const session = await deps.repo.getSession(sessionId);
   if (!session || session.createdBy !== principal.sub) {
     throw new SessionNotFoundError(sessionId);
@@ -106,7 +131,11 @@ export async function unlinkPullRequest(
   if (!ref) {
     throw new InvalidStateError("invalid pull request reference");
   }
-  const removed = await deps.repo.deleteLink(prKeyOf(ref), sessionId, { source });
+  const mark = effectMark(run, { kind: "unlink" });
+  const removed = await deps.repo.deleteLink(prKeyOf(ref), sessionId, {
+    source,
+    ...(mark ? { mark } : {}),
+  });
   if (!removed) {
     throw new InvalidStateError(`pull request ${prKeyOf(ref)} is not linked to this session`);
   }

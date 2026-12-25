@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQF6PCZETYT798KNEA3RTXB
+subject: z6v7avz8
+type: closed
+at: 2026-12-25T20:45:13Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: 'A test per call ends the first run before its write (a), after the write before what follows it (b, for the wait, whose check of the PR comes after the write), and after everything before the result (c), and the retry has one effect and answers as an undisturbed call: packages/api/test/idempotency-retry-after-death.test.ts (REST: link, unlink, wait, stop waiting, set config, cancel, answer permission, and steer through withIdempotency), packages/mcp/test/idempotency-retry-after-death.test.ts (/mcp), with rows, feed events, commands and GitHub messages counted and compared; the writes that have no point (b) are one transaction with their event and the record of the answer. Someone else unlinking, stopping a wait, linking the same PR, a webhook updating the link, and a wait that fired between the death and the retry are tested. The bridge drops a repeated cancel and steer (packages/bridge/test/duplicate-command-effects.test.ts), and the conditional writes run on the AWS Emulator (packages/api/test/idempotency-effect-emulator.test.ts). docs/mcp.md ("Retrying safely"), docs/rest-api.md, the OpenAPI text and the kiro-remote-sessions skill no longer name excluded calls; they say which two answers cannot be rebuilt. ADR 55c7r1yh proposes the decision, related to ADR-0008.'
+data:
+  resolution: done

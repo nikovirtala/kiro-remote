@@ -305,8 +305,13 @@ export class InProcessClient implements KiroRemoteClient {
   }
 
   async cancelTurn(principal: Principal, sessionId: string, opts?: WriteOptions): Promise<void> {
-    await this.write(principal, opts, "cancelTurn", { sessionId }, () =>
-      svcCancel(this.service, principal, sessionId),
+    await this.write(
+      principal,
+      opts,
+      "cancelTurn",
+      { sessionId },
+      (run) => svcCancel(this.service, principal, sessionId, run),
+      1,
     );
   }
 
@@ -317,19 +322,32 @@ export class InProcessClient implements KiroRemoteClient {
     args: { optionId: string; consent?: Record<string, unknown> },
     opts?: WriteOptions,
   ): Promise<void> {
-    await this.write(principal, opts, "answerPermission", { sessionId, requestId, ...args }, () =>
-      svcAnswer(this.service, principal, sessionId, requestId, {
-        optionId: args.optionId,
-        ...(args.consent
-          ? {
-              consent: args.consent as {
-                scope: string;
-                resource: string;
-                workspaceRoot: string;
-              },
-            }
-          : {}),
-      }),
+    await this.write(
+      principal,
+      opts,
+      "answerPermission",
+      { sessionId, requestId, ...args },
+      (run) =>
+        svcAnswer(
+          this.service,
+          principal,
+          sessionId,
+          requestId,
+          {
+            optionId: args.optionId,
+            ...(args.consent
+              ? {
+                  consent: args.consent as {
+                    scope: string;
+                    resource: string;
+                    workspaceRoot: string;
+                  },
+                }
+              : {}),
+          },
+          run,
+        ),
+      1,
     );
   }
 
@@ -339,8 +357,13 @@ export class InProcessClient implements KiroRemoteClient {
     args: { model?: string; effort?: string; mode?: string },
     opts?: WriteOptions,
   ): Promise<void> {
-    await this.write(principal, opts, "setConfig", { sessionId, ...args }, () =>
-      svcSetConfig(this.service, principal, sessionId, args),
+    await this.write(
+      principal,
+      opts,
+      "setConfig",
+      { sessionId, ...args },
+      (run) => svcSetConfig(this.service, principal, sessionId, args, run),
+      1,
     );
   }
 
@@ -355,7 +378,7 @@ export class InProcessClient implements KiroRemoteClient {
       opts,
       "linkPullRequest",
       { sessionId, ...args },
-      async () => (await svcLink(this.service, principal, sessionId, args.pr, "mcp")).link,
+      async (run) => (await svcLink(this.service, principal, sessionId, args.pr, "mcp", run)).link,
     );
   }
 
@@ -365,8 +388,8 @@ export class InProcessClient implements KiroRemoteClient {
     args: { pr: string },
     opts?: WriteOptions,
   ): Promise<void> {
-    await this.write(principal, opts, "unlinkPullRequest", { sessionId, ...args }, () =>
-      svcUnlink(this.service, principal, sessionId, args.pr, "mcp"),
+    await this.write(principal, opts, "unlinkPullRequest", { sessionId, ...args }, (run) =>
+      svcUnlink(this.service, principal, sessionId, args.pr, "mcp", run),
     );
   }
 
@@ -388,7 +411,7 @@ export class InProcessClient implements KiroRemoteClient {
       opts,
       "waitForPullRequest",
       { sessionId, ...args },
-      async () => (await svcWait(this.service, principal, sessionId, args.pr, "mcp")).wait,
+      async (run) => (await svcWait(this.service, principal, sessionId, args.pr, "mcp", run)).wait,
     );
   }
 
@@ -398,8 +421,8 @@ export class InProcessClient implements KiroRemoteClient {
     args: { pr: string },
     opts?: WriteOptions,
   ): Promise<void> {
-    await this.write(principal, opts, "stopWaitingForPullRequest", { sessionId, ...args }, () =>
-      svcStopWaiting(this.service, principal, sessionId, args.pr, "mcp"),
+    await this.write(principal, opts, "stopWaitingForPullRequest", { sessionId, ...args }, (run) =>
+      svcStopWaiting(this.service, principal, sessionId, args.pr, "mcp", run),
     );
   }
 }

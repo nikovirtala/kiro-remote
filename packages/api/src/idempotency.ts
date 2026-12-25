@@ -14,8 +14,11 @@
  * result, or is refused with {@link IdempotencyKeyInProgressError} (409). A reservation runs out
  * after {@link IDEMPOTENCY_RESERVATION_MS}, longer than the API Lambda lives, so a retry may take
  * over the key of a call that died, and the handler runs again under the ids of the first run
- * (`run.ids`, `run.recovered`) so it finishes what the first began. A call that throws or answers
- * outside 2xx releases the key at once.
+ * (`run.ids`, `run.recovered`) so it finishes what the first began. A write that keeps no ids on its
+ * rows (link, unlink, wait, stop waiting) records the answer it gives on the reservation, in the
+ * transaction of the write (`run.hold`), and a retry that takes the key over reads it back
+ * (`run.effect`): it answers as the first call did without writing again. A call that throws or
+ * answers outside 2xx releases the key at once.
  *
  * The reservation is its own item, beside the result: a version without reservations reads
  * only results, so a rollback never replays a reservation as a response.
@@ -33,6 +36,7 @@ import {
   IDEMPOTENCY_KEY_PATTERN,
   IDEMPOTENCY_POLL_MS,
   IDEMPOTENCY_WAIT_MS,
+  IdempotencyKeyLostError,
   type IdempotentRun,
   mintCallIds,
   type Repository,
@@ -186,7 +190,12 @@ export async function withIdempotency(
   for (let waited = 0; run === undefined; ) {
     const taken = await repo.reserveIdempotency(sub, key, { owner, fingerprint, ids: mint });
     if (taken.outcome === "reserved") {
-      run = { ids: taken.ids, recovered: taken.recovered };
+      run = {
+        ids: taken.ids,
+        recovered: taken.recovered,
+        hold: { sub, key, owner },
+        ...(taken.effect ? { effect: taken.effect } : {}),
+      };
     } else if (taken.outcome === "mismatch") {
       throw new IdempotencyKeyReuseError();
     } else if (taken.outcome === "held") {
@@ -216,6 +225,11 @@ export async function withIdempotency(
   } catch (err) {
     // An error is not stored: a retry with the same key runs again.
     await repo.releaseIdempotency(sub, key, owner).catch(() => undefined);
+    if (err instanceof IdempotencyKeyLostError) {
+      // A write found the key taken over by a retry, which went on from there. This caller has
+      // no result to give; it sends the same key again, as for a call that is still running.
+      throw new IdempotencyKeyInProgressError();
+    }
     throw err;
   }
 
