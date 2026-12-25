@@ -57,11 +57,13 @@ export class World {
   readonly listing: ListedFixture[] = [];
   /** What `kiro_show_sessions` answers without a session id, when a test wants it to differ from the list. */
   showListing: ListedFixture[] | undefined;
-  private clock = Date.parse("2026-12-25T10:00:00Z");
+  /** From the real clock: the page counts a turn's age from its start against its own clock. */
+  private clock = Date.now();
 
   /** The time of the world: each call moves it on, so turns have starts and ends. */
   tick(seconds = 1): string {
-    this.clock += seconds * 1000;
+    // Never behind the real clock, which the page counts from: a turn begun now is begun now.
+    this.clock = Math.max(this.clock + seconds * 1000, Date.now());
     return new Date(this.clock).toISOString();
   }
 
@@ -157,6 +159,9 @@ export class World {
     startedBy: "person" | "github" = "person",
   ): void {
     const s = this.get(id);
+    // A prompt that waited on the queue is a turn now: the queue no longer has it.
+    s.queue = s.queue.filter((q) => q.turnId !== turnId);
+    s.turns = s.turns.filter((t) => t.id !== turnId);
     s.turns.push({
       id: turnId,
       status: "running",
@@ -168,6 +173,40 @@ export class World {
     });
     s.events.push({ seq: this.seq(s), turnStarted: turnId });
     s.status = "running";
+  }
+
+  /** A prompt waits in the queue, or is claimed (`delivered`) and has no turn yet. */
+  queuePrompt(
+    id: string,
+    turnId: string,
+    asked: string,
+    status: "queued" | "delivered" = "queued",
+  ): void {
+    this.get(id).queue.push({ turnId, status, asked, reason: null, queuedAt: this.tick() });
+  }
+
+  /**
+   * A queued prompt fails. Core answers for it twice: as a failed item of the queue, and as a
+   * failed turn, because the `turn.failed` event that it wrote names the turn.
+   */
+  failPrompt(id: string, turnId: string, reason: string): void {
+    const s = this.get(id);
+    const item = s.queue.find((q) => q.turnId === turnId);
+    if (!item) {
+      throw new Error(`The fixture's queue has no prompt ${turnId}`);
+    }
+    item.status = "failed";
+    item.reason = reason;
+    s.turns.push({
+      id: turnId,
+      status: "failed",
+      startedBy: "person",
+      asked: item.asked,
+      reason,
+      startedAt: null,
+      endedAt: this.tick(),
+    });
+    s.events.push({ seq: this.seq(s), turnStarted: turnId });
   }
 
   step(id: string, turnId: string, stepId: string, over: Partial<Step> = {}): void {

@@ -17,6 +17,7 @@ import type {
   SessionStatus,
   Step,
   Turn,
+  TurnStatus,
   ViewActivity,
 } from "./wire.ts";
 
@@ -78,6 +79,26 @@ export interface ViewState {
   onScreen: boolean;
   /** The turns' ids and statuses at the last answer, to see a turn begin or end. */
   turnKey: string | null;
+
+  /** When the page opened on this session. */
+  openedAt: number;
+  /** When an answer last carried rows. Null until one has. */
+  lastRowAt: number | null;
+  /**
+   * When the card last saw a turn begin to run: a turn it had not seen running before. On the
+   * page's own clock, so a server whose clock differs does not make a new turn look old.
+   */
+  lastStartSeenAt: number | null;
+  /** When the read under way began. Null when none is under way. */
+  readSince: number | null;
+  /**
+   * Prompts that were seen failed in the queue, kept for as long as the page lives: the queue's
+   * answer is bounded and a failed prompt leaves it, and what it was asked and why it did not run
+   * stay on the card.
+   */
+  kept: Queued[];
+  /** In the last answer, prompts that came as turns and not as queue items: they are not in `queue.omitted`'s count of what is left out. */
+  shownAsTurns: number;
 }
 
 /** The state of a page that has just opened on a session. */
@@ -109,6 +130,12 @@ export function opened(sessionId: string, title: string | null, now: number): Vi
     notFound: false,
     onScreen: true,
     turnKey: null,
+    openedAt: now,
+    lastRowAt: null,
+    lastStartSeenAt: null,
+    readSince: null,
+    kept: [],
+    shownAsTurns: 0,
   };
 }
 
@@ -117,11 +144,11 @@ export function titled(s: ViewState, title: string | null): ViewState {
   return title === null || title === s.openedTitle ? s : { ...s, openedTitle: title };
 }
 
-/** A read has started. */
-export function started(s: ViewState, kind: ReadKind): ViewState {
+/** A read has started. `now` lets the screen say that a read takes long. */
+export function started(s: ViewState, kind: ReadKind, now: number | null = null): ViewState {
   return kind === "activity"
-    ? { ...s, reading: kind, readNow: false }
-    : { ...s, reading: kind, recordNow: false };
+    ? { ...s, reading: kind, readNow: false, readSince: now }
+    : { ...s, reading: kind, recordNow: false, readSince: now };
 }
 
 /** The ids of the turns the view shows as running: it asks for them again at each read. */
@@ -192,6 +219,7 @@ export function answered(s: ViewState, a: ViewActivity, now: number): ViewState 
   const base: ViewState = {
     ...s,
     reading: null,
+    readSince: null,
     lastActivityEndAt: now,
     lastAnswerAt: now,
     failures: 0,
@@ -211,6 +239,8 @@ export function answered(s: ViewState, a: ViewActivity, now: number): ViewState 
       rows: [],
       turns: [],
       queue: { items: [], omitted: 0 },
+      kept: [],
+      shownAsTurns: 0,
       cursor: a.nextCursor,
       more: false,
       earlier: false,
@@ -226,6 +256,7 @@ export function answered(s: ViewState, a: ViewActivity, now: number): ViewState 
     rows = rows.slice(rows.length - ROW_LIMIT);
     trimmed = true;
   }
+  const wasRunning = new Set(s.turns.filter((t) => t.status === "running").map((t) => t.id));
   let turns = mergeTurns(s.turns, a.turns);
   if (turns.length > TURN_LIMIT) {
     turns = turns.slice(turns.length - TURN_LIMIT);
@@ -253,6 +284,12 @@ export function answered(s: ViewState, a: ViewActivity, now: number): ViewState 
     more: a.more,
     earlier: s.earlier || a.earlier || trimmed,
     turnKey: key,
+    kept: keepFailed(s.kept, a.queue.items),
+    shownAsTurns: queueTurnsOutsideQueue(a),
+    lastRowAt: a.rows.length > 0 ? now : s.lastRowAt,
+    lastStartSeenAt: turns.some((t) => t.status === "running" && !wasRunning.has(t.id))
+      ? now
+      : s.lastStartSeenAt,
     recordWanted: s.recordWanted || turnMoved,
     lastChangeAt: changed && !firstAnswer ? now : s.lastChangeAt,
   };
@@ -263,6 +300,7 @@ export function recorded(s: ViewState, record: SessionRecord | null, now: number
   return {
     ...s,
     reading: null,
+    readSince: null,
     record: record ?? s.record,
     lastRecordAt: now,
     recordWanted: false,
@@ -285,6 +323,7 @@ export function failed(
     return {
       ...s,
       reading: null,
+      readSince: null,
       lastRecordAt: now,
       recordWanted: !notFound,
       recordNow: false,
@@ -294,6 +333,7 @@ export function failed(
   return {
     ...s,
     reading: null,
+    readSince: null,
     lastActivityEndAt: now,
     failures: notFound ? s.failures : s.failures + 1,
     error: message,
@@ -341,19 +381,185 @@ export function refreshed(s: ViewState, now: number): ViewState {
   };
 }
 
-/** One turn and what it did, for drawing. A null turn holds rows that belong to none that is known. */
-export interface TurnGroup {
-  turn: Turn | null;
+/**
+ * A prompt or a turn, as the card shows it: one entry per turn id, from the moment the prompt
+ * is queued until its turn has ended. Its place on the card does not change when its state does.
+ */
+export type EntryStatus = TurnStatus | "starting";
+
+export interface Entry {
+  id: string;
+  /**
+   * `starting` is a prompt that was claimed and whose turn has no record yet; the others are the
+   * turn's own words, or the queue's while the turn has no record (`queued`, `failed`).
+   */
+  status: EntryStatus;
+  /** Who says: the turn's record, or the queue while the turn has none (SV-14). */
+  source: "record" | "queue";
+  startedBy: "person" | "github";
+  asked: string;
+  reason: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  /** When the prompt was queued, if the card has seen it in the queue. */
+  queuedAt: string | null;
   rows: Row[];
 }
 
-/** The turns in the order they began, each with its rows. Rows of no known turn come first. */
-export function turnGroups(s: ViewState): TurnGroup[] {
-  const known = new Set(s.turns.map((t) => t.id));
+/**
+ * Whether a turn of the answer is the queue's own account of a prompt and not a turn record. The
+ * server builds it from the queue while a turn has no record (a prompt that waits, or failed in the
+ * queue), and a record has always started.
+ */
+const isQueueTurn = (t: Turn): boolean =>
+  t.startedAt === null && (t.status === "queued" || t.status === "failed");
+
+const timeOf = (iso: string | null): number | null => {
+  const ms = iso ? Date.parse(iso) : Number.NaN;
+  return Number.isFinite(ms) ? ms : null;
+};
+
+/** Failed prompts of the queue's answer added to those kept, newest wins, at most {@link TURN_LIMIT}. */
+function keepFailed(kept: Queued[], items: Queued[]): Queued[] {
+  const failed = items.filter((q) => q.status === "failed");
+  if (failed.length === 0) {
+    return kept;
+  }
+  const ids = new Set(failed.map((q) => q.turnId));
+  const out = [...kept.filter((q) => !ids.has(q.turnId)), ...failed];
+  return out.length > TURN_LIMIT ? out.slice(out.length - TURN_LIMIT) : out;
+}
+
+/** Prompts that the answer lists as turns of the queue and not as items of it. */
+function queueTurnsOutsideQueue(a: ViewActivity): number {
+  const inQueue = new Set(a.queue.items.map((q) => q.turnId));
+  return a.turns.filter((t) => isQueueTurn(t) && !inQueue.has(t.id)).length;
+}
+
+/** The turn record's account of a prompt or turn, with what the queue adds. */
+function fromRecord(t: Turn, q: Queued | undefined, rows: Row[]): Entry {
+  return {
+    id: t.id,
+    status: t.status,
+    source: "record",
+    startedBy: t.startedBy,
+    asked: t.asked || q?.asked || "",
+    reason: t.reason,
+    startedAt: t.startedAt,
+    endedAt: t.endedAt,
+    queuedAt: q?.queuedAt ?? null,
+    rows,
+  };
+}
+
+/** The queue's account of a prompt that has no turn record: waiting, starting or failed. */
+function fromQueue(q: Queued, t: Turn | undefined, rows: Row[]): Entry {
+  const failed = q.status === "failed";
+  return {
+    id: q.turnId,
+    status: q.status === "delivered" ? "starting" : q.status,
+    source: "queue",
+    startedBy: "person",
+    asked: q.asked || t?.asked || "",
+    reason: failed ? (q.reason ?? t?.reason ?? null) : null,
+    startedAt: null,
+    endedAt: failed ? (t?.endedAt ?? null) : null,
+    queuedAt: q.queuedAt || null,
+    rows,
+  };
+}
+
+/**
+ * A prompt that only a turn of the answer tells of: its queue item was left out of the answer for
+ * size, or has gone.
+ */
+function fromQueueTurn(t: Turn, rows: Row[]): Entry {
+  return {
+    id: t.id,
+    status: t.status === "failed" ? "failed" : "queued",
+    source: "queue",
+    startedBy: t.startedBy,
+    asked: t.asked,
+    reason: t.reason,
+    startedAt: null,
+    endedAt: t.endedAt,
+    queuedAt: null,
+    rows,
+  };
+}
+
+const isWaiting = (e: Entry): boolean => e.status === "queued" || e.status === "starting";
+
+/**
+ * Put entries in the order they belong in. Those that began or ended come by the time they began;
+ * one that never began (it failed in the queue) by the time it was queued, or the time it failed
+ * when the card never saw it queued; one with no time at all stays by the entry before it, which
+ * is where its events came. Those that wait come last, oldest first.
+ */
+function placed(entries: Entry[]): Entry[] {
+  const keyed = (list: Entry[], at: (e: Entry) => number | null): Entry[] => {
+    let before = Number.NEGATIVE_INFINITY;
+    const withKey = list.map((entry, index) => {
+      const key = at(entry) ?? before;
+      before = key;
+      return { entry, key, index };
+    });
+    // Array.prototype.sort is stable, so equal keys keep the order they came in.
+    return withKey.sort((a, b) => a.key - b.key || a.index - b.index).map((k) => k.entry);
+  };
+  const settled = keyed(
+    entries.filter((e) => !isWaiting(e)),
+    (e) =>
+      e.source === "record"
+        ? (timeOf(e.startedAt) ?? timeOf(e.queuedAt) ?? timeOf(e.endedAt))
+        : (timeOf(e.queuedAt) ?? timeOf(e.endedAt)),
+  );
+  const waiting = keyed(entries.filter(isWaiting), (e) => timeOf(e.queuedAt));
+  return [...settled, ...waiting];
+}
+
+/** What the card draws of the activity. */
+export interface Card {
+  /** Rows that belong to no turn that is known, shown first. */
+  orphans: Row[];
+  entries: Entry[];
+  /** Queued prompts that the answer left out and the card does not show as entries. */
+  omitted: number;
+}
+
+/**
+ * The card: each prompt or turn once, by turn id. The turn's record says what it says once there
+ * is one. Until then the queue does: waiting, starting (claimed, no turn yet) or failed. A prompt
+ * that failed is kept after the queue's answer stops listing it.
+ */
+export function cardOf(s: ViewState): Card {
+  const records = new Map<string, Turn>();
+  const fromQueueTurns = new Map<string, Turn>();
+  const order: string[] = [];
+  const seen = new Set<string>();
+  const see = (id: string): void => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      order.push(id);
+    }
+  };
+  for (const t of s.turns) {
+    see(t.id);
+    (isQueueTurn(t) ? fromQueueTurns : records).set(t.id, t);
+  }
+  const current = new Map(s.queue.items.map((q) => [q.turnId, q]));
+  for (const q of s.queue.items) {
+    see(q.turnId);
+  }
+  const kept = new Map(s.kept.map((q) => [q.turnId, q]));
+  for (const q of s.kept) {
+    see(q.turnId);
+  }
+
   const byTurn = new Map<string, Row[]>();
   const orphans: Row[] = [];
   for (const row of s.rows) {
-    if (row.turnId !== null && known.has(row.turnId)) {
+    if (row.turnId !== null && seen.has(row.turnId)) {
       const list = byTurn.get(row.turnId) ?? [];
       list.push(row);
       byTurn.set(row.turnId, list);
@@ -361,18 +567,26 @@ export function turnGroups(s: ViewState): TurnGroup[] {
       orphans.push(row);
     }
   }
-  const startOf = (t: Turn): number => {
-    const ms = t.startedAt ? Date.parse(t.startedAt) : Number.NaN;
-    return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+
+  const entries: Entry[] = [];
+  for (const id of order) {
+    const rows = byTurn.get(id) ?? [];
+    const record = records.get(id);
+    const item = current.get(id) ?? kept.get(id);
+    const turn = fromQueueTurns.get(id);
+    if (record) {
+      entries.push(fromRecord(record, item, rows));
+    } else if (item) {
+      entries.push(fromQueue(item, turn, rows));
+    } else if (turn) {
+      entries.push(fromQueueTurn(turn, rows));
+    }
+  }
+  return {
+    orphans,
+    entries: placed(entries),
+    omitted: Math.max(0, s.queue.omitted - s.shownAsTurns),
   };
-  // Array.prototype.sort is stable, so turns with no start time stay in the order they arrived.
-  const ordered = s.turns.slice().sort((a, b) => {
-    const x = startOf(a);
-    const y = startOf(b);
-    return x === y ? 0 : x < y ? -1 : 1;
-  });
-  const groups: TurnGroup[] = ordered.map((turn) => ({ turn, rows: byTurn.get(turn.id) ?? [] }));
-  return orphans.length > 0 ? [{ turn: null, rows: orphans }, ...groups] : groups;
 }
 
 /** The title to show: the record's, or for a deleted session the one kept. */
@@ -381,9 +595,4 @@ export function titleOf(s: ViewState): string {
     return s.deletedTitle ?? "Kiro session";
   }
   return s.record?.title?.trim() || "Kiro session";
-}
-
-/** Prompts waiting in the queue or failed in it. A delivered one is a turn and shows as one. */
-export function pendingPrompts(s: ViewState): Queued[] {
-  return s.queue.items.filter((q) => q.status !== "delivered");
 }

@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { turn } from "./fixtures.ts";
-import { ago, pullUrl, span, statusWords, turnEnding, turnSpan } from "./format.ts";
+import {
+  ago,
+  entryEnding,
+  pullUrl,
+  reasonWords,
+  span,
+  spanWords,
+  statusWords,
+  turnSpan,
+} from "./format.ts";
+import type { Turn } from "./wire.ts";
+
+/** How a turn that has a record is shown. */
+const turnEnding = (t: Turn, sessionStatus: string) =>
+  entryEnding({ status: t.status, source: "record", reason: t.reason }, sessionStatus);
 
 describe("how a turn ended (SV-17, SV-28)", () => {
   it("running", () => {
@@ -132,5 +146,87 @@ describe("words", () => {
     expect(statusWords("idle", true)).toBe("Being deleted");
     expect(statusWords("deleted", true)).toBe("Deleted");
     expect(statusWords("something-new", false)).toBe("something-new");
+  });
+});
+
+describe("words instead of codes", () => {
+  // Every reason that core and the bridge write for a prompt that did not run (PromptFailReason,
+  // packages/core/src/schemas/feed.ts) and for a turn's stopReason (settle.ts, lambda-consumer.ts).
+  const CODES = [
+    "not_sent",
+    "session_failed",
+    "session_deleted",
+    "session_deleted_externally",
+    "session_busy",
+    "kiro_key_unavailable",
+    "refusal",
+    "cancelled",
+  ];
+
+  it("each code has a sentence of its own, with no underscore", () => {
+    const words = CODES.map((c) => reasonWords(c));
+    for (const [i, w] of words.entries()) {
+      expect(w, CODES[i]).toBeDefined();
+      expect(w, CODES[i]).not.toMatch(/_/);
+      expect(w, CODES[i]).not.toBe(CODES[i]);
+    }
+    expect(new Set(words).size).toBe(CODES.length);
+  });
+
+  it("a prompt that failed in the queue says so in words", () => {
+    expect(
+      entryEnding({ status: "failed", source: "queue", reason: "session_deleted" }, "idle").words,
+    ).toBe("Did not run: the session was deleted");
+    expect(
+      entryEnding({ status: "failed", source: "queue", reason: "not_sent" }, "idle").words,
+    ).toBe("Did not run: the prompt could not be sent to the session");
+    expect(entryEnding({ status: "failed", source: "queue", reason: null }, "idle").words).toBe(
+      "Did not run. No reason was recorded.",
+    );
+  });
+
+  it("a failed turn and a refused turn say the reason in words", () => {
+    expect(
+      entryEnding(
+        { status: "failed", source: "record", reason: "session_deleted_externally" },
+        "idle",
+      ).words,
+    ).toBe("Failed: the session was deleted in Kiro, outside kiro-remote");
+    expect(
+      entryEnding({ status: "refused", source: "record", reason: "refusal" }, "idle").words,
+    ).toBe("Refused: Kiro refused the request");
+  });
+
+  it("a code that is not known and a free text are shown as they are", () => {
+    expect(reasonWords("something_new")).toBe("something_new");
+    const text = "no Kiro key could be read for this login. Connect the assistant again";
+    expect(reasonWords(text)).toBe(text);
+    expect(reasonWords("  spaced  ")).toBe("spaced");
+    expect(reasonWords("toString")).toBe("toString");
+    expect(reasonWords("__proto__")).toBe("__proto__");
+    expect(reasonWords(null)).toBeUndefined();
+    expect(reasonWords(" ")).toBeUndefined();
+  });
+
+  it("a prompt that waits or starts has words of its own", () => {
+    expect(entryEnding({ status: "queued", source: "queue", reason: null }, "running").words).toBe(
+      "Waiting in the queue",
+    );
+    expect(entryEnding({ status: "starting", source: "queue", reason: null }, "idle")).toEqual({
+      tone: "neutral",
+      over: false,
+      words: "Starting",
+    });
+  });
+});
+
+describe("how long, in words", () => {
+  it("rounds down, so that it never says more than is known", () => {
+    expect(spanWords(59_000)).toBe("less than a minute");
+    expect(spanWords(60_000)).toBe("1 minute");
+    expect(spanWords(179_000)).toBe("2 minutes");
+    expect(spanWords(59 * 60_000 + 59_000)).toBe("59 minutes");
+    expect(spanWords(60 * 60_000)).toBe("1 hour");
+    expect(spanWords(3 * 60 * 60_000 + 59 * 60_000)).toBe("3 hours");
   });
 });

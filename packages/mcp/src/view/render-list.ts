@@ -8,8 +8,18 @@
 
 import { ago, statusWords } from "./format.ts";
 import type { ListState } from "./list.ts";
-import { el, type Refs, setClass, setText, statusTone, sync } from "./render.ts";
-import { listStopFor, type StopReason } from "./schedule.ts";
+import {
+  el,
+  focusHere,
+  type Refs,
+  SLOW_READ_MS,
+  setClass,
+  setRefresh,
+  setText,
+  statusTone,
+  sync,
+} from "./render.ts";
+import { FAILURES_TO_STOP, listStopFor, type StopReason } from "./schedule.ts";
 import type { ListedSession } from "./wire.ts";
 
 /** What a session is called when it has no title. */
@@ -31,13 +41,25 @@ export function rowAge(s: ListedSession, now: number): string {
   return Number.isFinite(at) ? `Updated ${ago(now - at)}` : "";
 }
 
+/**
+ * The age as the row's accessible name says it: in minutes, never in seconds, so that the name of
+ * a row written to a moment ago does not change at every draw of the clock.
+ */
+export function rowAgeName(s: ListedSession, now: number): string {
+  const at = s.updatedAt ? Date.parse(s.updatedAt) : Number.NaN;
+  if (!Number.isFinite(at)) {
+    return "";
+  }
+  return now - at < 60_000 ? "Updated less than a minute ago" : `Updated ${ago(now - at)}`;
+}
+
 /** The name a screen reader gives the row's button: what it opens, then what the row shows. */
 function rowName(s: ListedSession, now: number): string {
   const parts = [
     `Open session ${titleOfListed(s)}`,
     statusWords(s.status, false),
     s.repos.join(", "),
-    rowAge(s, now),
+    rowAgeName(s, now),
   ];
   return parts.filter((p) => p !== "").join(". ");
 }
@@ -54,6 +76,18 @@ export function listNotice(l: ListState, stop: StopReason | undefined): string {
     return "Stopped reading because nothing has changed for an hour. Touch the card or choose Refresh to read again.";
   }
   return "";
+}
+
+/** The line at the bottom of the list: when it was last read, and whether the last read failed. */
+export function listFreshness(l: ListState, now: number): string {
+  if (l.lastRoundAt === null) {
+    return l.failures > 0 ? "Not read yet" : "Reading\u2026";
+  }
+  const read = `Read ${ago(now - l.lastRoundAt)}`;
+  if (l.failures > 0) {
+    return `${read}, the last read failed`;
+  }
+  return listStopFor(l, now)?.kind === "quiet" ? `${read}, not reading now` : read;
 }
 
 /** What the list says about itself when it has no rows to say it, or stopped before the end. */
@@ -104,6 +138,133 @@ function drawRow(li: HTMLElement, s: ListedSession, now: number): void {
   age.hidden = words === "";
 }
 
+const sessions = (n: number): string => `${n} ${n === 1 ? "session" : "sessions"}`;
+
+/** What the list asks the screen to do after a draw of its rows. */
+export interface Follow {
+  /** The ids that a "Load more" adds to, while it is under way. */
+  moreFrom: Set<string> | null;
+  /** The ids shown at the last draw. Null before the first. */
+  known: Set<string> | null;
+  /**
+   * Put the keyboard focus here if it is in the page and on nothing that is still there: a row
+   * id, "title", or "refresh".
+   */
+  focus?: string;
+  /** What screen readers are told, once. */
+  announce?: string;
+}
+
+const newSessions = (n: number): string => `${n} new ${n === 1 ? "session" : "sessions"}.`;
+
+/**
+ * The rows that are new at the top: not shown before, and above the lowest row that was. A
+ * refresh reads whole pages, so it can also bring rows below the last one shown, which are older
+ * and not news.
+ */
+function newAtTop(known: Set<string> | null, ids: readonly string[]): string[] {
+  if (known === null) {
+    return [];
+  }
+  let lowest = -1;
+  for (const [index, id] of ids.entries()) {
+    if (known.has(id)) {
+      lowest = index;
+    }
+  }
+  const above = lowest < 0 ? ids : ids.slice(0, lowest);
+  return above.filter((id) => !known.has(id));
+}
+
+/**
+ * What a person needs to be told when the rows change under them, once and briefly: where the
+ * keyboard focus goes when "Load more" has loaded, and a line about new rows and about loading
+ * having ended.
+ *
+ * The rows that a "Load more" adds to are those shown when its round is about to start: after the
+ * click, or after the refresh that was under way when it came, whose new sessions are announced
+ * as such and are not counted as loaded. When the round ends the button may go away, and the focus
+ * on it would fall to the page: it goes to the first loaded row, or to the last row when none came.
+ * When the round fails, the focus stays on the button, or goes to Refresh when the list stopped.
+ */
+export function followList(
+  before: Pick<Follow, "moreFrom" | "known">,
+  l: ListState,
+  ids: readonly string[],
+): Follow {
+  const busy = l.reading || l.round !== null || l.moreNow || l.moreAfter;
+  const loadingMore = l.round?.kind === "more" || l.moreNow || l.moreAfter;
+  let { moreFrom, known } = before;
+
+  if (!l.reading && l.round === null && l.moreNow) {
+    // The round of "Load more" is about to start, from the rows shown now.
+    const fresh = newAtTop(known, ids);
+    return {
+      moreFrom: new Set(ids),
+      known: new Set(ids),
+      ...(fresh.length > 0 ? { announce: newSessions(fresh.length) } : {}),
+    };
+  }
+  if (loadingMore && moreFrom === null) {
+    moreFrom = new Set(ids);
+  }
+  if (moreFrom !== null && !busy) {
+    const old = moreFrom;
+    if (l.failures > 0) {
+      return {
+        moreFrom: null,
+        known: new Set(ids),
+        ...(l.failures >= FAILURES_TO_STOP ? { focus: "refresh" } : {}),
+      };
+    }
+    const loaded = ids.filter((id) => !old.has(id));
+    return {
+      moreFrom: null,
+      known: new Set(ids),
+      focus: loaded[0] ?? ids.at(-1) ?? "title",
+      announce: loaded.length > 0 ? `${sessions(loaded.length)} loaded.` : "No more sessions.",
+    };
+  }
+  if (!l.loaded || busy) {
+    return { moreFrom, known };
+  }
+  const fresh = newAtTop(known, ids);
+  return {
+    moreFrom,
+    known: new Set(ids),
+    ...(fresh.length > 0 ? { announce: newSessions(fresh.length) } : {}),
+  };
+}
+
+function followUp(refs: Refs, l: ListState): void {
+  const doc = refs.list.ownerDocument;
+  const out = followList(
+    refs,
+    l,
+    l.rows.map((r) => r.id),
+  );
+  refs.moreFrom = out.moreFrom;
+  refs.known = out.known;
+  if (out.focus !== undefined) {
+    const active = doc.activeElement;
+    // Only a focus that has fallen to the page, or is on the button that is going away, is moved.
+    if (active === null || active === doc.body || active === refs.more) {
+      const row = Array.from(refs.list.querySelectorAll<HTMLElement>("button.srow")).find(
+        (b) => b.dataset.id === out.focus,
+      );
+      focusHere(out.focus === "refresh" ? refs.refresh : (row ?? refs.title));
+    }
+  }
+  if (out.announce !== undefined) {
+    setText(refs.announce, out.announce);
+  }
+}
+
+/** What says that a read of the list is under way: Refresh, after a read has taken long. */
+export function renderListReading(refs: Refs, l: ListState, now: number): void {
+  setRefresh(refs, l.readSince !== null && now - l.readSince >= SLOW_READ_MS);
+}
+
 /** Draw the list screen. */
 export function renderList(refs: Refs, l: ListState, now: number): void {
   const doc = refs.list.ownerDocument;
@@ -135,16 +296,17 @@ export function renderList(refs: Refs, l: ListState, now: number): void {
   setText(refs.listNote, listNote);
   refs.listNote.hidden = listNote === "";
 
+  followUp(refs, l);
+
   // "Load more" is there when the last round left a page unread, and not while the list
   // is stopped for failures: Refresh is what the notice offers then.
   refs.more.hidden = l.cursor === null || stop?.kind === "failed";
   // It stays enabled while a round runs, so that a person on it keeps their focus: a click then
   // does nothing (loadedMore).
-  setText(refs.more, l.round?.kind === "more" || l.moreNow ? "Loading\u2026" : "Load more");
+  const loadingMore = l.round?.kind === "more" || l.moreNow || l.moreAfter;
+  setText(refs.more, loadingMore ? "Loading\u2026" : "Load more");
+  refs.more.setAttribute("aria-busy", loadingMore ? "true" : "false");
+  renderListReading(refs, l, now);
 
-  if (l.lastReadEndAt !== null) {
-    setText(refs.fresh, `Updated ${ago(now - l.lastReadEndAt)}`);
-  } else {
-    setText(refs.fresh, l.failures > 0 ? "Not read yet" : "Reading\u2026");
-  }
+  setText(refs.fresh, listFreshness(l, now));
 }

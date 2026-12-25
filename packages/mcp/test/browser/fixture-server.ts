@@ -35,6 +35,8 @@ export interface FixtureServer {
   calls: CallRecord[];
   /** Make the next `count` calls of `tool` fail the way a broken server does. */
   failNext(tool: string, count: number, sessionId?: string): void;
+  /** The next call of `tool` that matches answers after `ms` milliseconds. */
+  delayNext(tool: string, ms: number, when?: (args: Record<string, unknown>) => boolean): void;
   /** The page the server serves, built from the sources. */
   page: string;
   close(): Promise<void>;
@@ -127,6 +129,11 @@ const CORS = {
 export async function startFixtureServer(world = new World()): Promise<FixtureServer> {
   const calls: CallRecord[] = [];
   const failures = new Map<string, number>();
+  const delays: Array<{
+    tool: string;
+    ms: number;
+    when: (args: Record<string, unknown>) => boolean;
+  }> = [];
   const key = (tool: string, sessionId?: string) => `${tool}:${sessionId ?? ""}`;
   const page = buildSessionsPage();
 
@@ -187,11 +194,15 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
       extensions: { "io.modelcontextprotocol/ui": {} },
     } as never);
     mcp.server.setRequestHandler("tools/list", async () => ({ tools: TOOLS }) as never);
-    mcp.server.setRequestHandler(
-      "tools/call",
-      async (req) =>
-        call(req.params.name, (req.params.arguments ?? {}) as Record<string, unknown>) as never,
-    );
+    mcp.server.setRequestHandler("tools/call", async (req) => {
+      const args = (req.params.arguments ?? {}) as Record<string, unknown>;
+      const at = delays.findIndex((d) => d.tool === req.params.name && d.when(args));
+      if (at >= 0) {
+        const [delay] = delays.splice(at, 1);
+        await new Promise((r) => setTimeout(r, delay?.ms ?? 0));
+      }
+      return call(req.params.name, args) as never;
+    });
     // The page is not in resources/list (SV-3): a host reads it by the address the tool names.
     mcp.server.setRequestHandler("resources/list", async () => ({ resources: [] }));
     mcp.server.setRequestHandler("resources/read", async (req) => {
@@ -249,6 +260,9 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
     calls,
     page,
     failNext: (tool, count, sessionId) => failures.set(key(tool, sessionId), count),
+    delayNext: (tool, ms, when = () => true) => {
+      delays.push({ tool, ms, when });
+    },
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

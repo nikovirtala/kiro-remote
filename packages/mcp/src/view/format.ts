@@ -28,6 +28,22 @@ export function ago(ms: number): string {
   return `${Math.round(h / 24)} days ago`;
 }
 
+/**
+ * How long, in words, rounded down so that it never says more than is known: "1 minute",
+ * "12 minutes", "1 hour", "3 hours". Under a minute it is "less than a minute".
+ */
+export function spanWords(ms: number): string {
+  const m = Math.floor(Math.max(0, ms) / 60_000);
+  if (m < 1) {
+    return "less than a minute";
+  }
+  if (m < 60) {
+    return m === 1 ? "1 minute" : `${m} minutes`;
+  }
+  const h = Math.floor(m / 60);
+  return h === 1 ? "1 hour" : `${h} hours`;
+}
+
 /** A length of time, as "7 s", "2 min 5 s" or "1 h 3 min". */
 export function span(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -96,6 +112,32 @@ export function statusWords(status: string, deleting: boolean): string {
   }
 }
 
+/**
+ * What a reason the server wrote is, in words for a person. The codes are those that core and the
+ * bridge write for a prompt that did not run (`prompt.failed`, the queue's `failReason`) and for a
+ * turn's `stopReason`. A reason that is not one of them is free text, or a code the page does not
+ * know yet, and is shown as it is. The words continue a line such as "Did not run: ...".
+ */
+const REASON_WORDS: Readonly<Record<string, string>> = {
+  not_sent: "the prompt could not be sent to the session",
+  session_failed: "the session failed",
+  session_deleted: "the session was deleted",
+  session_deleted_externally: "the session was deleted in Kiro, outside kiro-remote",
+  session_busy: "the session was busy when the prompt was about to start",
+  kiro_key_unavailable: "no Kiro key could be read for this login",
+  refusal: "Kiro refused the request",
+  cancelled: "the turn was cancelled",
+};
+
+/** The words for a reason, or undefined when there is none. */
+export function reasonWords(reason: string | null | undefined): string | undefined {
+  const text = reason?.trim();
+  if (!text) {
+    return undefined;
+  }
+  return Object.hasOwn(REASON_WORDS, text) ? REASON_WORDS[text] : text;
+}
+
 /** How a turn stands, for the person: a tone for the colour and the words, which carry the meaning alone. */
 export interface Ending {
   tone: "running" | "ok" | "bad" | "neutral";
@@ -104,16 +146,30 @@ export interface Ending {
   words: string;
 }
 
+/** What {@link entryEnding} reads of an entry. */
+export interface EndingFacts {
+  status: "queued" | "starting" | "running" | "completed" | "failed" | "refused" | "cancelled";
+  /** `queue`: the turn has no record, so the prompt did not run if it failed. */
+  source: "record" | "queue";
+  reason: string | null;
+}
+
 /**
- * How a turn is shown. A turn whose record says it runs while its session is idle,
+ * How a prompt or turn is shown. A turn whose record says it runs while its session is idle,
  * failed or deleted has ended, and nobody recorded how: it is shown as ended with an
  * unknown result (SV-28).
  */
-export function turnEnding(turn: Turn, sessionStatus: string): Ending {
-  const reason = turn.reason?.trim();
-  switch (turn.status) {
+export function entryEnding(entry: EndingFacts, sessionStatus: string): Ending {
+  const why = reasonWords(entry.reason);
+  switch (entry.status) {
     case "queued":
-      return { tone: "neutral", over: false, words: "Waiting to start" };
+      return {
+        tone: "neutral",
+        over: false,
+        words: entry.source === "queue" ? "Waiting in the queue" : "Waiting to start",
+      };
+    case "starting":
+      return { tone: "neutral", over: false, words: "Starting" };
     case "running":
       if (sessionStatus === "idle" || sessionStatus === "deleted" || sessionStatus === "failed") {
         return { tone: "neutral", over: true, words: "Ended. The result is not known." };
@@ -121,17 +177,20 @@ export function turnEnding(turn: Turn, sessionStatus: string): Ending {
       return { tone: "running", over: false, words: "Running" };
     case "completed":
       return { tone: "ok", over: true, words: "Finished" };
-    case "failed":
+    case "failed": {
+      // A prompt that failed in the queue never ran.
+      const head = entry.source === "queue" ? "Did not run" : "Failed";
       return {
         tone: "bad",
         over: true,
-        words: reason ? `Failed: ${reason}` : "Failed. No reason was recorded.",
+        words: why ? `${head}: ${why}` : `${head}. No reason was recorded.`,
       };
+    }
     case "refused":
       return {
         tone: "bad",
         over: true,
-        words: reason ? `Refused: ${reason}` : "Refused. No reason was recorded.",
+        words: why ? `Refused: ${why}` : "Refused. No reason was recorded.",
       };
     case "cancelled":
       return { tone: "neutral", over: true, words: "Cancelled" };

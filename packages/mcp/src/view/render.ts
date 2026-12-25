@@ -10,17 +10,11 @@
  * rows come in.
  */
 
-import { ago, pullName, pullUrl, statusWords, turnEnding, turnSpan } from "./format.ts";
+import { entryEnding, pullName, pullUrl, statusWords, turnSpan } from "./format.ts";
+import { type Badge, freshness } from "./fresh.ts";
 import { isBusy, type StopReason, stopFor } from "./schedule.ts";
-import {
-  pendingPrompts,
-  type Row,
-  type TurnGroup,
-  titleOf,
-  turnGroups,
-  type ViewState,
-} from "./state.ts";
-import type { PullRef, Turn } from "./wire.ts";
+import { cardOf, type Entry, type Row, titleOf, type ViewState } from "./state.ts";
+import type { PullRef } from "./wire.ts";
 
 /** The elements of the page's template, found once. */
 export interface Refs {
@@ -42,8 +36,14 @@ export interface Refs {
   list: HTMLElement;
   listNote: HTMLElement;
   more: HTMLButtonElement;
+  /** A line that screen readers hear and nobody sees, for what happens to the list. */
+  announce: HTMLElement;
   /** The log is at its end, so new rows scroll into view. False once the person scrolls up. */
   stick: boolean;
+  /** The ids the list showed at the last draw, to tell which rows are new. Null before the first draw. */
+  known: Set<string> | null;
+  /** The ids that were shown when "Load more" was chosen, while it is under way. */
+  moreFrom: Set<string> | null;
 }
 
 /** What drawing asks the page to do. */
@@ -79,7 +79,10 @@ export function mount(doc: Document): Refs {
     list: need(doc, "list"),
     listNote: need(doc, "listnote"),
     more: need(doc, "more"),
+    announce: need(doc, "announce"),
     stick: true,
+    known: null,
+    moreFrom: null,
   };
   refs.log.addEventListener("scroll", () => {
     refs.stick = atEnd(refs.log);
@@ -91,9 +94,21 @@ export function mount(doc: Document): Refs {
     refs.stick = true;
     refs.jump.hidden = true;
     refs.log.scrollTop = refs.log.scrollHeight;
-    refs.log.focus({ preventScroll: true });
+    focusHere(refs.log, { preventScroll: true });
   });
   return refs;
+}
+
+/**
+ * Move the keyboard focus to `target`, but only while the page has it. The page is a frame inside
+ * the host: when the person has gone on to the chat, the page's own `activeElement` still names
+ * the button they left, and a focus() from here would take the keyboard away from the chat in the
+ * middle of their typing.
+ */
+export function focusHere(target: HTMLElement, options?: FocusOptions): void {
+  if (target.ownerDocument.hasFocus()) {
+    target.focus(options);
+  }
 }
 
 const atEnd = (el: HTMLElement): boolean => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -116,6 +131,26 @@ export function setText(node: Element, text: string): void {
   if (node.textContent !== text) {
     node.textContent = text;
   }
+}
+
+/**
+ * Make a text node say `text`. When the text only grew, what is new is added to the node and
+ * the part that was there stays, so a screen reader that follows the log hears what came and not
+ * the whole text again.
+ */
+export function growText(node: Element, text: string): void {
+  const first = node.firstChild;
+  if (first && first === node.lastChild && first.nodeType === 3) {
+    const had = (first as Text).data;
+    if (had === text) {
+      return;
+    }
+    if (text.startsWith(had)) {
+      (first as Text).appendData(text.slice(had.length));
+      return;
+    }
+  }
+  setText(node, text);
 }
 
 export function setClass(node: Element, className: string): void {
@@ -228,7 +263,7 @@ function drawRow(doc: Document, list: HTMLElement, rows: Row[]): void {
         setText(cmd, row.command ?? "");
         cmd.hidden = !row.command;
       } else {
-        setText(li.children[0] as HTMLElement, row.text);
+        growText(li.children[0] as HTMLElement, row.text);
         const cut = li.children[1] as HTMLElement;
         setText(cut, row.cut ? "The rest of this text is not shown." : "");
         cut.hidden = !row.cut;
@@ -237,17 +272,17 @@ function drawRow(doc: Document, list: HTMLElement, rows: Row[]): void {
   );
 }
 
-function who(turn: Turn | null): string {
-  return turn?.startedBy === "github" ? "GitHub" : "You";
+/** What the log needs to draw an entry that depends on the clock. */
+interface Moment {
+  sessionStatus: string;
+  /** How a running turn is marked: see freshness(). */
+  badge: Badge;
 }
 
-function drawTurn(
-  doc: Document,
-  section: HTMLElement,
-  group: TurnGroup,
-  sessionStatus: string,
-): void {
-  const turn = group.turn;
+const RUNNING = "Running";
+const RUNNING_NOT_LIVE = "Running, may be out of date";
+
+function drawEntry(doc: Document, section: HTMLElement, entry: Entry, at: Moment): void {
   // The head: who began it and what was asked. GitHub's turns are marked.
   let head = section.querySelector<HTMLElement>(":scope > .turn-head");
   if (!head) {
@@ -257,30 +292,28 @@ function drawTurn(
     section.append(head, list);
   }
   const list = section.querySelector<HTMLElement>(":scope > .rows") as HTMLElement;
-  const ending = turn ? turnEnding(turn, sessionStatus) : undefined;
+  const ending = entryEnding(entry, at.sessionStatus);
+  const running = !ending.over && ending.tone === "running";
 
-  head.hidden = !turn;
-  if (turn) {
-    const whoEl = head.children[0] as HTMLElement;
-    setText(whoEl, who(turn));
-    setClass(whoEl, turn.startedBy === "github" ? "who github" : "who person");
-    setText(head.children[1] as HTMLElement, turn.asked);
-    const live = head.children[2] as HTMLElement;
-    setText(live, ending && !ending.over && ending.tone === "running" ? "Running" : "");
-    live.hidden = !(ending && !ending.over && ending.tone === "running");
-  }
-  setClass(section, `turn${ending ? ` turn-${ending.tone}` : ""}`);
+  const whoEl = head.children[0] as HTMLElement;
+  setText(whoEl, entry.startedBy === "github" ? "GitHub" : "You");
+  setClass(whoEl, entry.startedBy === "github" ? "who github" : "who person");
+  setText(head.children[1] as HTMLElement, entry.asked);
+  const live = head.children[2] as HTMLElement;
+  setLive(live, running, at.badge);
+  setClass(section, `turn turn-${ending.tone}${entry.source === "queue" ? " queued" : ""}`);
 
-  drawRow(doc, list, group.rows);
+  drawRow(doc, list, entry.rows);
 
-  // The ending is added when the turn ends, so a screen reader hears it once, as it comes.
+  // The ending is added when the turn ends, so a screen reader hears it once, as it comes. A
+  // prompt that waits or starts has its words from the start.
   let endEl = section.querySelector<HTMLElement>(":scope > .ending");
-  if (ending?.over || (ending && ending.tone === "neutral")) {
+  if (ending.over || ending.tone === "neutral") {
     if (!endEl) {
       endEl = el(doc, "p", "ending");
       section.append(endEl);
     }
-    const took = turn && ending.over ? turnSpan(turn) : undefined;
+    const took = ending.over && entry.startedAt ? turnSpan(entry) : undefined;
     setText(endEl, took ? `${ending.words} (${took})` : ending.words);
     setClass(endEl, `ending tone-${ending.tone}`);
   } else if (endEl) {
@@ -288,54 +321,37 @@ function drawTurn(
   }
 }
 
-function drawPrompt(
-  doc: Document,
-  section: HTMLElement,
-  q: ReturnType<typeof pendingPrompts>[number],
-): void {
-  if (!section.firstElementChild) {
-    const head = el(doc, "div", "turn-head");
-    head.append(el(doc, "span", "who person", "You"), el(doc, "span", "asked"));
-    section.append(head, el(doc, "p", "ending"));
-  }
-  const head = section.children[0] as HTMLElement;
-  setText(head.children[1] as HTMLElement, q.asked);
-  const end = section.children[1] as HTMLElement;
-  const failed = q.status === "failed";
-  setText(
-    end,
-    failed
-      ? q.reason
-        ? `Did not run: ${q.reason}`
-        : "Did not run. No reason was recorded."
-      : "Waiting in the queue",
-  );
-  setClass(section, `turn queued ${failed ? "turn-bad" : "turn-neutral"}`);
-  setClass(end, `ending tone-${failed ? "bad" : "neutral"}`);
+/**
+ * The badge of a running turn: "Running" with a pulse while the reads are on time and something
+ * happens, "Running" without it while the turn is quiet or long, and "Running, may be out of date"
+ * when the reads are late or failed.
+ */
+function setLive(badge: HTMLElement, running: boolean, kind: Badge): void {
+  badge.hidden = !running;
+  setText(badge, running ? (kind === "stale" ? RUNNING_NOT_LIVE : RUNNING) : "");
+  setClass(badge, running && kind !== "live" ? `live ${kind}` : "live");
 }
 
-function drawLog(doc: Document, refs: Refs, s: ViewState): void {
-  const groups = turnGroups(s);
-  const prompts = pendingPrompts(s);
-  const sessionStatus = s.session?.status ?? "";
+function drawLog(doc: Document, refs: Refs, s: ViewState, now: number): void {
+  const card = cardOf(s);
+  const at: Moment = { sessionStatus: s.session?.status ?? "", badge: freshness(s, now).badge };
 
   type Item =
-    | { kind: "turn"; group: TurnGroup; key: string }
-    | { kind: "prompt"; prompt: (typeof prompts)[number]; key: string }
+    | { kind: "orphans"; rows: Row[]; key: string }
+    | { kind: "entry"; entry: Entry; key: string }
     | { kind: "empty"; key: string }
     | { kind: "omitted"; key: string };
-  const items: Item[] = groups.map((group) => ({
-    kind: "turn",
-    group,
-    key: group.turn ? `turn:${group.turn.id}` : "turn:none",
-  }));
-  for (const prompt of prompts) {
-    items.push({ kind: "prompt", prompt, key: `queued:${prompt.turnId}` });
+  const items: Item[] = [];
+  if (card.orphans.length > 0) {
+    items.push({ kind: "orphans", rows: card.orphans, key: "turn:none" });
   }
-  if (s.queue.omitted > 0) {
+  for (const entry of card.entries) {
+    items.push({ kind: "entry", entry, key: `turn:${entry.id}` });
+  }
+  if (card.omitted > 0) {
     items.push({ kind: "omitted", key: "omitted" });
   }
-  if (groups.length === 0 && prompts.length === 0 && s.session !== null) {
+  if (items.length === 0 && s.session !== null) {
     items.push({ kind: "empty", key: "empty" });
   }
 
@@ -344,19 +360,22 @@ function drawLog(doc: Document, refs: Refs, s: ViewState): void {
     items,
     (i) => i.key,
     (i) =>
-      i.kind === "turn" || i.kind === "prompt" ? el(doc, "section", "turn") : el(doc, "p", "empty"),
+      i.kind === "orphans" || i.kind === "entry"
+        ? el(doc, "section", "turn")
+        : el(doc, "p", "empty"),
     (node, i) => {
       switch (i.kind) {
-        case "turn":
-          drawTurn(doc, node, i.group, sessionStatus);
+        case "orphans": {
+          drawOrphans(doc, node, i.rows);
           break;
-        case "prompt":
-          drawPrompt(doc, node, i.prompt);
+        }
+        case "entry":
+          drawEntry(doc, node, i.entry, at);
           break;
         case "omitted":
           setText(
             node,
-            `${s.queue.omitted} more queued ${s.queue.omitted === 1 ? "prompt is" : "prompts are"} not shown.`,
+            `${card.omitted} more queued ${card.omitted === 1 ? "prompt is" : "prompts are"} not shown.`,
           );
           break;
         case "empty":
@@ -365,6 +384,17 @@ function drawLog(doc: Document, refs: Refs, s: ViewState): void {
       }
     },
   );
+}
+
+/** Rows that belong to no turn that is known: a list without a head. */
+function drawOrphans(doc: Document, section: HTMLElement, rows: Row[]): void {
+  let list = section.querySelector<HTMLElement>(":scope > .rows");
+  if (!list) {
+    list = el(doc, "ol", "rows");
+    section.append(list);
+  }
+  setClass(section, "turn");
+  drawRow(doc, list, rows);
 }
 
 function pullItems(s: ViewState): Array<{ key: string; ref: PullRef; rel: string }> {
@@ -457,6 +487,15 @@ export function noticeFor(s: ViewState, stop: StopReason | undefined): string {
   return "";
 }
 
+/** A read that has taken this long is said to be under way, on Refresh. */
+export const SLOW_READ_MS = 1_000;
+
+/** Refresh says that a read is under way when it takes long. */
+export function setRefresh(refs: Refs, slow: boolean): void {
+  setText(refs.refresh, slow ? "Refreshing\u2026" : "Refresh");
+  refs.refresh.setAttribute("aria-busy", slow ? "true" : "false");
+}
+
 /** The parts that change with the clock and not with the data: the notice and the freshness. */
 export function renderClock(refs: Refs, s: ViewState, now: number): void {
   const stop = stopFor(s, now);
@@ -465,11 +504,16 @@ export function renderClock(refs: Refs, s: ViewState, now: number): void {
   refs.notice.hidden = note === "";
   const failedNote = stop?.kind === "failed" || s.notFound;
   refs.notice.classList.toggle("bad", failedNote || s.session?.status === "deleted");
-  if (s.lastAnswerAt !== null) {
-    setText(refs.fresh, `Updated ${ago(now - s.lastAnswerAt)}`);
-  } else {
-    setText(refs.fresh, s.failures > 0 ? "Not read yet" : "Reading…");
+  const fresh = freshness(s, now);
+  setText(refs.fresh, fresh.text);
+  // The mark of a running turn follows the clock too: it stops pulsing when the turn goes quiet
+  // or long, and says "may be out of date" when the reads are late, between two draws of the log.
+  for (const badge of Array.from(refs.log.querySelectorAll<HTMLElement>(".live"))) {
+    if (!badge.hidden) {
+      setLive(badge, true, fresh.badge);
+    }
   }
+  setRefresh(refs, s.readSince !== null && now - s.readSince >= SLOW_READ_MS);
   const earlier = s.earlier && s.session?.status !== "deleted";
   setText(refs.earlier, earlier ? "Earlier activity is in Kiro Web." : "");
   refs.earlier.hidden = !earlier;
@@ -485,6 +529,8 @@ export function clearSession(refs: Refs): void {
   refs.stick = true;
   refs.jump.hidden = true;
   refs.log.scrollTop = 0;
+  refs.moreFrom = null;
+  refs.known = null;
 }
 
 /** Draw the whole screen of a session. */
@@ -512,7 +558,7 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
   refs.logBox.hidden = gone;
   if (!gone) {
     const before = refs.log.scrollHeight;
-    drawLog(doc, refs, s);
+    drawLog(doc, refs, s, now);
     if (refs.stick) {
       refs.log.scrollTop = refs.log.scrollHeight;
     } else if (refs.log.scrollHeight > before) {

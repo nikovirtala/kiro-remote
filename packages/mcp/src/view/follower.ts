@@ -133,7 +133,7 @@ export class Follower {
       return;
     }
     const kind: ReadKind = decision.read;
-    this.state = started(this.state, kind);
+    this.state = started(this.state, kind, this.opts.clock.now());
     try {
       const outcome = await this.opts.callTool(
         kind === "activity" ? "kiro_view_activity" : "kiro_get_session",

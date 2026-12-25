@@ -147,7 +147,7 @@ export class ListFollower {
       this.schedule();
       return;
     }
-    this.state = pageStarted(this.state);
+    this.state = pageStarted(this.state, this.opts.clock.now());
     const epoch = this.epoch;
     try {
       const outcome = await this.opts.callTool("kiro_list_sessions", { ...pageArgs(this.state) });

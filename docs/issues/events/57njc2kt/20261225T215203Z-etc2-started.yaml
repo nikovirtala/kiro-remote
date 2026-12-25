@@ -1,0 +1,14 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQK121229JGX4B515F0ETC2
+subject: 57njc2kt
+type: started
+at: 2026-12-25T21:52:03Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.invalid
+data: {}

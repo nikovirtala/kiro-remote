@@ -77,16 +77,35 @@ describe("reading a tool result", () => {
     expect(o).toMatchObject({ isError: true, payload: undefined, text: '{"a":1}' });
   });
 
-  it("knows 'not found' in the words the server uses", () => {
-    for (const text of ["not found", "Session Not Found", "session-not-found", "404 not_found"]) {
+  it("knows 'not found' in the words the server says for a session, in process and over REST", () => {
+    for (const text of [
+      "session not found: S1",
+      "session not found: S1 (the session is gone)",
+      "REST API error 404: session not found: S1",
+      "Session Not Found",
+    ]) {
       expect(isNotFound(text)).toBe(true);
     }
-    expect(isNotFound("timeout")).toBe(false);
     expect(
-      errorOf(outcomeOf({ isError: true, content: [{ type: "text", text: "session not found" }] })),
-    ).toMatchObject({
-      notFound: true,
-    });
+      errorOf(
+        outcomeOf({ isError: true, content: [{ type: "text", text: "session not found: S1" }] }),
+      ),
+    ).toMatchObject({ notFound: true });
+  });
+
+  it("does not take other failures that contain the words for a session that is not found", () => {
+    for (const text of [
+      "timeout",
+      "getaddrinfo ENOTFOUND api.example.com",
+      "Tool kiro_view_activity not found",
+      "unknown tool: kiro_view_activity",
+      "REST API error 404: not found",
+      "REST API error 500: session not found: S1 in the logs",
+      "not found",
+      "",
+    ]) {
+      expect(isNotFound(text), text).toBe(false);
+    }
   });
 });
 
@@ -175,7 +194,7 @@ describe("decoding what the server sends", () => {
         repos: ["a/b", 3],
         status: "idle",
         updatedAt: "t",
-        links: [{ repo: "a/b", number: 1, prState: "open", pr: "ignored" }, { repo: "a/b" }],
+        links: [{ repo: "a/b", number: 1, prState: "open", pr: "a/b#1" }, { repo: "a/b" }],
         waits: [{ repo: "c/d", number: 2 }],
       },
     });
@@ -185,8 +204,8 @@ describe("decoding what the server sends", () => {
       repos: ["a/b"],
       status: "idle",
       updatedAt: "t",
-      links: [{ repo: "a/b", number: 1, prState: "open" }],
-      waits: [{ repo: "c/d", number: 2, prState: null }],
+      links: [{ pr: "a/b#1", repo: "a/b", number: 1, prState: "open" }],
+      waits: [{ pr: "c/d#2", repo: "c/d", number: 2, prState: null }],
     });
     expect(decodeSession({ session: { title: "x" } })).toBeUndefined();
     expect(decodeSession(null)).toBeUndefined();

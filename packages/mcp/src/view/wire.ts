@@ -79,6 +79,8 @@ export interface SessionRecord {
 
 /** A pull request a session is linked to or waits for, as the record names it. */
 export interface PullRef {
+  /** `owner/repo#n`, as core sends it. The rules of the actions compare pull requests by it. */
+  pr: string;
   repo: string;
   number: number;
   /** Only links have it: open, closed, merged or unknown. */
@@ -133,9 +135,14 @@ export function outcomeOf(result: ToolResultLike): ToolOutcome {
   return { isError: result.isError === true, payload, text: text ?? "" };
 }
 
-/** Whether an error's text is the server saying the session is not found. */
+/**
+ * Whether an error's text is the server saying that the session is not found: core's
+ * `SessionNotFoundError` ("session not found: <id>"), as it reaches the page in process, and over
+ * REST as the detail of the 404 ("REST API error 404: session not found: <id>"). Other texts that
+ * contain the words, such as "ENOTFOUND" (no such host) or "Tool x not found", are other failures.
+ */
 export function isNotFound(text: string): boolean {
-  return /not[ _-]?found/i.test(text);
+  return /^(?:REST API error 404: )?session not found(?::|$)/i.test(text.trim());
 }
 
 /** Turn a failed outcome into the error that says why. */
@@ -257,7 +264,12 @@ function decodePull(v: unknown): PullRef | undefined {
   if (!isRecord(v) || typeof v.repo !== "string" || typeof v.number !== "number") {
     return undefined;
   }
-  return { repo: v.repo, number: v.number, prState: strOrNull(v.prState) };
+  return {
+    pr: typeof v.pr === "string" && v.pr !== "" ? v.pr : `${v.repo}#${v.number}`,
+    repo: v.repo,
+    number: v.number,
+    prState: strOrNull(v.prState),
+  };
 }
 
 /** Read a session's record out of `{ session }`. Undefined when the payload has none. */

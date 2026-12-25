@@ -1,0 +1,19 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQM2VR6M3F383RG0SFHRHPT
+subject: 57njc2kt
+type: scoped
+at: 2026-12-25T22:10:30Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.invalid
+data:
+  set:
+    - docs/design/session-views.md
+    - packages/mcp/src/view/**
+    - packages/mcp/test/browser/**
+    - packages/mcp/test/view-core-state.test.ts

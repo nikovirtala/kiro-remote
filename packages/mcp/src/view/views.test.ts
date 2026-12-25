@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { FakeClock, settle } from "./fake-clock.ts";
 import { activity, listed, page, record, sessionsAt } from "./fixtures.ts";
-import type { ListState } from "./list.ts";
+import { type ListState, rowTitle } from "./list.ts";
 import { ListFollower } from "./list-follower.ts";
-import type { ViewState } from "./state.ts";
+import { titleOf, type ViewState } from "./state.ts";
 import { Views } from "./views.ts";
 import type { SessionsPage, ToolOutcome } from "./wire.ts";
 
@@ -171,6 +171,26 @@ describe("going from the list to a session and back", () => {
     await h.clock.advance(120_000);
     // The session reads no more.
     expect(h.calls.filter((c) => c.name !== "kiro_list_sessions")).toHaveLength(sessionCalls);
+  });
+
+  it("a session opened from the list and deleted since keeps the title of its row (SV-20 is about the opening call)", async () => {
+    const h = await opened();
+    h.views.open("a2", rowTitle(h.views.listState, "a2"));
+    await h.clock.advance(0);
+    await h.answerNext(
+      ok(activity({ session: { status: "deleted", deleting: false }, nextCursor: 4 })),
+    );
+    const s = h.sessions.at(-1);
+    expect(s?.session?.status).toBe("deleted");
+    expect(titleOf(s as ViewState)).toBe("Session a2");
+  });
+
+  it("a row without a title opens a deleted session as 'Kiro session'", async () => {
+    const h = await opened();
+    h.views.open("a2", rowTitle(undefined, "a2"));
+    await h.clock.advance(0);
+    await h.answerNext(ok(activity({ session: { status: "deleted", deleting: false } })));
+    expect(titleOf(h.sessions.at(-1) as ViewState)).toBe("Kiro session");
   });
 
   it("leaving a session while its read is under way: the late answer changes nothing", async () => {
