@@ -35,6 +35,7 @@ import {
   openQueuedPrompts,
   type QueueDrainResult,
   type Repository,
+  type SessionWrite,
 } from "@nikovirtala/kiro-remote-core";
 import type { Logger } from "./logger.ts";
 import type { Metrics } from "./metrics.ts";
@@ -104,8 +105,8 @@ export class TurnSettler {
       } else if (queued === 0 && outcome !== "session_failed" && turnId) {
         const session = await repo.getSession(sessionId);
         if (session?.closeAfterQueue === true) {
-          await this.oweClose(sessionId, false);
-          autoClose = true;
+          // Due only when the clearing was written: a session deleted since the read has nothing to close.
+          autoClose = (await this.oweClose(sessionId, false)) === "written";
         }
       }
     } catch (err) {
@@ -162,11 +163,16 @@ export class TurnSettler {
   }
 
   /** Record (or clear) that an automatic close is owed once the queue is empty. */
-  private async oweClose(sessionId: string, owed: boolean): Promise<void> {
-    await this.d.repo.patchSession(sessionId, { closeAfterQueue: owed });
+  private async oweClose(sessionId: string, owed: boolean): Promise<SessionWrite> {
+    const { result } = await this.d.repo.patchSession(sessionId, { closeAfterQueue: owed });
+    if (result !== "written") {
+      // Deleted (or gone) since the read: nothing was recorded, and nothing is owed or due.
+      return result;
+    }
     this.d.logger.info(owed ? "auto_close_deferred_queue" : "auto_close_due_queue_empty", {
       sessionId,
     });
+    return result;
   }
 
   /**

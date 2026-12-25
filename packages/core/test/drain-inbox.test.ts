@@ -8,6 +8,7 @@ import {
   type Principal,
   type Repository,
   type ServiceDeps,
+  SessionNotFoundError,
   sendPrompt,
   sessionPk,
 } from "../src/index.ts";
@@ -216,6 +217,99 @@ describe("drainInbox", () => {
     repo.queryInbox = realQuery;
     expect((await drainInbox(deps, "S1")).status).toBe("delivered");
     expect((ddb.get("SESSION#S1", "META") as { version: number }).version).toBeGreaterThan(0);
+  });
+
+  it("a session deleted between the drain's read and its bump is a lost race: nothing is claimed or sent", async () => {
+    const { repo, ddb, deps, queue, put, statuses } = await setup();
+    await put(item("01A"));
+
+    // The delete lands after the drain read the session, before it bumps the version.
+    const realQuery = repo.queryInbox.bind(repo);
+    let interleaved = false;
+    repo.queryInbox = async (...a: Parameters<Repository["queryInbox"]>) => {
+      const out = await realQuery(...a);
+      if (!interleaved) {
+        interleaved = true;
+        (ddb.get("SESSION#S1", "META") as { status: string }).status = "deleted";
+      }
+      return out;
+    };
+
+    expect(await drainInbox(deps, "S1")).toEqual({ status: "contended" });
+    expect(queue.commands).toHaveLength(0);
+    expect(Object.values(await statuses()).filter((v) => v === "delivered")).toHaveLength(0);
+
+    // The next drain (a producer's, or the delete's own drop) finds the session deleted and drops.
+    repo.queryInbox = realQuery;
+    expect(await drainInbox(deps, "S1")).toEqual({
+      status: "dropped",
+      dropped: 1,
+      reason: "session_deleted",
+    });
+    expect(await statuses()).toEqual({ "01A": "dropped" });
+    expect(queue.commands).toHaveLength(0);
+  });
+
+  it("sendPrompt for a session deleted between its read and its bump stores and sends nothing, and says not found", async () => {
+    const { repo, ddb, queue } = await setup();
+    const principal = { sub: "user-sub-1", scopes: ["sessions:write"] } as Principal;
+    const realList = repo.listQueuedPrompts.bind(repo);
+    let interleaved = false;
+    repo.listQueuedPrompts = async (...a: Parameters<Repository["listQueuedPrompts"]>) => {
+      const out = await realList(...a);
+      if (!interleaved) {
+        interleaved = true;
+        (ddb.get("SESSION#S1", "META") as { status: string }).status = "deleted";
+      }
+      return out;
+    };
+
+    await expect(
+      sendPrompt(
+        { repo, queue, allowedRepos: [], newId: () => "manual" } as ServiceDeps,
+        principal,
+        "S1",
+        { prompt: "hello", whenBusy: "steer" },
+      ),
+    ).rejects.toBeInstanceOf(SessionNotFoundError);
+    repo.listQueuedPrompts = realList;
+    expect(queue.commands).toHaveLength(0);
+    expect(await repo.listQueuedPrompts("S1")).toHaveLength(0);
+  });
+
+  it("a retry whose first run stored its prompt, and then the session was deleted, hears what became of it", async () => {
+    const { repo, ddb, queue } = await setup();
+    const principal = { sub: "user-sub-1", scopes: ["sessions:write"] } as Principal;
+    // The first run stored the prompt and died before it sent the command.
+    await repo.putQueuedPrompt({
+      sessionId: "S1",
+      id: "t1",
+      prompt: "hello",
+      sentAs: "steer",
+      claimed: true,
+    });
+    (ddb.get("SESSION#S1", "META") as { status: string }).status = "deleted";
+
+    const turn = await sendPrompt(
+      { repo, queue, allowedRepos: [], newId: () => "other" } as ServiceDeps,
+      principal,
+      "S1",
+      { prompt: "hello", whenBusy: "steer" },
+      { run: { ids: ["t1", "c1"], recovered: true } },
+    );
+    expect(turn).toMatchObject({ id: "t1", status: "failed", stopReason: "session_deleted" });
+    expect(queue.commands).toHaveLength(0);
+
+    // Without a stored prompt the retry is told the session is not found.
+    await expect(
+      sendPrompt(
+        { repo, queue, allowedRepos: [], newId: () => "other" } as ServiceDeps,
+        principal,
+        "S1",
+        { prompt: "hello", whenBusy: "steer" },
+        { run: { ids: ["t2", "c2"], recovered: true } },
+      ),
+    ).rejects.toBeInstanceOf(SessionNotFoundError);
   });
 
   it("two drains at once start exactly one turn", async () => {

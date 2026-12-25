@@ -368,6 +368,41 @@ export async function adoptSession(
   return toSessionView(session);
 }
 
+/** The answer for a prompt the bridge took up (started, or failed there). */
+function ownPromptView(
+  sessionId: string,
+  turnId: string,
+  own: { status: string; failReason?: string | null },
+): TurnView {
+  return {
+    id: turnId,
+    sessionId,
+    status: own.status === "failed" ? "failed" : "running",
+    stopReason: own.status === "failed" ? (own.failReason ?? null) : null,
+    startedAt: null,
+    endedAt: null,
+  };
+}
+
+/**
+ * What became of the prompt a retried call's first run stored, for a session that is deleted: the
+ * prompt is failed with `session_deleted` when it still waits (the delete does it too, and the first
+ * ending stands), and the answer is its row. Null when the first run stored nothing.
+ */
+async function deletedOwnPromptView(
+  deps: ServiceDeps,
+  sessionId: string,
+  turnId: string,
+  source: FeedSource,
+): Promise<TurnView | null> {
+  let own = await deps.repo.getQueuedPrompt(sessionId, turnId);
+  if (own && (own.status === "queued" || own.status === "delivered")) {
+    await failQueuedPrompt(deps, sessionId, turnId, { reason: "session_deleted", source });
+    own = (await deps.repo.getQueuedPrompt(sessionId, turnId)) ?? own;
+  }
+  return own ? ownPromptView(sessionId, turnId, own) : null;
+}
+
 /**
  * Send a prompt. `whenBusy` says what a busy session does with it. A session is busy while a turn
  * runs and while prompts are queued (they run first, in order):
@@ -392,23 +427,32 @@ export async function sendPrompt(
   opts: { source?: FeedSource; run?: IdempotentRun } = {},
 ): Promise<TurnView> {
   authorize(principal, "prompt", { createdBy: undefined });
-  const session = await loadOwned(deps, principal, sessionId);
+  const ownTurnId = opts.run?.ids[0];
+  let session: SessionMetaItem;
+  try {
+    session = await loadOwned(deps, principal, sessionId);
+  } catch (err) {
+    // A retry whose first run stored its prompt, and then the session was deleted: the answer is
+    // what became of that prompt, not "not found", which would say that nothing happened.
+    if (opts.run?.recovered && ownTurnId && err instanceof SessionNotFoundError) {
+      const row = await deps.repo.getSession(sessionId);
+      if (row?.createdBy === principal.sub) {
+        const view = await deletedOwnPromptView(deps, sessionId, ownTurnId, opts.source ?? "rest");
+        if (view) {
+          return view;
+        }
+      }
+    }
+    throw err;
+  }
   authorize(principal, "prompt", { createdBy: session.createdBy });
 
   // A retry of a run that died finds the prompt that run stored under the turn id the key kept.
   // It is not "queued prompts" in the way of the busy checks, and once the bridge took it up
   // (started, or failed there) there is nothing left to send.
-  const ownTurnId = opts.run?.ids[0];
   const own = ownTurnId ? await deps.repo.getQueuedPrompt(sessionId, ownTurnId) : null;
   if (ownTurnId && own && own.status !== "queued" && own.status !== "delivered") {
-    return {
-      id: ownTurnId,
-      sessionId,
-      status: own.status === "failed" ? "failed" : "running",
-      stopReason: own.status === "failed" ? (own.failReason ?? null) : null,
-      startedAt: null,
-      endedAt: null,
-    };
+    return ownPromptView(sessionId, ownTurnId, own);
   }
 
   const queued = (await openQueuedPrompts(deps, sessionId)).filter((q) => q.id !== ownTurnId);
@@ -436,9 +480,21 @@ export async function sendPrompt(
   // A manual prompt wins over a GitHub wake: bumping META's version makes a
   // drainInbox that read the session before this point lose its optimistic
   // lock (it then retries after this turn settles). Losing this CAS to another
-  // writer is fine, since that writer bumped the version too.
+  // writer is fine, since that writer bumped the version too. A session deleted since the read
+  // answers `deleted` (or `missing`) and nothing was written: nothing is stored or sent, and the
+  // caller is told what it is told for a session deleted before the call.
   try {
-    await deps.repo.updateSession(sessionId, session.version, {});
+    const write = await deps.repo.updateSession(sessionId, session.version, {});
+    if (write === "deleted" || write === "missing") {
+      const view =
+        opts.run?.recovered && ownTurnId
+          ? await deletedOwnPromptView(deps, sessionId, ownTurnId, opts.source ?? "rest")
+          : null;
+      if (view) {
+        return view;
+      }
+      throw new SessionNotFoundError(sessionId);
+    }
   } catch (err) {
     if (!(err instanceof ConcurrentModificationError)) {
       throw err;

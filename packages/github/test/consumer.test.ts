@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { handleQueueMessage, linkFromTrailer, processDelivery } from "../src/consumer.ts";
 import { processRecords } from "../src/lambda/consumer.ts";
 import { WAKE_HEADER_PREFIX } from "../src/render.ts";
+import { autoCloseIfDone } from "../src/wake.ts";
 import { event, fixture, SHA, type World, world } from "./helpers.ts";
 
 const SESSION = "01HZX0000000000000000000S1";
@@ -44,6 +45,59 @@ describe("processDelivery: wake", () => {
     expect(w.metrics.sum("WakesDelivered")).toBe(1);
     expect((await w.repo.getPrLink("octo/repo#7"))?.prState).toBe("merged");
     expect((await w.repo.getDelivery(id))?.status).toBe("processed");
+  });
+
+  it("a drain that loses to a delete ends contended, is not retried, and the next drain drops the items", async () => {
+    const w = world();
+    await linked(w);
+    // The delete lands after the drain read the session and the inbox, before it bumps the version.
+    const realQuery = w.repo.queryInbox.bind(w.repo);
+    let interleaved = false;
+    w.repo.queryInbox = async (...a: Parameters<typeof realQuery>) => {
+      const out = await realQuery(...a);
+      if (!interleaved && out.length > 0) {
+        interleaved = true;
+        (w.ddb.get(`SESSION#${SESSION}`, "META") as { status: string }).status = "deleted";
+      }
+      return out;
+    };
+    const id = await w.ingest("pull_request", "pull_request.closed.merged");
+    await processDelivery(w.deps, id);
+    expect(interleaved).toBe(true);
+    expect(prompts(w)).toEqual([]);
+    expect(w.log.lines.some((l) => l.includes('"status":"contended"'))).toBe(true);
+    expect(w.metrics.sum("WakesDelivered")).toBe(0);
+    expect((await w.repo.queryInbox(SESSION)).filter((i) => i.status === "delivered")).toHaveLength(
+      0,
+    );
+
+    // Any later drain (a drain message, or a producer's) ends them as dropped.
+    w.repo.queryInbox = realQuery;
+    await handleQueueMessage(w.deps, { kind: "drain", sessionId: SESSION });
+    expect((await w.repo.queryInbox(SESSION)).map((i) => i.status)).toEqual(["dropped"]);
+    expect(w.metrics.sum("WakesDropped")).toBe(1);
+    expect(prompts(w)).toEqual([]);
+  });
+
+  it("an automatic close that loses to a delete says the session is gone, and defers nothing", async () => {
+    const w = world();
+    await linked(w);
+    await w.repo.putQueuedPrompt({
+      sessionId: SESSION,
+      id: "q1",
+      prompt: "later",
+      sentAs: "queue",
+      claimed: false,
+    });
+    const realList = w.repo.listQueuedPrompts.bind(w.repo);
+    w.repo.listQueuedPrompts = async (...a: Parameters<typeof realList>) => {
+      const out = await realList(...a);
+      (w.ddb.get(`SESSION#${SESSION}`, "META") as { status: string }).status = "deleted";
+      return out;
+    };
+    expect(await autoCloseIfDone(w.deps, SESSION)).toBe("gone");
+    expect(w.metrics.sum("AutoCloseSkipped")).toBe(0);
+    expect(w.commands.commands).toEqual([]);
   });
 
   it("a busy session keeps the wake pending; the next drain delivers it", async () => {

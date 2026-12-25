@@ -273,7 +273,10 @@ export async function autoCloseIfDone(
   }
   const queued = await openQueuedPrompts(deps, sessionId);
   if (queued.length > 0) {
-    await deps.repo.patchSession(sessionId, { closeAfterQueue: true });
+    const { result } = await deps.repo.patchSession(sessionId, { closeAfterQueue: true });
+    if (result !== "written") {
+      return "gone";
+    }
     deps.logger.info("auto_close_deferred_queue", { sessionId, queued: queued.length });
     deps.metrics.count("AutoCloseSkipped", 1);
     return "kept";
