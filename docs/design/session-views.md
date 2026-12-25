@@ -1,6 +1,6 @@
 # Design document: Session views in the conversation
 
-Status: draft, 2026-12-25. An experiment in Claude's desktop app showed that the view is worth building. Two smaller questions are open (section 10).
+Status: draft, 2026-12-25. An experiment in Claude's desktop app showed that the view is worth building. One smaller question is open (section 10).
 
 ## 1. Context and scope
 
@@ -105,6 +105,7 @@ sequenceDiagram
 | A tool that answers with a task if it can        | Answered at once: the view's request did not declare Tasks                                  |
 | The card scrolled out of sight                   | It noticed each time, and no call reached the server meanwhile                              |
 | Leaving the conversation during a call           | The call finished. The view was loaded anew on return and went on from the server's state   |
+| A note for the model                             | Kept as the view's saved state. The model knew of it, and read it word for word when asked   |
 | A message sent by the view (**Discuss in chat**) | Asked once for the note and the message, then the model acted by itself                      |
 
 What the model reports is its own account, so "not reported" is strong evidence and no proof. Not tried: the web, the phone, and an approval that comes late.
@@ -240,7 +241,7 @@ They take the input of their namesakes, except that `kiro_view_send_prompt` has 
 
 **When the view goes away.** A host may remove a view at any time, and what it held in memory goes with it: typed text, the key of a call under way, the list of actions for the note. An action that has reached the server is not lost. One that the host still held back, for instance to ask the person, may be. When the card opens again it shows queued and recent prompts from the server, so the person sees whether a follow-up arrived. A delete under way shows too. The first note of the new view replaces the last one of the old. The draft specification lets a host keep a view's state. The view uses that where it is offered and does not depend on it. Claude's desktop app does not offer it, and it loads the view anew each time the person comes back to the conversation, so this is the ordinary case and not a rare one.
 
-**Telling the model.** After an action the view sends a note with `ui/update-model-context`, which starts no turn. By the specification the model gets it with the next message, though in the experiment it did not report it (Q-5):
+**Telling the model.** After an action the view sends a note with `ui/update-model-context`, which starts no turn. How the model gets it is up to the host. Claude's desktop app does not put it in front of the model. It says that the view has saved state, and the model reads the note when it looks there. The description of `kiro_show_sessions` therefore tells the model to look before it acts on a session. The note reads:
 
 > In the Kiro sessions view, the person: sent a follow-up to session `<session id>` (turn `<turn id>`); asked to delete session `<session id>`.
 
@@ -322,6 +323,7 @@ It loads nothing from the network and declares no outside address, so the host's
 | SV-51 | The view MUST NOT offer a follow-up on a failed session                                                                                     |
 | SV-52 | A session that is being deleted MUST be shown as such, also when the card is opened again                                                   |
 | SV-53 | The view MUST NOT offer a delete on a server without the state from issue `jntc4zjb`                                                        |
+| SV-54 | The description of `kiro_show_sessions` MUST tell the model to read the view's saved state or the session before it acts on that session    |
 
 ## 7. Worked examples
 
@@ -397,18 +399,18 @@ It loads nothing from the network and declares no outside address, so the host's
 - **Privacy.** The host sees what the view reads, as it sees every tool result today. Commands are new in a place where they are shown by default, and a command can hold a secret that the agent typed. `kiro_wait_for_events` returns the same commands already.
 - **Accounts.** The view reads and acts as its connection's login, so it reaches the sessions of that login's Kiro account and no others (ADR `a1c1q43y`).
 - **Observability.** Nothing logs a successful tool call today, so SV-49 adds it for the `kiro_view_` tools. Link, unlink and stop waiting stay unlogged, and could not be told apart from the model's calls.
-- **Agent use.** Agents without MCP Apps see nothing new. For the others the risk is a model that opens a card where a read was meant, which only the description guards against. A model that misses the note may repeat something the person did. Reading the session first shows it.
+- **Agent use.** Agents without MCP Apps see nothing new. For the others the risk is a model that opens a card where a read was meant, which only the description guards against. A model that does not look for the note may repeat something the person did. Reading the session first shows it.
 - **Cost.** About 20 API Lambda calls a minute for each view on screen with a running turn, one or two a minute without, and none off screen. Each reads the session, its new events, its queue and usually one turn record.
 
 ## 10. Open questions
 
-- **Q-5.** Does the note reach the model? In the experiment the host did not refuse it, and the message that the view sent after it did reach the model, but the model did not report the note. A message that the person types may differ. Recommendation: ask in the same conversation, by typing, which marked words the model sees. If the note is not among them, keep sending it, since it costs nothing, and don't count on it: goal G7 then rests on the model reading the session before it acts, which shows queued prompts, links and a deleted session. Decided by the result, then the owner.
 - **Q-6.** Are the three action tools of section 5.5 needed? They exist because a tool that answers with a task would keep a button waiting. In the experiment the view's calls did not declare Tasks, although the model's calls in the same conversation did, so `kiro_send_prompt` would have answered the view at once. Recommendation: drop the three, and let the view call the tools that exist, with `whenBusy: "queue"`. That is A9, with three tools fewer to build and keep alike. The risk is a host that declares Tasks for a view's calls too. There the button would wait, but the card reads the session meanwhile and shows the effect. Decided by the owner.
 
 Answered on 2026-12-25, by the experiment ([#54](https://github.com/nikovirtala/kiro-remote/pull/54)) in Claude's desktop app:
 
 - **Q-1.** Does Claude declare MCP Apps where `tools/list` over `/mcp` can see it? Yes. Every `tools/list` was 2026-07-28 and declared it, under each of the three names that Claude used. A 2025 client that asked only `initialize`, without the declaration, also came from Anthropic and never listed the tools.
 - **Q-2.** Does Claude ask before the calls a view makes, and does it add their results to the model's context? No to both, as section 4 shows.
+- **Q-5.** Does the note about what was done in the view reach the model? Yes, when the model looks for it. It does not arrive by itself (section 5.5).
 
 Answered on 2026-12-23:
 
