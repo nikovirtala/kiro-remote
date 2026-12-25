@@ -2,9 +2,9 @@
  "title": "kiro-remote delivery",
  "source": {
   "repo": "nikovirtala/kiro-remote",
-  "commit": "34e6fac",
-  "builtAt": "2026-12-25T12:35:17.592Z",
-  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/"
+  "commit": "65650cd",
+  "builtAt": "2026-12-25T12:36:52.023Z",
+  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/"
  },
  "plans": [
   {
@@ -13,7 +13,7 @@
    "state": "active",
    "finishedAt": null,
    "intro": "A person can follow and act on Kiro sessions in a view inside the conversation, with no model turn spent on it.",
-   "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/design/session-views.md",
+   "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/65650cd/docs/design/session-views.md",
    "tasks": 13,
    "done": 0,
    "gates": 3,
