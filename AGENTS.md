@@ -28,3 +28,5 @@ Every merge to `main` deploys `KiroRemoteDnsStack` and `KiroRemoteStack` through
 - **A change to the pipeline's roles** runs `./scripts/pipeline.sh simulate` (IAM's policy simulator, read-only) and puts its last line in the pull request.
 
 What checks and tasks print stays in the build's CloudWatch log group (`/aws/codebuild/kiro-remote-deploy-run`). The ledger, the freeze flag, the notifications and the GitHub deployment descriptions hold ids, counts and names only.
+
+The delivery board in `docs/delivery/` is never served: rebuild its data with `pnpm board` after closing tasks, commit it with them, and open it locally with any static server (`npx serve docs/delivery`, then `/index.html?plan=<name>`). Plans are in `docs/plan/`, designs in `docs/design/`.

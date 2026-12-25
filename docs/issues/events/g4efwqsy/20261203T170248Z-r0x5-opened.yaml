@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8YDQME81310G4FP61FWR0X5
+subject: g4efwqsy
+type: opened
+at: 2026-12-03T17:02:48Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 3.4 Delete the leftover OAuth items from the table with a deployment task
+  template: task
+  template_version: 1
+  parent: h989esre

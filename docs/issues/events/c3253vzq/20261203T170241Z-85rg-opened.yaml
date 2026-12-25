@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8YDQD5AAQKRDX2GY4T385RG
+subject: c3253vzq
+type: opened
+at: 2026-12-03T17:02:41Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 0.2 Decide how long dynamically registered clients live (Q-5)
+  template: task
+  template_version: 1
+  parent: d8atwbrw

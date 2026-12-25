@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8YDQDNFFP18GKG2G693Y21B
+subject: vs1wntn8
+type: opened
+at: 2026-12-03T17:02:41Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 0.4 Decide how `kiro-remote login` learns its client id (Q-10)
+  template: task
+  template_version: 1
+  parent: d8atwbrw

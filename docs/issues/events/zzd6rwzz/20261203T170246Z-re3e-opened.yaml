@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8YDQJ9BET39MJ2YH3YCRE3E
+subject: zzd6rwzz
+type: opened
+at: 2026-12-03T17:02:46Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 2.3 Decide the trial's open questions and record the open-DCR decision (Q-1, Q-2, Q-3)
+  template: task
+  template_version: 1
+  parent: zgzpj695

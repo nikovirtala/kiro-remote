@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8YDQK0EB9M3JR0D1MM8CBBP
+subject: 13q6kzs2
+type: opened
+at: 2026-12-03T17:02:47Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 2.5 Describe the new sign-in flow in the docs
+  template: task
+  template_version: 1
+  parent: zgzpj695

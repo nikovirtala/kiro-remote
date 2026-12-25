@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8YDQHAKFE73S7WYQBANESQP
+subject: s3bhcptd
+type: opened
+at: 2026-12-03T17:02:45Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 1.12 Let the e2e harness sign in through either authorization server
+  template: task
+  template_version: 1
+  parent: 0ms4z4br

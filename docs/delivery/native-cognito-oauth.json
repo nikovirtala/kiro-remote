@@ -1,0 +1,487 @@
+{
+ "title": "Cognito as the only authorization server for MCP clients",
+ "plan": "native-cognito-oauth",
+ "state": "active",
+ "intro": "Replace the OAuth facade in `packages/auth` with Cognito's own dynamic client registration and client ID metadata documents, so Cognito is the only authorization server and the facade's endpoints, KMS key and two Lambdas are gone, with no loss for claude.ai, Claude Code, Kiro CLI, IDE and Web, and `kiro-remote login`.",
+ "issue": "rvkvex1f",
+ "source": {
+  "repo": "nikovirtala/kiro-remote",
+  "commit": "a35bcd8",
+  "builtAt": "2026-12-04T08:35:41.179Z",
+  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/",
+  "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/design/native-cognito-oauth.md"
+ },
+ "openPrs": [],
+ "phases": [
+  {
+   "id": "0",
+   "name": "Decide",
+   "short": "Decide",
+   "intro": "Settle the questions that need a person before anything is built, record the decisions as ADRs and accept the design with its remaining questions deferred to named phases.",
+   "notes": [],
+   "note": "Part of plan native-cognito-oauth. Design: [docs/design/native-cognito-oauth.md](docs/design/native-cognito-oauth.md).",
+   "cutover": false,
+   "parallel": false,
+   "tasks": [
+    {
+     "id": "0.1",
+     "text": "**Decide whether to put a WAF rate rule on the user pool (Q-4).** Decide whether to attach an AWS WAF web ACL with a rate-based rule on `/oauth2/register` to the user pool.",
+     "doneWhen": "- Niko's decision is in a comment, with the monthly cost. - If no: task 1.10 is closed as wontfix with his agreement. If yes: 1.10 stays.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "mbnkt9tj",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/mbnkt9tj-0-1-decide-whether-to-put-a-waf-rate-rule-on-the-user-pool-q.md",
+     "prs": [],
+     "reqs": [
+      "Q-4"
+     ]
+    },
+    {
+     "id": "0.2",
+     "text": "**Decide how long dynamically registered clients live (Q-5).** Choose the age at which the cleanup Lambda deletes a DCR client.",
+     "doneWhen": "- The age is in a comment on this issue.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "c3253vzq",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/c3253vzq-0-2-decide-how-long-dynamically-registered-clients-live-q-5.md",
+     "prs": [],
+     "reqs": [
+      "Q-5"
+     ]
+    },
+    {
+     "id": "0.3",
+     "text": "**Decide whether a consent screen is needed (Q-6).** Decide whether to accept that Cognito shows no consent screen for a newly registered client, as the facade shows none today.",
+     "doneWhen": "- The decision is in a comment. If a consent screen is wanted, a new phase 2 task is opened for it and named in the comment.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "nry89chc",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/nry89chc-0-3-decide-whether-a-consent-screen-is-needed-q-6.md",
+     "prs": [],
+     "reqs": [
+      "Q-6"
+     ]
+    },
+    {
+     "id": "0.4",
+     "text": "**Decide how `kiro-remote login` learns its client id (Q-10).** Choose between keeping the CIMD URL `<host>/oauth/clients/cli.json` for the CLI, with a CIMD policy for exactly that URL, and publishing a regular app client's id at a well-known URL.",
+     "doneWhen": "- The choice is in a comment, and the design's section 5.3 and Q-10 say it.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "vs1wntn8",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/vs1wntn8-0-4-decide-how-kiro-remote-login-learns-its-client-id-q-10.md",
+     "prs": [],
+     "reqs": [
+      "Q-10"
+     ]
+    },
+    {
+     "id": "0.5",
+     "text": "**Record the ADRs and accept the design.** Propose the ADRs that do not wait for the trial, and mark the design accepted with its deferred questions.",
+     "doneWhen": "- `adr list` shows the four ADRs accepted. - The design's status line says accepted and each deferred question (Q-1, Q-2, Q-3 to phase 2, Q-7 to 1.1, Q-8 to 3.1) names its task. - Tasks 1.4, 1.7 and 1.3 are linked `implements` to their ADRs.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "t6jaa1a6",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/t6jaa1a6-0-5-record-the-adrs-and-accept-the-design.md",
+     "prs": [],
+     "reqs": []
+    }
+   ],
+   "gate": {
+    "id": "0",
+    "met": false,
+    "metNote": null,
+    "text": "Gate 0: the ADRs from tasks 0.5 are accepted, the design's status says accepted, Q-4, Q-5, Q-6 and Q-10 are answered on their issues, and Q-1, Q-2, Q-3 (phase 2), Q-7 (task 1.1) and Q-8 (task 3.1) each name the task that closes them.",
+    "short": "Gate 0: the ADRs from tasks 0.5 are accepted, the design's status says accepted, Q-4, Q-5, Q-6 and Q-10 are answered on their issues, and Q-1, Q-2, Q-3 (phase 2), Q-7 (task 1.1) and Q-8 (task 3.1) each name the task that closes them"
+   }
+  },
+  {
+   "id": "1",
+   "name": "Build beside",
+   "short": "Build beside",
+   "intro": "Build the Cognito side next to the facade: DCR, CIMD policies, the CLI and passkey clients, token validation without a client-id allow-list, the scope hints, the setting that chooses the authorization server, the cleanup Lambda, the smoke checks and the CLI and e2e support. Nothing points at Cognito yet, so users see no change.",
+   "notes": [],
+   "note": "Part of plan native-cognito-oauth. Design: [docs/design/native-cognito-oauth.md](docs/design/native-cognito-oauth.md).",
+   "cutover": false,
+   "parallel": true,
+   "tasks": [
+    {
+     "id": "1.1",
+     "text": "**Turn on open dynamic client registration in KiroRemoteAuth.** KiroRemoteAuth enables DCR on the user pool: open registration, authorization code grant only, allowed scopes exactly the three `sessions:*` scopes, and no app client holds `aws.cognito/dcr/register`.",
+     "doneWhen": "- `construct.test.ts` asserts `DcrConfiguration` (enabled, open, grant types `[authorization_code]`, the three scopes) and that no app client lists `aws.cognito/dcr/register`. - `pnpm check` passes, cdk-nag clean. - After the pipeline deploys it, a comment holds the `curl` of the pool's `/.well-known/openid-configuration` showing `registration_endpoint`, and says CloudFormation accepted the property (Q-7 closed).",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "rz3re99d",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/rz3re99d-1-1-turn-on-open-dynamic-client-registration-in.md",
+     "prs": [],
+     "reqs": [
+      "NCO-3",
+      "NCO-4",
+      "NCO-5",
+      "Q-7"
+     ]
+    },
+    {
+     "id": "1.2",
+     "text": "**Add the CIMD client and the CIMD policies.** KiroRemoteAuth creates a public, authorization-code-only app client for CIMD clients and one or more `AWS::Cognito::CIMDPolicy` resources that map the allowed client metadata URLs to it.",
+     "doneWhen": "- `construct.test.ts` asserts the client (public, authorization code only, no secret), each policy's patterns (host and path named, no pattern broader than one path wildcard) and that every policy points at that client. - `pnpm check` passes. - After deploy, the discovery document lists `client_id_metadata_document_supported` (curl transcript in a comment).",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "cqrnkjx5",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/cqrnkjx5-1-2-add-the-cimd-client-and-the-cimd-policies.md",
+     "prs": [],
+     "reqs": [
+      "NCO-6"
+     ]
+    },
+    {
+     "id": "1.3",
+     "text": "**Add the passkey and CLI sign-in clients as decided in 0.4.** KiroRemoteAuth gains a regular public app client carrying the `/passkeys/added` callback, and, as decided in 0.4, either a CIMD policy for exactly `https://<host>/oauth/clients/cli.json` or a loopback client for the CLI.",
+     "doneWhen": "- Tests assert the callback URLs and the policy or loopback callback. - `/passkeys/add` forwards with the new client id in a router test. - `pnpm check` passes.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "480szjtk",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/480szjtk-1-3-add-the-passkey-and-cli-sign-in-clients-as-decided-in-0.md",
+     "prs": [],
+     "reqs": [
+      "NCO-8",
+      "NCO-9",
+      "Q-10"
+     ]
+    },
+    {
+     "id": "1.4",
+     "text": "**Validate tokens without a client-id allow-list.** `authenticate()` no longer checks the `client_id` claim against an allow-list; it keeps the signature, issuer, expiry, `token_use`, resource binding and scope checks.",
+     "doneWhen": "- Tests: a valid token from an unlisted client id with the right `aud` and scope is accepted; wrong issuer, missing or other `aud`, `token_use` `id`, expired, and insufficient scope are each refused. - The allow-list configuration is gone from `packages/core/src/config.ts` and the API's environment. - `pnpm check` passes.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "z9p4z8re",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/z9p4z8re-1-4-validate-tokens-without-a-client-id-allow-list.md",
+     "prs": [],
+     "reqs": [
+      "NCO-7"
+     ]
+    },
+    {
+     "id": "1.5",
+     "text": "**Tell clients which scopes to request.** The 401 from `/mcp` carries `scope=\"openid sessions:read sessions:write sessions:delete\"` next to `resource_metadata`, a 403 for a missing scope carries `error=\"insufficient_scope\"`, the needed scope and `resource_metadata`, and the protected-resource metadata lists `openid` and the three scopes in `scopes_supported`.",
+     "doneWhen": "- Tests assert the exact `WWW-Authenticate` header on 401 and on 403, and `scopes_supported`. - The `tools-list.json` fixture and existing MCP tests are unchanged. - `pnpm check` passes.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "yx2d9tdp",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/yx2d9tdp-1-5-tell-clients-which-scopes-to-request.md",
+     "prs": [],
+     "reqs": [
+      "NCO-2"
+     ]
+    },
+    {
+     "id": "1.6",
+     "text": "**Add the setting that chooses the authorization server.** A code setting `authorizationServer` (`facade` or `cognito`, default `facade`) decides whether `authorization_servers` in the protected-resource metadata names the facade host or the pool issuer `https://cognito-idp.<region>.amazonaws.com/<poolId>`.",
+     "doneWhen": "- Tests for both values: metadata names the facade host, or the pool issuer. - The default is `facade`; the template diff shows only the new variable. - `pnpm check` passes.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "yyc9814m",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/yyc9814m-1-6-add-the-setting-that-chooses-the-authorization-server.md",
+     "prs": [],
+     "reqs": [
+      "NCO-1",
+      "NCO-16"
+     ]
+    },
+    {
+     "id": "1.7",
+     "text": "**Delete old dynamically registered clients on a schedule.** A scheduled Lambda lists app clients with `ClientType` `DCR` and deletes those older than the age decided in 0.2.",
+     "doneWhen": "- Unit tests with a fake Cognito: deletes clients older than the age, keeps newer ones, handles pagination, never touches a client that is not `DCR`, reports counts. - A construct test asserts the role's actions and the pool-scoped resource. - `pnpm check` passes, cdk-nag clean.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "vfrg74qr",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/vfrg74qr-1-7-delete-old-dynamically-registered-clients-on-a-schedule.md",
+     "prs": [],
+     "reqs": [
+      "NCO-10"
+     ]
+    },
+    {
+     "id": "1.8",
+     "text": "**Check the Cognito sign-in setup in the smoke checks.** The smoke checks report DCR status, the CIMD policies, the number of DCR clients, the last cleanup run and which authorization server the protected-resource metadata names.",
+     "doneWhen": "- `checks.test.ts` passes, including its IAM action test. - `node packages/pipeline/scripts/smoke.ts --dry-run` transcript in the pull request. - `./scripts/pipeline.sh simulate` last line in the pull request.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "6ks1j1fz",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/6ks1j1fz-1-8-check-the-cognito-sign-in-setup-in-the-smoke-checks.md",
+     "prs": [],
+     "reqs": [
+      "NCO-11"
+     ]
+    },
+    {
+     "id": "1.9",
+     "text": "**Alarm on the number of dynamically registered clients.** The cleanup Lambda publishes the DCR client count as a metric, and an alarm fires when it passes a threshold, so a registration flood is noticed before it fills the quota.",
+     "doneWhen": "- A construct test asserts the metric, the alarm and the threshold. - `pnpm check` passes.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "m8reaqxm",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/m8reaqxm-1-9-alarm-on-the-number-of-dynamically-registered-clients.md",
+     "prs": [],
+     "reqs": [
+      "NCO-13"
+     ]
+    },
+    {
+     "id": "1.10",
+     "text": "**Put the WAF rate rule on the user pool.** Associate a WAF web ACL with the user pool, with a rate-based rule on the path `/oauth2/register` and the `authorization` header redacted in its logs.",
+     "doneWhen": "- A construct test asserts the association, the rule and the redaction. - `pnpm check` passes, cdk-nag clean. - The monthly cost from 0.1 is in the pull request.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "v2fte7y6",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/v2fte7y6-1-10-put-the-waf-rate-rule-on-the-user-pool.md",
+     "prs": [],
+     "reqs": []
+    },
+    {
+     "id": "1.11",
+     "text": "**Make `kiro-remote login` follow the discovered authorization server.** The CLI reads the authorization server from the protected-resource metadata, finds its endpoints through RFC 8414 or OIDC discovery, and signs in with the client id from 0.4, against the facade or Cognito.",
+     "doneWhen": "- Tests with a fake authorization server for each discovery document shape (RFC 8414, OIDC only). - The existing facade login tests pass unchanged. - A refresh test uses the discovered token endpoint. - `pnpm check` passes.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "1xp8fqn8",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/1xp8fqn8-1-11-make-kiro-remote-login-follow-the-discovered.md",
+     "prs": [],
+     "reqs": [
+      "NCO-8"
+     ]
+    },
+    {
+     "id": "1.12",
+     "text": "**Let the e2e harness sign in through either authorization server.** The live e2e harness reads the authorization server from the protected-resource metadata, so it works against the facade and against Cognito.",
+     "doneWhen": "- The harness's unit tests pass for both discovery shapes. - `docs/testing.md` says nothing that is wrong for either mode. - `pnpm check` passes.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "s3bhcptd",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/s3bhcptd-1-12-let-the-e2e-harness-sign-in-through-either.md",
+     "prs": [],
+     "reqs": [
+      "NCO-15"
+     ]
+    }
+   ],
+   "gate": {
+    "id": "1",
+    "met": false,
+    "metNote": null,
+    "text": "Gate 1: the pipeline deploys everything with `authorizationServer` still `facade`; the pool's discovery document lists `registration_endpoint` and `client_id_metadata_document_supported` (curl transcript); the new smoke checks report DCR enabled, the CIMD policies and 0 DCR clients; and Niko's `pnpm e2e` still passes through the facade.",
+    "short": "Gate 1: the pipeline deploys everything with `authorizationServer` still `facade`; the pool's discovery document lists `registration_endpoint` and `client_id_metadata_document_supported` (curl transcript); the new smoke checks report DCR enabled, the CIMD policies and 0 DCR clients; and Niko's `pnpm e2e` still passes through the facade"
+   }
+  },
+  {
+   "id": "2",
+   "name": "Trial and cutover",
+   "short": "Trial and cutover",
+   "intro": "Point the protected-resource metadata at Cognito, run every supported client through it, decide the open questions from what happened and update the docs. The one phase that changes what users see; rollback is reverting task 2.1.",
+   "notes": [],
+   "note": "Part of plan native-cognito-oauth. Design: [docs/design/native-cognito-oauth.md](docs/design/native-cognito-oauth.md).",
+   "cutover": true,
+   "parallel": false,
+   "tasks": [
+    {
+     "id": "2.1",
+     "text": "**Point the protected-resource metadata at Cognito.** Change `authorizationServer` to `cognito` in `packages/cdk/bin/app.ts`.",
+     "doneWhen": "- The pull request is the one-line change, deployed by the pipeline with smoke checks green. - A comment holds the `curl` of `/.well-known/oauth-protected-resource/mcp` naming the pool issuer.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "64fq9b5f",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/64fq9b5f-2-1-point-the-protected-resource-metadata-at-cognito.md",
+     "prs": [],
+     "reqs": []
+    },
+    {
+     "id": "2.2",
+     "text": "**Run the supported clients through Cognito and record what happens.** Sign in and call `/mcp` from claude.ai, Claude Code, Kiro CLI, Kiro IDE, Kiro Web and `kiro-remote login`, and run `pnpm e2e`.",
+     "doneWhen": "- A table with one row per client is in a comment, with pass or fail for each column. - `pnpm e2e` result is in the comment. - A failure names what the client did, so 2.3 can decide.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "422atgmh",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/422atgmh-2-2-run-the-supported-clients-through-cognito-and-record.md",
+     "prs": [],
+     "reqs": []
+    },
+    {
+     "id": "2.3",
+     "text": "**Decide the trial's open questions and record the open-DCR decision (Q-1, Q-2, Q-3).** From the table in 2.2, decide Q-1 (discovery and `iss`), Q-2 (open DCR or CIMD only) and Q-3 (clients that send no scope), and record the registration decision as an ADR.",
+     "doneWhen": "- Each of Q-1, Q-2 and Q-3 has its answer in a comment, and the design's section 10 shows them closed. - The ADR is proposed and accepted by Niko. - If a client blocked, the revert and the fix tasks are linked.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "zzd6rwzz",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/zzd6rwzz-2-3-decide-the-trials-open-questions-and-record-the-open-dcr.md",
+     "prs": [],
+     "reqs": [
+      "Q-1",
+      "Q-2",
+      "Q-3"
+     ]
+    },
+    {
+     "id": "2.4",
+     "text": "**Apply the registration decision.** Make the pool's DCR settings match the ADR from 2.3: turn open registration off if the answer is CIMD only, or change nothing if it stays.",
+     "doneWhen": "- The pool's configuration matches the ADR (construct test and the smoke check's report). - If nothing changes, this is closed with a comment saying so.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "05w0a9cb",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/05w0a9cb-2-4-apply-the-registration-decision.md",
+     "prs": [],
+     "reqs": []
+    },
+    {
+     "id": "2.5",
+     "text": "**Describe the new sign-in flow in the docs.** Rewrite the docs that describe the facade so they describe Cognito's own flow.",
+     "doneWhen": "- No page describes the facade as the current sign-in (a grep of these files for `/oauth/register`, `/oauth/authorize` and `facade` finds only the removal plan). - The sequence diagram shows the Cognito flow. - `pnpm lint` passes.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "13q6kzs2",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/13q6kzs2-2-5-describe-the-new-sign-in-flow-in-the-docs.md",
+     "prs": [],
+     "reqs": [
+      "NCO-14"
+     ]
+    }
+   ],
+   "gate": {
+    "id": "2",
+    "met": false,
+    "metNote": null,
+    "text": "Gate 2: every supported client (claude.ai, Claude Code, Kiro CLI, IDE and Web, `kiro-remote login`) signs in, calls `/mcp` and refreshes its token through Cognito (the 2.2 table is all pass); `pnpm e2e` passes; Q-1, Q-2 and Q-3 are closed with an accepted ADR; the docs describe the new flow.",
+    "short": "Gate 2: every supported client (claude.ai, Claude Code, Kiro CLI, IDE and Web, `kiro-remote login`) signs in, calls `/mcp` and refreshes its token through Cognito (the 2.2 table is all pass); `pnpm e2e` passes; Q-1, Q-2 and Q-3 are closed with an accepted ADR; the docs describe the new flow"
+   }
+  },
+  {
+   "id": "3",
+   "name": "Retire the facade",
+   "short": "Retire the facade",
+   "intro": "After a soak, delete the facade's routes, Lambdas, KMS key, handlers, stored OAuth items, app client and options, and freeze the design.",
+   "notes": [],
+   "note": "Part of plan native-cognito-oauth. Design: [docs/design/native-cognito-oauth.md](docs/design/native-cognito-oauth.md).",
+   "cutover": false,
+   "parallel": false,
+   "tasks": [
+    {
+     "id": "3.1",
+     "text": "**Sign off the soak (Q-8).** Confirm the supported clients have used Cognito's sign-in for the soak period without problems.",
+     "doneWhen": "- Niko's comment says the soak period passed and names its length.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "vjskzapp",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/vjskzapp-3-1-sign-off-the-soak-q-8.md",
+     "prs": [],
+     "reqs": [
+      "Q-8"
+     ]
+    },
+    {
+     "id": "3.2",
+     "text": "**Remove the facade routes, Lambdas and KMS key from the stack.** Delete the `/oauth/*` routes, the callback and token Lambdas, the KMS key, `CIMD_ALLOWED_HOSTS` and their nag suppressions from the CDK app.",
+     "doneWhen": "- `construct.test.ts` shows no KMS key, callback Lambda, token Lambda or `/oauth/*` route. - Smoke checks no longer mention the facade; `checks.test.ts` passes. - `./scripts/pipeline.sh simulate` last line in the pull request if a role changed. - `pnpm check` passes.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "hdz7jf6z",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/hdz7jf6z-3-2-remove-the-facade-routes-lambdas-and-kms-key-from-the.md",
+     "prs": [],
+     "reqs": [
+      "NCO-12"
+     ]
+    },
+    {
+     "id": "3.3",
+     "text": "**Delete the facade handlers and their tests.** Remove authorize, callback, token, register, CIMD, clients, KMS, PKCE and the Cognito port from `packages/auth`, the facade routing in `packages/api`, and their tests, keeping the construct and the protected-resource metadata.",
+     "doneWhen": "- `pnpm check` passes. - `grep -rn \"oauth/register\\|oauth/authorize\\|oauth/token\" packages e2e` finds nothing. - The pull request shows the number of lines removed.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "7zr4m6rt",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/7zr4m6rt-3-3-delete-the-facade-handlers-and-their-tests.md",
+     "prs": [],
+     "reqs": []
+    },
+    {
+     "id": "3.4",
+     "text": "**Delete the leftover OAuth items from the table with a deployment task.** A deployment task in `tasks/` deletes the `OAUTH#` items (transactions, codes, CIMD cache, registered clients) from the table, with a dry run.",
+     "doneWhen": "- The task answers `--needs`, `--dry-run` and `--run`; its tests show it deletes only the `OAUTH#` partition prefixes and refuses another key. - A dry-run transcript is in the pull request. - `./scripts/pipeline.sh simulate` last line is in the pull request. - `tasks/README.md` lists it.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "g4efwqsy",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/g4efwqsy-3-4-delete-the-leftover-oauth-items-from-the-table-with-a.md",
+     "prs": [],
+     "reqs": []
+    },
+    {
+     "id": "3.5",
+     "text": "**Remove the OAuth items from core.** Remove the `OAUTH#` key helpers, repository methods, item types and TTL configuration from `packages/core`.",
+     "doneWhen": "- `pnpm check` passes. - A grep for `OAUTH#` finds only the deployment task.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "s76rqv9p",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/s76rqv9p-3-5-remove-the-oauth-items-from-core.md",
+     "prs": [],
+     "reqs": []
+    },
+    {
+     "id": "3.6",
+     "text": "**Remove the facade app client and its options.** Remove the facade app client, the `cimdAllowedHosts` and pre-registered client options, the `FacadeClientId` output and the docs step that uses it.",
+     "doneWhen": "- Tests show the pool has only the clients from 1.2 and 1.3. - `pnpm check` passes.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "nqqkwkez",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/nqqkwkez-3-6-remove-the-facade-app-client-and-its-options.md",
+     "prs": [],
+     "reqs": []
+    },
+    {
+     "id": "3.7",
+     "text": "**Freeze the design and finish the plan.** Mark the design built, add the closing note, and link it from the docs that mention how sign-in works.",
+     "doneWhen": "- The design's status line says built, with its closing date. - The plan document points at the final state.",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "6bj4n32b",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/a35bcd8/docs/issues/items/6bj4n32b-3-7-freeze-the-design-and-finish-the-plan.md",
+     "prs": [],
+     "reqs": []
+    }
+   ],
+   "gate": {
+    "id": "3",
+    "met": false,
+    "metNote": null,
+    "text": "Gate 3: no facade code or infrastructure remains (`grep` for the endpoints and `OAUTH#` finds only history and the deployment task, and synth shows no KMS key, callback or token Lambda), the deploy and smoke checks are green, each supported client signs in once more on the final deployment, and the design is frozen.",
+    "short": "Gate 3: no facade code or infrastructure remains (`grep` for the endpoints and `OAUTH#` finds only history and the deployment task, and synth shows no KMS key, callback or token Lambda), the deploy and smoke checks are green, each supported client signs in once more on the final deployment, and the design is frozen"
+   }
+  }
+ ]
+}

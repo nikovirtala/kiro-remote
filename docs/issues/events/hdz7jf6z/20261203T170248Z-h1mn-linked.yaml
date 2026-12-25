@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8YDQKQDHDAXXQE2XFY5H1MN
+subject: hdz7jf6z
+type: linked
+at: 2026-12-03T17:02:48Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  to: vjskzapp
+  rel: depends-on

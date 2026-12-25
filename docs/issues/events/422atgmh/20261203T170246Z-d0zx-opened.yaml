@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01M8YDQHZX0ZXHRCA5465ND0ZX
+subject: 422atgmh
+type: opened
+at: 2026-12-03T17:02:46Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 2.2 Run the supported clients through Cognito and record what happens
+  template: task
+  template_version: 1
+  parent: zgzpj695

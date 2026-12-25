@@ -19,6 +19,7 @@
       "!.extralib",
       "!docs/adr",
       "!docs/issues",
+      "!docs/delivery",
       "!.claude/skills",
       "!.kiro/skills",
       "!packages/mcp/skills/*/SKILL.md"

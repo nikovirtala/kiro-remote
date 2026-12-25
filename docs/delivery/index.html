@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delivery</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Delivery board template from the plan-work skill. Reads plans.json, or <plan>.json with ?plan=<name>, beside it,
+   written by build-board.mjs. Wisteria Lily: day-lily cream ground, deep teal ink, wisteria purple accent.
+   Layout: summary first (progress, the current gate, what needs attention), then
+   the roadmap as one lane per phase ending in its gate, or the same tasks as a board. */
+:root {
+  --bg: #fef8ec;
+  --surface: #f9f1e1;
+  --raise: #fffdf7;
+  --ink: #005661;
+  --muted: #6f8487;
+  --line: #ece2cc;
+  --accent: #973cff;
+  --accent-soft: #ede1ff;
+
+  --done: #009456;
+  --done-soft: #d7f2e4;
+  --review: #0a7fd1;
+  --review-soft: #dcefff;
+  --built: #b87700;
+  --built-soft: #fbecc9;
+  --todo: #b9c4c4;
+  --deferred: #929ea0;
+
+  --display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #120e18; --surface: #1a1423; --raise: #221a2e; --ink: #ebe4f5; --muted: #a497b6;
+    --line: #2f2540; --accent: #b98aff; --accent-soft: #2e2145;
+    --done: #3ddc97; --done-soft: #123327; --review: #63b8ff; --review-soft: #112a40;
+    --built: #f2b84b; --built-soft: #3a2b0c; --todo: #4a3f5a; --deferred: #7c7190;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #120e18; --surface: #1a1423; --raise: #221a2e; --ink: #ebe4f5; --muted: #a497b6;
+  --line: #2f2540; --accent: #b98aff; --accent-soft: #2e2145;
+  --done: #3ddc97; --done-soft: #123327; --review: #63b8ff; --review-soft: #112a40;
+  --built: #f2b84b; --built-soft: #3a2b0c; --todo: #4a3f5a; --deferred: #7c7190;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.5 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-underline-offset: 2px; }
+code { font: 0.9em var(--mono); background: var(--surface); padding: 0 0.3em; border-radius: 4px; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 64px; display: grid; gap: 28px; }
+
+header { display: grid; gap: 6px; }
+h1 {
+  font: 700 clamp(28px, 4vw, 40px)/1.05 var(--display);
+  letter-spacing: -0.02em; margin: 0; text-wrap: balance;
+}
+h1 span { color: var(--accent); }
+.src { color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.src code { background: none; padding: 0; }
+
+/* summary */
+.summary { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; }
+@media (max-width: 860px) { .summary { grid-template-columns: 1fr; } }
+.panel { background: var(--raise); border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: grid; gap: 14px; align-content: start; }
+.panel h2 { font: 600 12px/1 var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.big { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.big strong { font: 700 44px/1 var(--display); font-variant-numeric: tabular-nums; }
+.big span { color: var(--muted); }
+.bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--surface); }
+.bar i { display: block; height: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+
+.gate-now { display: grid; gap: 10px; }
+.gate-now .gtitle { font: 600 18px/1.3 var(--display); text-wrap: balance; }
+.gate-now .gtitle b { color: var(--accent); font-weight: 700; }
+.attn { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.attn li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
+.attn button.tid { all: unset; cursor: pointer; }
+.attn .why { font-size: 13.5px; }
+.attn .why small { display: block; color: var(--muted); }
+
+/* status pills and chips */
+.pill { font: 500 12px/1 var(--mono); padding: 5px 8px; border-radius: 999px; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; border: 1px solid transparent; }
+.s-done { background: var(--done-soft); color: var(--done); }
+.s-in_progress { background: var(--accent-soft); color: var(--accent); }
+.s-in_review { background: var(--review-soft); color: var(--review); }
+.s-built { background: var(--built-soft); color: var(--built); }
+.s-todo { background: transparent; color: var(--muted); border-color: var(--todo); }
+.s-deferred { background: repeating-linear-gradient(135deg, transparent 0 4px, var(--line) 4px 6px); color: var(--muted); border-color: var(--line); }
+
+/* view switch */
+.views { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.views a {
+  text-decoration: none; color: var(--muted); font-weight: 500; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
+}
+.views a[aria-current="page"] { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+.views .hint { margin-left: auto; color: var(--muted); font-size: 13px; }
+
+/* roadmap */
+.lanes { display: grid; gap: 10px; }
+.lane {
+  display: grid; grid-template-columns: 250px 1fr 240px; gap: 18px; align-items: center;
+  background: var(--raise); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+  position: relative;
+}
+.lane.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.lane.cutover { border-width: 3px; }
+/* index of plans */
+.plans { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.plans h2.group { grid-column: 1 / -1; margin: 8px 0 0; font: 600 13px/1 var(--body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.plan { display: grid; gap: 10px; background: var(--raise); border: 1px solid var(--line); border-radius: 12px; padding: 16px; text-decoration: none; color: inherit; }
+.plan:hover { border-color: var(--accent); }
+.plan .ptitle { font: 600 19px/1.2 var(--display); }
+.plan .pmeta { display: flex; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: 13px; }
+.plan.finished { opacity: 0.8; }
+.back { font-size: 13px; }
+.lane.current::before {
+  content: "Now"; position: absolute; top: -9px; left: 14px; font: 600 11px/1 var(--body);
+  letter-spacing: 0.06em; text-transform: uppercase; background: var(--accent); color: var(--bg); padding: 4px 8px; border-radius: 5px;
+}
+.lane .who { display: grid; gap: 2px; }
+.lane .num { font: 500 12px/1 var(--mono); color: var(--muted); }
+.lane .name { font: 600 17px/1.2 var(--display); }
+.lane .what { font-size: 13px; color: var(--muted); }
+.lane .count { font: 500 12px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  font: 500 12.5px/1 var(--mono); min-width: 44px; padding: 7px 8px; border-radius: 7px; cursor: pointer;
+  border: 1px solid transparent; text-align: center; font-variant-numeric: tabular-nums;
+}
+.chip.s-todo { border-color: var(--todo); }
+.chip.s-deferred { border-color: var(--line); }
+.chip:hover { filter: brightness(0.96); box-shadow: 0 0 0 1px currentColor inset; }
+.gate {
+  display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; font-size: 13px;
+  padding-left: 14px; border-left: 2px dashed var(--line);
+}
+.gate .dia { width: 14px; height: 14px; transform: rotate(45deg); margin: 3px 4px; border: 2px solid var(--todo); border-radius: 2px; }
+.gate.met .dia { background: var(--done); border-color: var(--done); }
+.gate.near .dia { border-color: var(--accent); }
+.gate b { display: block; font-weight: 600; }
+.gate span { color: var(--muted); }
+.lane .note { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); margin-top: -6px; }
+@media (max-width: 860px) {
+  .lane { grid-template-columns: 1fr; gap: 12px; }
+  .gate { border-left: 0; padding-left: 0; border-top: 2px dashed var(--line); padding-top: 10px; }
+}
+
+/* board */
+.filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.filters button { border: 1px solid var(--line); background: var(--raise); padding: 6px 10px; border-radius: 7px; cursor: pointer; font-size: 13px; }
+.filters button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.cols { display: grid; grid-template-columns: repeat(5, minmax(200px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+.col { background: var(--surface); border-radius: 12px; padding: 10px; display: grid; gap: 8px; align-content: start; min-width: 200px; }
+.col h3 { margin: 2px 4px 4px; font: 600 13px/1.2 var(--body); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.col h3 small { font: 500 12px var(--mono); color: var(--muted); }
+.card {
+  all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 6px; background: var(--raise);
+  border: 1px solid var(--line); border-left: 4px solid var(--todo); border-radius: 8px; padding: 9px 10px; font-size: 13px; line-height: 1.4;
+}
+.card:hover { border-color: var(--accent); }
+.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card .top { display: flex; justify-content: space-between; gap: 8px; font: 500 12px var(--mono); color: var(--muted); }
+.card .top b { color: var(--ink); font-weight: 600; }
+.card.c-done { border-left-color: var(--done); }
+.card.c-in_progress { border-left-color: var(--accent); }
+.card.c-in_review { border-left-color: var(--review); }
+.card.c-built { border-left-color: var(--built); }
+.card.c-deferred { border-left-color: var(--deferred); }
+.empty { color: var(--muted); font-size: 13px; padding: 4px; }
+
+/* detail */
+.scrim { position: fixed; inset: 0; background: rgb(0 0 0 / 0.28); display: none; z-index: 5; }
+.scrim.open { display: block; }
+.detail {
+  position: fixed; top: 0; right: 0; height: 100%; width: min(520px, 100%); background: var(--raise);
+  border-left: 1px solid var(--line); z-index: 6; overflow-y: auto; padding: 22px 22px 40px;
+  transform: translateX(100%); transition: transform 0.18s ease; display: grid; gap: 16px; align-content: start;
+}
+.detail.open { transform: none; }
+@media (prefers-reduced-motion: reduce) { .detail { transition: none; } }
+.detail .head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.detail h2 { margin: 0; font: 700 26px/1.1 var(--display); }
+.detail h2 small { display: block; font: 500 13px var(--body); color: var(--muted); margin-top: 4px; }
+.detail .close { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.detail section { display: grid; gap: 6px; }
+.detail h4 { margin: 0; font: 600 11.5px/1 var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.detail p { margin: 0; max-width: 65ch; }
+.detail .note { background: var(--surface); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+.prs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.prs li { display: flex; gap: 8px; align-items: baseline; font-size: 14px; }
+.reqs { display: flex; flex-wrap: wrap; gap: 6px; }
+.reqs span { font: 500 12px var(--mono); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
+
+footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 4px; }
+.err { background: var(--built-soft); color: var(--ink); padding: 14px; border-radius: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="title">Delivery</h1>
+    <div class="src" id="src">Loading the issue log…</div>
+  </header>
+
+  <div class="summary" id="summary"></div>
+
+  <nav class="views" aria-label="View">
+    <a href="#roadmap" id="v-roadmap">Roadmap</a>
+    <a href="#board" id="v-board">Board</a>
+    <span class="hint">Select a task to see its done-when, evidence and pull requests.</span>
+  </nav>
+
+  <main id="view"></main>
+
+  <footer id="foot"></footer>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<aside class="detail" id="detail" aria-label="Task detail" aria-hidden="true"></aside>
+
+<script>
+const STATUS = {
+  done:        { label: "Done",          order: 3 },
+  in_progress: { label: "In progress",   order: 1 },
+  in_review:   { label: "In review",     order: 1 },
+  built:       { label: "Merged, not marked done", order: 2 },
+  todo:        { label: "To do",         order: 0 },
+  deferred:    { label: "Deferred",      order: 4 },
+};
+const COLOR = { done: "--done", in_progress: "--accent", in_review: "--review", built: "--built", todo: "--todo", deferred: "--deferred" };
+
+let data, byId = new Map(), phaseFilter = "all";
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// Inline markdown from issue bodies: `code`, **bold**, [text](relative or absolute url).
+function md(s) {
+  let out = esc(s.replace(/\\([_|*])/g, "$1"));
+  out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text, href) => {
+    let url;
+    try { url = new URL(href.replace(/&amp;/g, "&"), data.source.docsBase).href; } catch { url = "#"; }
+    return `<a href="${esc(url)}" target="_blank" rel="noopener">${text}</a>`;
+  });
+  return out;
+}
+const firstSentence = s => {
+  const plain = s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*]/g, "");
+  const m = plain.match(/^(.+?[.:])(\s|$)/);
+  const t = (m ? m[1] : plain).replace(/[.:]$/, "");
+  return t.length > 110 ? t.slice(0, 107).trimEnd() + "…" : t;
+};
+const pill = st => `<span class="pill s-${st}">${STATUS[st].label}</span>`;
+
+function allTasks() { return data.phases.flatMap(p => p.tasks.map(t => ({ ...t, phase: p }))); }
+function currentPhase() { return data.phases.find(p => !p.gate.met && !p.parallel) || data.phases.find(p => !p.gate.met) || data.phases.at(-1); }
+
+function renderHeader() {
+  const s = data.source;
+  const built = new Date(s.builtAt);
+  document.getElementById("src").innerHTML =
+    `<span><a class="back" href="./">All plans</a></span>` +
+    `<span>Plan <code>${esc(data.plan)}</code>${data.state === "finished" ? " · finished" : ""}</span>` +
+    `<span>From the issue log at <code>${esc(s.commit)}</code></span>` +
+    `<span>Pull requests as of ${built.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</span>` +
+    (s.designUrl ? `<span><a href="${s.designUrl}" target="_blank" rel="noopener">Design doc</a></span>` : "");
+  const words = data.title.split(" ");
+  const last = words.pop();
+  document.getElementById("title").innerHTML = `${esc(words.join(" "))} <span>${esc(last)}</span>`;
+  document.title = data.title;
+}
+
+function renderSummary() {
+  const tasks = allTasks();
+  const n = tasks.length;
+  const count = st => tasks.filter(t => t.status === st).length;
+  const order = ["done", "built", "in_review", "in_progress", "deferred", "todo"];
+  const segs = order.map(st => {
+    const c = count(st);
+    return c ? `<i style="width:${(c / n) * 100}%;background:var(${COLOR[st]})" title="${STATUS[st].label}: ${c}"></i>` : "";
+  }).join("");
+  const legend = order.map(st => {
+    const c = count(st);
+    return c ? `<span><i class="sw" style="background:var(${COLOR[st]})"></i>${STATUS[st].label} ${c}</span>` : "";
+  }).join("");
+  const gatesMet = data.phases.filter(p => p.gate.met).length;
+
+  const cur = currentPhase();
+  const left = cur.tasks.filter(t => t.status !== "done" && t.status !== "deferred");
+  const attention = tasks.filter(t => t.status === "built" || t.status === "in_review");
+  const openPrs = data.openPrs;
+  const recent = tasks.filter(t => t.status === "done" && t.date).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
+
+  const item = (t, why) => `<li><button class="tid" data-task="${t.id}">${pill(t.status).replace(STATUS[t.status].label, t.id)}</button>
+      <div class="why">${esc(firstSentence(t.text))}<small>${why}</small></div></li>`;
+
+  document.getElementById("summary").innerHTML = `
+    <section class="panel">
+      <h2>Progress</h2>
+      <div class="big"><strong>${count("done")}</strong><span>of ${n} tasks done · ${gatesMet} of ${data.phases.length} gates met</span></div>
+      <div class="bar" role="img" aria-label="${count("done")} of ${n} tasks done">${segs}</div>
+      <div class="legend">${legend}</div>
+      ${recent.length ? `<div><h2 style="margin-bottom:8px">Recently done</h2><ul class="attn">${recent.map(t => item(t, `Done ${t.date}`)).join("")}</ul></div>` : ""}
+      ${openPrs.length ? `<div><h2 style="margin-bottom:8px">Open pull requests</h2><ul class="prs">${openPrs.map(p =>
+        `<li><span class="pill s-in_review">#${p.number}</span><a href="${p.url}" target="_blank" rel="noopener">${esc(p.title)}</a></li>`).join("")}</ul></div>` : ""}
+    </section>
+    <section class="panel gate-now">
+      <h2>Next gate</h2>
+      <div class="gtitle"><b>Gate ${cur.gate.id}</b> · ${esc(cur.gate.text)}</div>
+      <ul class="attn">
+        ${left.map(t => item(t, t.status === "in_progress" && t.statusNote
+          ? esc(t.statusNote.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*]/g, "")).slice(0, 180) + (t.statusNote.length > 180 ? "…" : "")
+          : STATUS[t.status].label)).join("")}
+        ${attention.filter(t => t.phase !== cur).map(t => item(t, t.status === "built"
+          ? `Phase ${t.phase.id}: merged in ${t.prs.filter(p => p.state === "merged").map(p => "#" + p.number).join(", ")}, but its issue is still open`
+          : `Phase ${t.phase.id}: pull request open`)).join("")}
+      </ul>
+    </section>`;
+}
+
+function renderRoadmap() {
+  const cur = currentPhase();
+  const prevMet = id => id === "0" || data.phases.find(p => p.id === String(Number(id) - 1))?.gate.met;
+  return `<div class="lanes">${data.phases.map(p => {
+    const [name, what] = (p.short || p.name).split(/:\s(.+)/);
+    const done = p.tasks.filter(t => t.status === "done").length;
+    const g = p.gate;
+    const gcls = g.met ? "met" : (p === cur ? "near" : "");
+    const note = p.note ? `<div class="note">${md(p.note)}</div>` : "";
+    return `<section class="lane${p === cur ? " current" : ""}${p.cutover ? " cutover" : ""}" aria-label="Phase ${p.id}">
+      <div class="who"><span class="num">Phase ${p.id}</span><span class="name">${esc(name)}</span>
+        ${what ? `<span class="what">${esc(what)}</span>` : ""}
+        <span class="count">${done}/${p.tasks.length} done</span></div>
+      <div class="chips">${p.tasks.map(t =>
+        `<button class="chip s-${t.status}" data-task="${t.id}" title="${esc(t.id + " · " + STATUS[t.status].label + " · " + firstSentence(t.text))}">${t.id}</button>`).join("")}</div>
+      <div class="gate ${gcls}"><i class="dia" aria-hidden="true"></i><div><b>Gate ${g.id}${g.met ? " · met" + (g.metNote ? " " + esc(g.metNote.replace(/^met\s*/, "")) : "") : ""}</b><span>${esc(g.short || g.text)}</span></div></div>
+      ${note}
+    </section>`;
+  }).join("")}</div>`;
+}
+
+function renderBoard() {
+  const cols = [
+    ["todo", "To do", ["todo"]],
+    ["in_progress", "In progress", ["in_progress", "in_review"]],
+    ["built", "Merged, not marked", ["built"]],
+    ["done", "Done", ["done"]],
+    ["deferred", "Deferred", ["deferred"]],
+  ];
+  const tasks = allTasks().filter(t => phaseFilter === "all" || t.phase.id === phaseFilter);
+  const filters = [["all", "All phases"], ...data.phases.map(p => [p.id, `${p.id} ${(p.short || p.name).split(":")[0]}`])]
+    .map(([id, label]) => `<button data-phase="${id}" aria-pressed="${phaseFilter === id}">${esc(label)}</button>`).join("");
+  return `<div style="display:grid;gap:12px"><div class="filters" role="group" aria-label="Filter by phase">${filters}</div>
+    <div class="cols">${cols.map(([key, title, sts]) => {
+      const list = tasks.filter(t => sts.includes(t.status));
+      return `<section class="col" aria-label="${title}"><h3><span>${title}</span><small>${list.length}</small></h3>
+        ${list.length ? list.map(t => `<button class="card c-${t.status}" data-task="${t.id}">
+          <span class="top"><b>${t.id}</b><span>${t.status === "in_review" ? "in review · " : ""}${t.date && t.status === "done" ? t.date : "Phase " + t.phase.id}</span></span>
+          <span>${esc(firstSentence(t.text))}</span>
+          ${t.prs.length ? `<span class="top"><span>${t.prs.map(p => "#" + p.number).join(" ")}</span></span>` : ""}
+        </button>`).join("") : `<div class="empty">Nothing here.</div>`}
+      </section>`;
+    }).join("")}</div></div>`;
+}
+
+function openDetail(id) {
+  const t = byId.get(id);
+  if (!t) return;
+  const el = document.getElementById("detail");
+  el.innerHTML = `
+    <div class="head"><h2>Task ${t.id}<small>Phase ${t.phase.id}: ${esc(t.phase.name)}</small></h2>
+      <button class="close" id="close">Close</button></div>
+    <div>${pill(t.status)}</div>
+    <section><h4>Issue</h4><p><a href="${esc(t.issueUrl)}" target="_blank" rel="noopener">${esc(t.issue)}</a>${t.statusNote ? ` · ${md(t.statusNote)}` : ""}</p></section>
+    ${t.status === "built" ? `<section><h4>Status</h4><p class="note">Merged, but the issue is still open. Close it with the evidence its done-when asks for.</p></section>` : ""}
+    <section><h4>Task</h4><p>${md(t.text)}</p></section>
+    <section><h4>Done when</h4><p>${md(t.doneWhen)}</p></section>
+    ${t.reqs.length ? `<section><h4>Requirements</h4><div class="reqs">${t.reqs.map(r => `<span>${r}</span>`).join("")}</div></section>` : ""}
+    <section><h4>Pull requests</h4>${t.prs.length ? `<ul class="prs">${t.prs.map(p =>
+      `<li><span class="pill ${p.state === "merged" ? "s-done" : "s-in_review"}">#${p.number} ${p.state}</span><a href="${p.url}" target="_blank" rel="noopener">${esc(p.title)}</a></li>`).join("")}</ul>` : `<p style="color:var(--muted)">None yet.</p>`}</section>
+    <section><h4>Gate</h4><p>Gate ${t.phase.gate.id}${t.phase.gate.met ? " (met)" : ""}: ${md(t.phase.gate.text)}</p></section>`;
+  el.classList.add("open");
+  el.setAttribute("aria-hidden", "false");
+  document.getElementById("scrim").classList.add("open");
+  document.getElementById("close").focus();
+  document.getElementById("close").onclick = closeDetail;
+}
+function closeDetail() {
+  const el = document.getElementById("detail");
+  el.classList.remove("open");
+  el.setAttribute("aria-hidden", "true");
+  document.getElementById("scrim").classList.remove("open");
+}
+
+function route() {
+  const view = location.hash === "#board" ? "board" : "roadmap";
+  document.getElementById("v-roadmap").toggleAttribute("aria-current", view === "roadmap");
+  document.getElementById("v-board").toggleAttribute("aria-current", view === "board");
+  if (view === "roadmap") document.getElementById("v-roadmap").setAttribute("aria-current", "page");
+  if (view === "board") document.getElementById("v-board").setAttribute("aria-current", "page");
+  document.getElementById("view").innerHTML = view === "board" ? renderBoard() : renderRoadmap();
+}
+
+document.addEventListener("click", e => {
+  const task = e.target.closest("[data-task]");
+  if (task) { openDetail(task.dataset.task); return; }
+  const ph = e.target.closest("[data-phase]");
+  if (ph) { phaseFilter = ph.dataset.phase; route(); }
+});
+document.getElementById("scrim").addEventListener("click", closeDetail);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDetail(); });
+
+const plan = new URLSearchParams(location.search).get("plan");
+const load = file => fetch(file).then(r => { if (!r.ok) throw new Error(`${file}: ${r.status}`); return r.json(); });
+
+function renderIndex(idx) {
+  document.getElementById("title").innerHTML = (() => { const w = idx.title.split(" "); const l = w.pop(); return `${esc(w.join(" "))} <span>${esc(l)}</span>`; })();
+  document.title = idx.title;
+  const s = idx.source;
+  document.getElementById("src").innerHTML =
+    `<span>From the issue log at <code>${esc(s.commit)}</code></span>` +
+    `<span>Pull requests as of ${new Date(s.builtAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</span>`;
+  document.querySelector("nav.views").style.display = "none";
+  document.getElementById("summary").style.display = "none";
+  const card = p => `<a class="plan${p.state === "finished" ? " finished" : ""}" href="?plan=${encodeURIComponent(p.plan)}">
+      <span class="ptitle">${esc(p.title)}</span>
+      <span class="pmeta"><code>${esc(p.plan)}</code><span>${p.state === "finished" ? `Finished ${esc(p.finishedAt ?? "")}` : "Active"}</span>
+        <span>${p.done} of ${p.tasks} tasks done</span><span>${p.gatesMet} of ${p.gates} gates met</span>
+        ${p.openPrs ? `<span>${p.openPrs} open pull request${p.openPrs === 1 ? "" : "s"}</span>` : ""}</span>
+      <div class="bar" role="img" aria-label="${p.done} of ${p.tasks} tasks done"><i style="width:${p.tasks ? (p.done / p.tasks) * 100 : 0}%;background:var(--done)"></i></div>
+      ${p.intro ? `<span>${esc(p.intro)}</span>` : ""}
+      ${p.nextGate ? `<span class="pmeta">Next: Gate ${esc(p.nextGate.id)} · ${esc(p.nextGate.text)}</span>` : ""}
+    </a>`;
+  const active = idx.plans.filter(p => p.state === "active");
+  const finished = idx.plans.filter(p => p.state === "finished");
+  document.getElementById("view").innerHTML = `<div class="plans">
+    ${active.length ? `<h2 class="group">Active</h2>${active.map(card).join("")}` : ""}
+    ${finished.length ? `<h2 class="group">Finished</h2>${finished.map(card).join("")}` : ""}
+    ${idx.plans.length ? "" : `<div class="empty">No plans yet.</div>`}
+  </div>`;
+  document.getElementById("foot").innerHTML =
+    `<span>Generated from the issue log and the repository's pull requests by <code>build-board.mjs</code>; never edit the JSON by hand.</span>`;
+}
+
+(plan ? load(`${encodeURIComponent(plan)}.json`).then(d => {
+  data = d;
+  allTasks().forEach(t => byId.set(t.id, t));
+  renderHeader();
+  renderSummary();
+  route();
+  window.addEventListener("hashchange", route);
+  document.getElementById("foot").innerHTML =
+    `<span>This board is generated from the issue log, the source of truth, and the repository's pull requests. A task is done when its issue is closed as done; one with a merged pull request whose issue is still open shows as "Merged, not marked".</span>
+     <span>It is rebuilt by <code>build-board.mjs</code>; never edit the JSON by hand.</span>`;
+}) : load("plans.json").then(renderIndex)).catch(err => {
+  const fix = location.protocol === "file:"
+    ? `The page was opened as a file, and browsers won't load its data that way. Open it with a local static server: run <code>npx serve docs/delivery</code> and go to <code>/index.html${esc(location.search)}</code>.`
+    : "Reload the page; if it persists, rebuild it with build-board.mjs.";
+  document.getElementById("view").innerHTML = `<div class="err">The board's data didn't load (${esc(err.message)}). ${fix}</div>`;
+});
+</script>
+</body>
+</html>
