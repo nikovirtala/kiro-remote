@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAPEGRR7DG31Z2J7BFFXJPWE
+subject: 87hbtf98
+type: proposed
+at: 2026-12-25T11:14:00Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: List the view's tools only for clients that declare MCP Apps
+  template: nygard
+  template_version: 1
