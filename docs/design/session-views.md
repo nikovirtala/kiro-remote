@@ -157,7 +157,49 @@ The measured session ran one turn of 7 seconds and wrote 47 events. This is what
 | `kiro_wait_for_events` with `types` set to what is shown | 23 KB | Mostly tool output and metadata, sent several times |
 | `kiro_view_activity`                                     | 2 KB  | The rows below                                      |
 
-The gap grows with the work: a step that prints a long file is still one row. `kiro_view_activity { sessionId, after?, turns? }` answers with four things.
+The gap grows with the work: a step that prints a long file is still one row. `kiro_view_activity { sessionId, after?, turns? }` answers with four things, in this shape:
+
+```ts
+interface ViewActivity {
+  session: { status: SessionStatus; deleting: boolean };
+  rows: Array<Step | Said>;
+  turns: Turn[];
+  queue: { items: Queued[]; omitted: number };
+  nextCursor: number;
+  more: boolean;
+  earlier: boolean;
+}
+interface Step {
+  kind: "step";
+  id: string; // the tool call's id
+  turnId: string | null;
+  title: string;
+  status: string; // Kiro's word, such as "pending", "in_progress", "completed" or "failed"
+  command?: string; // the first 200 characters
+}
+interface Said {
+  kind: "said";
+  turnId: string | null;
+  text: string;
+  cut?: true; // this text alone was over the limit
+}
+interface Turn {
+  id: string;
+  status: TurnStatus; // as the record says
+  startedBy: "person" | "github";
+  asked: string; // the first 200 characters
+  reason: string | null; // why it failed
+  startedAt: string | null;
+  endedAt: string | null;
+}
+interface Queued {
+  turnId: string;
+  status: "queued" | "delivered" | "failed";
+  asked: string; // the first 200 characters
+  reason: string | null;
+  queuedAt: string;
+}
+```
 
 **Rows**, in the order they happened. A row for a step is sent again when the step changes, with the same id.
 
