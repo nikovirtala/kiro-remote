@@ -8,12 +8,12 @@ This design lets an assistant show Kiro sessions as an interactive view inside t
 
 **What exists today:**
 
-| The person wants to see            | How it reaches them                                                                                  |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| The answer of a turn they started  | With Tasks, as the tool result. Otherwise the model loops over `kiro_wait_for_events`                |
-| What a running turn is doing       | The model reads the events and describes them, or the person opens Kiro Web                           |
-| A turn that GitHub started         | Not at all, until someone asks. No tool call starts a wake turn, so it has no task ([mcp.md][tasks])  |
-| Which sessions there are           | The model calls `kiro_list_sessions` and writes a summary                                            |
+| The person wants to see           | How it reaches them                                                                                  |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| The answer of a turn they started | With Tasks, as the tool result. Otherwise the model loops over `kiro_wait_for_events`                |
+| What a running turn is doing      | The model reads the events and describes them, or the person opens Kiro Web                          |
+| A turn that GitHub started        | Not at all, until someone asks. No tool call starts a wake turn, so it has no task ([mcp.md][tasks]) |
+| Which sessions there are          | The model calls `kiro_list_sessions` and writes a summary                                            |
 
 The other direction has the same detour. A follow-up for Kiro is written to the model, which passes it on, in its own words if it likes, and spends a turn on it.
 
@@ -96,18 +96,18 @@ sequenceDiagram
 
 **What the experiment showed** (2026-12-25, [#54](https://github.com/nikovirtala/kiro-remote/pull/54)):
 
-| What was tried                                   | Result                                                                                      |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| 20 reads 3 seconds apart, writes, and a delete that only a view may call | No approval was asked for any of them, in all three runs. The first was in Auto mode. In the other two Claude asked before the model's own calls, and still not before the view's |
-| Results of the view's reads and writes           | Not reported by the model                                                                   |
-| The result that opened the view                  | The model reported the text block, and neither `structuredContent` nor `_meta`              |
-| Tools marked `["app"]` | Not in the report. Another conversation with the same connector was offered only the four tools meant for the model |
-| A tool that answers with a task if it can | Answered at once: the view's request did not declare Tasks |
-| The card scrolled out of sight | Desktop: no read reached the server meanwhile, in both runs. In the first the view got the signal 3 times. In the second the reads stopped for 32 seconds and the view was then loaded anew. iOS: not known. The view read on for 45 seconds without a signal, but the conversation was probably too short to scroll the card away |
-| Leaving the conversation during a call | The call finished, and the view went on from the server's state |
-| How long a view lives | Not long. On the desktop it was loaded 10 times in 28 minutes, on iOS 3 times in 6: after leaving the conversation, after scrolling away, on a change to full screen, and at times for no known reason |
-| A note for the model | Not in the model's own report. Asked further, the model said that the view had saved state, and read the note word for word when told to |
-| A note, then a message sent by the view (**Discuss in chat**) | Claude never asked about the note. Where it asks before the model's calls it asked about the message, and again before the tool that the model then called. The host had answered the view's message within 0.6 seconds, before anyone could approve it |
+| What was tried                                                           | Result                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 20 reads 3 seconds apart, writes, and a delete that only a view may call | No approval was asked for any of them, in all three runs. The first was in Auto mode. In the other two Claude asked before the model's own calls, and still not before the view's                                                                                                                                                  |
+| Results of the view's reads and writes                                   | Not reported by the model                                                                                                                                                                                                                                                                                                          |
+| The result that opened the view                                          | The model reported the text block, and neither `structuredContent` nor `_meta`                                                                                                                                                                                                                                                     |
+| Tools marked `["app"]`                                                   | Not in the report. Another conversation with the same connector was offered only the four tools meant for the model                                                                                                                                                                                                                |
+| A tool that answers with a task if it can                                | Answered at once: the view's request did not declare Tasks                                                                                                                                                                                                                                                                         |
+| The card scrolled out of sight                                           | Desktop: no read reached the server meanwhile, in both runs. In the first the view got the signal 3 times. In the second the reads stopped for 32 seconds and the view was then loaded anew. iOS: not known. The view read on for 45 seconds without a signal, but the conversation was probably too short to scroll the card away |
+| Leaving the conversation during a call                                   | The call finished, and the view went on from the server's state                                                                                                                                                                                                                                                                    |
+| How long a view lives                                                    | Not long. On the desktop it was loaded 10 times in 28 minutes, on iOS 3 times in 6: after leaving the conversation, after scrolling away, on a change to full screen, and at times for no known reason                                                                                                                             |
+| A note for the model                                                     | Not in the model's own report. Asked further, the model said that the view had saved state, and read the note word for word when told to                                                                                                                                                                                           |
+| A note, then a message sent by the view (**Discuss in chat**)            | Claude never asked about the note. Where it asks before the model's calls it asked about the message, and again before the tool that the model then called. The host had answered the view's message within 0.6 seconds, before anyone could approve it                                                                            |
 
 What the model reports is its own account, so "not reported" is strong evidence and no proof. Not tried: the web, Android, a destructive tool that the model can call too, and an approval of a view's call that comes late, since none was asked for.
 
@@ -124,7 +124,7 @@ The view is not attached to a tool that exists:
 
 The cost is a twentieth tool for the model to choose from, and the overlap with the two reads. Its description says when to use it: when the person asks to see or follow sessions, once, and never to find something out. The `kiro-remote-sessions` skill does not mention it, because every client gets the same skill.
 
-Accepting no arguments also fits the *entrypoints* of the draft specification, with which a person opens a view from the host's own menu. The design does not depend on them.
+Accepting no arguments also fits the _entrypoints_ of the draft specification, with which a person opens a view from the host's own menu. The design does not depend on them.
 
 ### 5.2 Who gets the tools
 
@@ -132,12 +132,12 @@ Accepting no arguments also fits the *entrypoints* of the draft specification, w
 
 The server declares the extension as well, since a client uses an extension only when both sides do.
 
-| Client                                  | Can the server see it?                                                                       | Tools |
-| --------------------------------------- | -------------------------------------------------------------------------------------------- | ----- |
-| 2026-07-28, declares MCP Apps           | Yes, each request carries the client's capabilities                                          | 21    |
-| 2026-07-28, does not                    | Yes                                                                                          | 19    |
-| 2025 era over `/mcp`                    | No. Capabilities come in `initialize`, and each request gets a fresh server that forgets them | 19    |
-| 2025 era over stdio                     | Yes, one server lives as long as the connection                                              | 19 or 21 |
+| Client                        | Can the server see it?                                                                        | Tools    |
+| ----------------------------- | --------------------------------------------------------------------------------------------- | -------- |
+| 2026-07-28, declares MCP Apps | Yes, each request carries the client's capabilities                                           | 21       |
+| 2026-07-28, does not          | Yes                                                                                           | 19       |
+| 2025 era over `/mcp`          | No. Capabilities come in `initialize`, and each request gets a fresh server that forgets them | 19       |
+| 2025 era over stdio           | Yes, one server lives as long as the connection                                               | 19 or 21 |
 
 The four rows were checked on SDK 2.5.0, and the two over `/mcp` again on 2.6.0. The place to look differs: the request's envelope in the first two, the server's record of `initialize` in the last.
 
@@ -151,20 +151,20 @@ Only `kiro_show_sessions` is meant for the model. Hiding `kiro_view_activity` is
 
 The measured session ran one turn of 7 seconds and wrote 47 events. This is what it costs to show it:
 
-| Read                                                        | Size  | What the size is                                               |
-| ----------------------------------------------------------- | ----- | -------------------------------------------------------------- |
-| `kiro_wait_for_events`, the first 30 events                 | 78 KB | Half is four copies of the session's settings                  |
-| `kiro_wait_for_events` with `types` set to what is shown    | 23 KB | Mostly tool output and metadata, sent several times            |
-| `kiro_view_activity`                                        | 2 KB  | The rows below                                                 |
+| Read                                                     | Size  | What the size is                                    |
+| -------------------------------------------------------- | ----- | --------------------------------------------------- |
+| `kiro_wait_for_events`, the first 30 events              | 78 KB | Half is four copies of the session's settings       |
+| `kiro_wait_for_events` with `types` set to what is shown | 23 KB | Mostly tool output and metadata, sent several times |
+| `kiro_view_activity`                                     | 2 KB  | The rows below                                      |
 
 The gap grows with the work: a step that prints a long file is still one row. `kiro_view_activity { sessionId, after?, turns? }` answers with four things.
 
 **Rows**, in the order they happened. A row for a step is sent again when the step changes, with the same id.
 
-| Row    | From                       | Holds                                                                                           |
-| ------ | -------------------------- | ----------------------------------------------------------------------------------------------- |
+| Row    | From                       | Holds                                                                                               |
+| ------ | -------------------------- | --------------------------------------------------------------------------------------------------- |
 | `step` | `tool.call`, `tool.update` | The turn, the tool call's id, title and status, and the first 200 characters of its command, if any |
-| `said` | `message.chunk`            | The turn and the text                                                                           |
+| `said` | `message.chunk`            | The turn and the text                                                                               |
 
 The command matters: in the measured session every command had the title "Run Command". All other events are left out, the agent's thoughts included.
 
@@ -186,17 +186,17 @@ The tool does not wait for new events, unlike `kiro_wait_for_events`. A long pol
 
 ### 5.4 When the view reads
 
-| State                                                  | The view reads                                         |
-| ------------------------------------------------------ | ------------------------------------------------------ |
-| Opened, or back on screen                              | At once                                                |
-| The last answer said there is more                     | Activity again, at once                                |
-| The session is starting or running, or has prompts queued | Activity, 3 seconds after the last answer           |
-| An action was sent, answered or not | Activity and the session's record at once, then every 3 seconds until its effect shows or 2 minutes pass. After that the record is read with each activity read while the call is unanswered |
-| Anything else, the list included                       | Activity or the list, every 30 seconds                 |
-| Nothing has changed for 10 minutes                     | The same, every 60 seconds                             |
-| Nothing has changed and nobody has touched the card for an hour | Nothing, until the person touches it or it comes back on screen |
-| The session is deleted, or two reads in a row failed   | Nothing, until the person chooses Refresh              |
-| Off screen                                             | Nothing                                                |
+| State                                                           | The view reads                                                                                                                                                                               |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Opened, or back on screen                                       | At once                                                                                                                                                                                      |
+| The last answer said there is more                              | Activity again, at once                                                                                                                                                                      |
+| The session is starting or running, or has prompts queued       | Activity, 3 seconds after the last answer                                                                                                                                                    |
+| An action was sent, answered or not                             | Activity and the session's record at once, then every 3 seconds until its effect shows or 2 minutes pass. After that the record is read with each activity read while the call is unanswered |
+| Anything else, the list included                                | Activity or the list, every 30 seconds                                                                                                                                                       |
+| Nothing has changed for 10 minutes                              | The same, every 60 seconds                                                                                                                                                                   |
+| Nothing has changed and nobody has touched the card for an hour | Nothing, until the person touches it or it comes back on screen                                                                                                                              |
+| The session is deleted, or two reads in a row failed            | Nothing, until the person chooses Refresh                                                                                                                                                    |
+| Off screen                                                      | Nothing                                                                                                                                                                                      |
 
 Activity is read whatever the session's status is. A turn that a review starts can be over in 7 seconds, between two reads, and would be missed by a view that only looks for running turns. The links and waits come from `kiro_get_session`, read when the card opens, when a turn begins or ends, after an action, and when the first Delete click asks for confirmation.
 
@@ -216,7 +216,7 @@ A view on a running turn makes about 20 calls a minute, 0.33 a second. The API's
 
 > Read the result of turn `<turn id>` in Kiro session `<session id>`.
 
-Nothing else goes in it: no title, no text, no PR name. The host adds the message as the *person's*, and a title or an answer may repeat what a stranger wrote in a GitHub comment. The model then reads the turn through `kiro_get_transcript`, where it is a tool result and is treated as one. That tool returns every turn of the session, so on a long one the model reads more than it was asked about. The view sends it only on a click, never because a turn ended.
+Nothing else goes in it: no title, no text, no PR name. The host adds the message as the _person's_, and a title or an answer may repeat what a stranger wrote in a GitHub comment. The model then reads the turn through `kiro_get_transcript`, where it is a tool result and is treated as one. That tool returns every turn of the session, so on a long one the model reads more than it was asked about. The view sends it only on a click, never because a turn ended.
 
 One click sends one message. The button then says "Passed to Claude" and not "Sent", because the host answers before the person has approved the message. A smaller **Ask again** beside it covers a message that was declined. When the view is loaded anew it has forgotten the click and offers the button again. That is accepted: the earlier message is in the conversation for the person to see, and a second one only makes the model read the turn twice.
 
@@ -224,12 +224,12 @@ One click sends one message. The button then says "Passed to Claude" and not "Se
 
 **Actions on a session:**
 
-| Action                                    | How                                                                                    | Tool                                                                                   |
-| ----------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Send a follow-up                          | A text box on the session's page. Runs now, or after the running turn (`whenBusy: "queue"`) | `kiro_send_prompt`                                                           |
-| Delete the session                        | A button, and a second one that says what is lost                                      | `kiro_delete_session`                                                             |
-| Wait for a pull request, or stop          | A field for the PR, a button on each wait                                              | `kiro_wait_for_pull_request`, `kiro_stop_waiting_for_pull_request`                |
-| Link a pull request, or unlink it         | The same field, a button on each link                                                  | `kiro_link_pull_request`, `kiro_unlink_pull_request`                                   |
+| Action                            | How                                                                                         | Tool                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Send a follow-up                  | A text box on the session's page. Runs now, or after the running turn (`whenBusy: "queue"`) | `kiro_send_prompt`                                                 |
+| Delete the session                | A button, and a second one that says what is lost                                           | `kiro_delete_session`                                              |
+| Wait for a pull request, or stop  | A field for the PR, a button on each wait                                                   | `kiro_wait_for_pull_request`, `kiro_stop_waiting_for_pull_request` |
+| Link a pull request, or unlink it | The same field, a button on each link                                                       | `kiro_link_pull_request`, `kiro_unlink_pull_request`               |
 
 **The view calls the tools that exist.** Three of them, `kiro_send_prompt`, `kiro_delete_session` and `kiro_wait_for_pull_request`, answer with a task when the request declares Tasks, and a task ends when the work does: a turn, a delete, a wait of up to seven days. In the experiment the client named `claude-code` declared Tasks when it listed the tools, and the view's call did not declare it, so the view was answered at once. In a host that declares it for both, the answer would come late. The view therefore doesn't depend on it: an action counts as accepted when the call answers or when a read shows its effect, whichever is first. A raw task handle counts as an answer, and the turn's id then comes from a read.
 
@@ -267,68 +267,68 @@ It loads nothing from the network and declares no outside address, so the host's
 
 ## 6. Requirements
 
-| Id    | Requirement                                                                                                                                 |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| SV-1  | `tools/list` MUST include `kiro_show_sessions` and `kiro_view_activity` when the server can see that the client declared MCP Apps           |
-| SV-2  | `tools/list` MUST be unchanged, byte for byte, for every other client                                                                       |
-| SV-3  | `resources/list` MUST NOT name the page                                                                                                     |
-| SV-4  | `kiro_show_sessions` MUST return the session's record with a `sessionId`, and the first page of sessions without one                        |
-| SV-5  | No tool other than `kiro_show_sessions` MUST name the page                                                                                  |
-| SV-6  | `kiro_view_activity` MUST declare the visibility `["app"]`                                                                                  |
-| SV-7  | `kiro_show_sessions` and `kiro_view_activity` MUST require `sessions:read`                                                                  |
-| SV-8  | Both tools MUST answer "not found" for another login's session                                                                              |
-| SV-9  | `kiro_view_activity` MUST tell the owner of a session that it is deleted or being deleted                                                   |
-| SV-10 | `kiro_view_activity` MUST answer without waiting for new events                                                                             |
-| SV-11 | `kiro_view_activity` MUST NOT read more than 200 events for one answer                                                                      |
-| SV-12 | An answer of `kiro_view_activity` MUST NOT exceed 120,000 characters, counted as it is sent                                                 |
-| SV-13 | Reading from any cursor to the last MUST give the text of every later `message.chunk` once, except a text cut at the limit                  |
-| SV-14 | The status and the starter of a turn MUST come from its turn record, or from the queue while it has none                                    |
-| SV-15 | A refused cancel MUST NOT make a running turn look ended                                                                                    |
-| SV-16 | A turn that began and ended between two reads MUST appear at the next one, with or without a row                                            |
-| SV-17 | A turn started by GitHub MUST be marked as such                                                                                             |
-| SV-18 | The view MUST NOT call a tool to read while it can tell that it is off screen                                                               |
+| Id    | Requirement                                                                                                                                     |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| SV-1  | `tools/list` MUST include `kiro_show_sessions` and `kiro_view_activity` when the server can see that the client declared MCP Apps               |
+| SV-2  | `tools/list` MUST be unchanged, byte for byte, for every other client                                                                           |
+| SV-3  | `resources/list` MUST NOT name the page                                                                                                         |
+| SV-4  | `kiro_show_sessions` MUST return the session's record with a `sessionId`, and the first page of sessions without one                            |
+| SV-5  | No tool other than `kiro_show_sessions` MUST name the page                                                                                      |
+| SV-6  | `kiro_view_activity` MUST declare the visibility `["app"]`                                                                                      |
+| SV-7  | `kiro_show_sessions` and `kiro_view_activity` MUST require `sessions:read`                                                                      |
+| SV-8  | Both tools MUST answer "not found" for another login's session                                                                                  |
+| SV-9  | `kiro_view_activity` MUST tell the owner of a session that it is deleted or being deleted                                                       |
+| SV-10 | `kiro_view_activity` MUST answer without waiting for new events                                                                                 |
+| SV-11 | `kiro_view_activity` MUST NOT read more than 200 events for one answer                                                                          |
+| SV-12 | An answer of `kiro_view_activity` MUST NOT exceed 120,000 characters, counted as it is sent                                                     |
+| SV-13 | Reading from any cursor to the last MUST give the text of every later `message.chunk` once, except a text cut at the limit                      |
+| SV-14 | The status and the starter of a turn MUST come from its turn record, or from the queue while it has none                                        |
+| SV-15 | A refused cancel MUST NOT make a running turn look ended                                                                                        |
+| SV-16 | A turn that began and ended between two reads MUST appear at the next one, with or without a row                                                |
+| SV-17 | A turn started by GitHub MUST be marked as such                                                                                                 |
+| SV-18 | The view MUST NOT call a tool to read while it can tell that it is off screen                                                                   |
 | SV-19 | The view MUST wait at least 3 seconds between two reads of the same kind, except when it opens, returns, is refreshed, acts or has more to read |
-| SV-20 | The view MUST take nothing but the session id from the call that opened it, except the title it shows for a deleted session                 |
-| SV-21 | Withdrawn: the view was to change nothing. It now has actions (section 5.5)                                                                 |
-| SV-22 | The view MUST send a message to the conversation only when the person clicks                                                                |
-| SV-23 | A message from the view MUST contain only fixed words, a session id and a turn id                                                           |
-| SV-24 | The address of a pull request MUST be built from the link record                                                                            |
-| SV-25 | The view MUST show text from sessions as text, never as HTML or as a link                                                                   |
-| SV-26 | The page MUST NOT load or connect to anything outside itself                                                                                |
-| SV-27 | A step SHOULD show within 5 seconds of its event when the view has seen the turn running and the consumer still follows it                  |
-| SV-28 | A turn that the view shows as running MUST show as ended at the first read after its session went idle or was deleted                       |
-| SV-29 | The view MUST call a tool that changes something only when the person clicks                                                                |
-| SV-30 | Withdrawn: it was about action tools of the view's own. The view calls the tools that exist (section 5.5)                                   |
-| SV-31 | Withdrawn, with SV-30                                                                                                                       |
-| SV-32 | A follow-up MUST reach the session exactly as typed                                                                                         |
-| SV-33 | The view MUST send a follow-up with `whenBusy: "queue"`                                                                                     |
-| SV-34 | While the view lives, the text of a follow-up MUST stay available until its turn starts                                                     |
-| SV-35 | A delete MUST take a second click, on a button that says what is lost                                                                       |
-| SV-36 | Each click MUST have an idempotency key of its own, used by every retry of that click and by nothing else                                   |
-| SV-37 | Withdrawn: two clicks were not to share a key. SV-36 says it                                                                                |
-| SV-38 | While the view lives, it MUST offer the host a note for the model after an accepted action, until the host refuses one                      |
-| SV-39 | A note MUST contain only fixed words, session ids, turn ids and PR references                                                               |
-| SV-40 | A note MUST list the last ten actions since the view was opened, or all when there are fewer                                                |
-| SV-41 | Withdrawn: it repeated section 5.5, where an action stands without its note                                                                 |
-| SV-42 | Two overlapping calls with one idempotency key MUST have one effect                                                                         |
-| SV-43 | Withdrawn, with SV-30                                                                                                                       |
-| SV-44 | `kiro_view_activity` MUST list what each turn was asked and the queued prompts, oldest first, and say how many it left out                  |
-| SV-45 | The view MUST read the session at once after an action is sent and again when it is accepted, or when it is back on screen                  |
-| SV-46 | A follow-up that fails in the queue MUST be shown with its reason                                                                           |
-| SV-47 | A button MUST do nothing from a click until that action is accepted, refused or "not confirmed"                                             |
-| SV-48 | The view MUST NOT offer an action on a session that is deleted, being deleted or not found                                                  |
-| SV-49 | Withdrawn: it was to log the action tools of SV-30                                                                                          |
-| SV-50 | `kiro_show_sessions` and `kiro_view_activity` MUST declare `readOnlyHint: true`                                                             |
-| SV-51 | The view MUST NOT offer a follow-up on a failed session                                                                                     |
-| SV-52 | A session that is being deleted MUST be shown as such, also when the card is opened again                                                   |
-| SV-53 | The view MUST NOT offer a delete on a server without the state from issue `jntc4zjb`                                                        |
-| SV-54 | The description of `kiro_show_sessions` MUST tell the model to read the view's saved state or the session before it acts on that session    |
-| SV-55 | The view MUST show an action as accepted when a read shows its effect as section 5.5 defines it, also when its call has not been answered   |
-| SV-56 | A turn or queued prompt that was in a read before the click, or that another click has claimed, MUST NOT count as the effect of a follow-up |
-| SV-57 | An error from a call MUST NOT turn an action that was shown as accepted into a refused one                                                  |
-| SV-58 | The view MUST stop reading when nothing has changed and nobody has touched it for an hour, until it is touched or comes back on screen      |
-| SV-59 | One click on **Discuss in chat** MUST send one message                                                                                      |
-| SV-60 | The view MUST NOT say that a message to the conversation was sent or approved                                                               |
+| SV-20 | The view MUST take nothing but the session id from the call that opened it, except the title it shows for a deleted session                     |
+| SV-21 | Withdrawn: the view was to change nothing. It now has actions (section 5.5)                                                                     |
+| SV-22 | The view MUST send a message to the conversation only when the person clicks                                                                    |
+| SV-23 | A message from the view MUST contain only fixed words, a session id and a turn id                                                               |
+| SV-24 | The address of a pull request MUST be built from the link record                                                                                |
+| SV-25 | The view MUST show text from sessions as text, never as HTML or as a link                                                                       |
+| SV-26 | The page MUST NOT load or connect to anything outside itself                                                                                    |
+| SV-27 | A step SHOULD show within 5 seconds of its event when the view has seen the turn running and the consumer still follows it                      |
+| SV-28 | A turn that the view shows as running MUST show as ended at the first read after its session went idle or was deleted                           |
+| SV-29 | The view MUST call a tool that changes something only when the person clicks                                                                    |
+| SV-30 | Withdrawn: it was about action tools of the view's own. The view calls the tools that exist (section 5.5)                                       |
+| SV-31 | Withdrawn, with SV-30                                                                                                                           |
+| SV-32 | A follow-up MUST reach the session exactly as typed                                                                                             |
+| SV-33 | The view MUST send a follow-up with `whenBusy: "queue"`                                                                                         |
+| SV-34 | While the view lives, the text of a follow-up MUST stay available until its turn starts                                                         |
+| SV-35 | A delete MUST take a second click, on a button that says what is lost                                                                           |
+| SV-36 | Each click MUST have an idempotency key of its own, used by every retry of that click and by nothing else                                       |
+| SV-37 | Withdrawn: two clicks were not to share a key. SV-36 says it                                                                                    |
+| SV-38 | While the view lives, it MUST offer the host a note for the model after an accepted action, until the host refuses one                          |
+| SV-39 | A note MUST contain only fixed words, session ids, turn ids and PR references                                                                   |
+| SV-40 | A note MUST list the last ten actions since the view was opened, or all when there are fewer                                                    |
+| SV-41 | Withdrawn: it repeated section 5.5, where an action stands without its note                                                                     |
+| SV-42 | Two overlapping calls with one idempotency key MUST have one effect                                                                             |
+| SV-43 | Withdrawn, with SV-30                                                                                                                           |
+| SV-44 | `kiro_view_activity` MUST list what each turn was asked and the queued prompts, oldest first, and say how many it left out                      |
+| SV-45 | The view MUST read the session at once after an action is sent and again when it is accepted, or when it is back on screen                      |
+| SV-46 | A follow-up that fails in the queue MUST be shown with its reason                                                                               |
+| SV-47 | A button MUST do nothing from a click until that action is accepted, refused or "not confirmed"                                                 |
+| SV-48 | The view MUST NOT offer an action on a session that is deleted, being deleted or not found                                                      |
+| SV-49 | Withdrawn: it was to log the action tools of SV-30                                                                                              |
+| SV-50 | `kiro_show_sessions` and `kiro_view_activity` MUST declare `readOnlyHint: true`                                                                 |
+| SV-51 | The view MUST NOT offer a follow-up on a failed session                                                                                         |
+| SV-52 | A session that is being deleted MUST be shown as such, also when the card is opened again                                                       |
+| SV-53 | The view MUST NOT offer a delete on a server without the state from issue `jntc4zjb`                                                            |
+| SV-54 | The description of `kiro_show_sessions` MUST tell the model to read the view's saved state or the session before it acts on that session        |
+| SV-55 | The view MUST show an action as accepted when a read shows its effect as section 5.5 defines it, also when its call has not been answered       |
+| SV-56 | A turn or queued prompt that was in a read before the click, or that another click has claimed, MUST NOT count as the effect of a follow-up     |
+| SV-57 | An error from a call MUST NOT turn an action that was shown as accepted into a refused one                                                      |
+| SV-58 | The view MUST stop reading when nothing has changed and nobody has touched it for an hour, until it is touched or comes back on screen          |
+| SV-59 | One click on **Discuss in chat** MUST send one message                                                                                          |
+| SV-60 | The view MUST NOT say that a message to the conversation was sent or approved                                                                   |
 
 ## 7. Worked examples
 
@@ -390,17 +390,17 @@ It loads nothing from the network and declares no outside address, so the host's
 
 ## 8. Alternatives considered
 
-| Alternative                                              | For                                                                                | Why not                                                                                                                                                                 |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A1. Do nothing, and open Kiro Web                        | It exists, shows everything and takes input                                        | It is a browser signed in to one Kiro account, while each assistant has its own. It knows nothing of links, waits and the prompt queue, which only kiro-remote has       |
-| A2. Attach the view to `kiro_get_session` and `kiro_launch_session` | No new tool for the model, and the card comes by itself               | A card for every check in a loop, and with Tasks an empty card until the turn is over (5.1)                                                                              |
-| A3. Let the view read with `kiro_wait_for_events` and `types` | No second new tool, no change to the reads behind it, and nothing hidden      | Ten times the bytes, growing with tool output. No turn records, so who started a turn and whether it ended are guesses. A Lambda held for each open view (5.3). |
-| A4. A web page on kiro-remote's own host                 | Works with any client and on any screen, and could notify                          | It needs a browser session next to the OAuth facade, and the person leaves the conversation. Worth its own design if G1 matters outside Claude                           |
-| A5. Put a summary in `kiro_get_session` and let the model tell it | Works in every client                                                     | Costs a model turn for every look, which is what G1 is against                                                                                                           |
-| A6. A read-only view                                     | A bug in the view cannot change a session, and nothing depends on issues `s2e11hq8` and `jntc4zjb` | It leaves the detour through the model for everything the person wants to say or do. The first draft proposed it, and it was judged too little to be useful               |
-| A7. List the tools for every client                      | Also reaches hosts on the 2025 protocol                                            | Every agent pays for a tool that opens nothing (5.2). The simpler fallback for such a host                                                                       |
-| A8. Remember a 2025 client in a signed session id        | Reaches those hosts and spares every other client                                  | `/mcp` has no sessions today, and the SDK's stateless handling may not allow one. Untested. The other fallback for such a host                                                    |
-| A9. Give the view action tools of its own                 | A button is answered at once in every host, and the logs show what a view did      | Three more tools to build and keep alike, for a host that has not been seen. In Claude's desktop app the tools that exist answer at once, and SV-55 covers the rest (5.5) |
+| Alternative                                                         | For                                                                                                | Why not                                                                                                                                                                   |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1. Do nothing, and open Kiro Web                                   | It exists, shows everything and takes input                                                        | It is a browser signed in to one Kiro account, while each assistant has its own. It knows nothing of links, waits and the prompt queue, which only kiro-remote has        |
+| A2. Attach the view to `kiro_get_session` and `kiro_launch_session` | No new tool for the model, and the card comes by itself                                            | A card for every check in a loop, and with Tasks an empty card until the turn is over (5.1)                                                                               |
+| A3. Let the view read with `kiro_wait_for_events` and `types`       | No second new tool, no change to the reads behind it, and nothing hidden                           | Ten times the bytes, growing with tool output. No turn records, so who started a turn and whether it ended are guesses. A Lambda held for each open view (5.3).           |
+| A4. A web page on kiro-remote's own host                            | Works with any client and on any screen, and could notify                                          | It needs a browser session next to the OAuth facade, and the person leaves the conversation. Worth its own design if G1 matters outside Claude                            |
+| A5. Put a summary in `kiro_get_session` and let the model tell it   | Works in every client                                                                              | Costs a model turn for every look, which is what G1 is against                                                                                                            |
+| A6. A read-only view                                                | A bug in the view cannot change a session, and nothing depends on issues `s2e11hq8` and `jntc4zjb` | It leaves the detour through the model for everything the person wants to say or do. The first draft proposed it, and it was judged too little to be useful               |
+| A7. List the tools for every client                                 | Also reaches hosts on the 2025 protocol                                                            | Every agent pays for a tool that opens nothing (5.2). The simpler fallback for such a host                                                                                |
+| A8. Remember a 2025 client in a signed session id                   | Reaches those hosts and spares every other client                                                  | `/mcp` has no sessions today, and the SDK's stateless handling may not allow one. Untested. The other fallback for such a host                                            |
+| A9. Give the view action tools of its own                           | A button is answered at once in every host, and the logs show what a view did                      | Three more tools to build and keep alike, for a host that has not been seen. In Claude's desktop app the tools that exist answer at once, and SV-55 covers the rest (5.5) |
 
 ## 9. Cross-cutting concerns
 
