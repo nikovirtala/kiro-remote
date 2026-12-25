@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQDWV8CDW3NGFHDKZWGHCEH
+subject: r2acev4j
+type: closed
+at: 2026-12-25T20:22:22Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Merged in #63. Every rule of section 5.5 (what counts as the effect, one click one effect, when the answer is lost) is a test in packages/mcp/test/view-actions-{rules,words,random}.test.ts; 50 rules broken by hand were each caught. The worked examples of section 7 about a follow-up and a delete run as sequences of clicks, answers and reads in view-actions-examples.test.ts. The functions use no DOM, clock or random source: view-actions-purity.test.ts checks the imports and the globals."
+data:
+  resolution: done
