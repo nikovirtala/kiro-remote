@@ -1,0 +1,1321 @@
+{
+  "_note": "SYNTHETIC: the measured session of docs/design/session-views.md (section 5.3 and section 7, 'The measured session'), rebuilt from the event shapes in audit-turn-no-pr.redacted.json without any recorded data. One turn of 47 events: two fetches, three commands (the first failed), one text, and the session's settings written four times.",
+  "sessionId": "S1",
+  "turnId": "T1",
+  "events": [
+    {
+      "seq": 1,
+      "turnId": null,
+      "ts": "2026-11-26T12:00:00.100Z",
+      "type": "commands.changed",
+      "rawType": "available_commands_update",
+      "replay": false,
+      "payload": {
+        "commands": [
+          {
+            "name": "compact",
+            "description": "Compact the conversation"
+          }
+        ],
+        "type": "commands.changed",
+        "sessionId": "S1",
+        "turnId": null,
+        "replay": false,
+        "rawType": "available_commands_update"
+      }
+    },
+    {
+      "seq": 2,
+      "turnId": null,
+      "ts": "2026-11-26T12:00:00.200Z",
+      "type": "config.changed",
+      "rawType": "config_option_update",
+      "replay": false,
+      "payload": {
+        "payload": {
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "currentValue": "auto",
+              "options": [
+                {
+                  "value": "auto",
+                  "name": "Auto"
+                },
+                {
+                  "value": "claude-sonnet",
+                  "name": "Claude Sonnet"
+                }
+              ]
+            },
+            {
+              "id": "effort",
+              "name": "Effort",
+              "currentValue": "medium",
+              "options": [
+                {
+                  "value": "low"
+                },
+                {
+                  "value": "medium"
+                },
+                {
+                  "value": "high"
+                }
+              ]
+            }
+          ],
+          "sessionUpdate": "config_option_update"
+        },
+        "type": "config.changed",
+        "sessionId": "S1",
+        "turnId": null,
+        "replay": false,
+        "rawType": "config_option_update"
+      }
+    },
+    {
+      "seq": 3,
+      "turnId": null,
+      "ts": "2026-11-26T12:00:00.300Z",
+      "type": "mode.changed",
+      "rawType": "current_mode_update",
+      "replay": false,
+      "payload": {
+        "modeId": "vibe",
+        "type": "mode.changed",
+        "sessionId": "S1",
+        "turnId": null,
+        "replay": false,
+        "rawType": "current_mode_update"
+      }
+    },
+    {
+      "seq": 4,
+      "turnId": null,
+      "ts": "2026-11-26T12:00:00.400Z",
+      "type": "config.changed",
+      "rawType": "config_option_update",
+      "replay": false,
+      "payload": {
+        "payload": {
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "currentValue": "auto",
+              "options": [
+                {
+                  "value": "auto",
+                  "name": "Auto"
+                },
+                {
+                  "value": "claude-sonnet",
+                  "name": "Claude Sonnet"
+                }
+              ]
+            },
+            {
+              "id": "effort",
+              "name": "Effort",
+              "currentValue": "medium",
+              "options": [
+                {
+                  "value": "low"
+                },
+                {
+                  "value": "medium"
+                },
+                {
+                  "value": "high"
+                }
+              ]
+            }
+          ],
+          "sessionUpdate": "config_option_update"
+        },
+        "type": "config.changed",
+        "sessionId": "S1",
+        "turnId": null,
+        "replay": false,
+        "rawType": "config_option_update"
+      }
+    },
+    {
+      "seq": 5,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:00.500Z",
+      "type": "user.message",
+      "rawType": "user_message_chunk",
+      "replay": false,
+      "payload": {
+        "content": {
+          "type": "text",
+          "text": "Read the notes and fix what they list."
+        },
+        "type": "user.message",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "user_message_chunk"
+      }
+    },
+    {
+      "seq": 6,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:00.600Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 1200,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 7,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:01.000Z",
+      "type": "thought.chunk",
+      "rawType": "agent_thought_chunk",
+      "replay": false,
+      "payload": {
+        "content": {
+          "type": "text",
+          "text": "I will read the notes first."
+        },
+        "type": "thought.chunk",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "agent_thought_chunk"
+      }
+    },
+    {
+      "seq": 8,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:01.100Z",
+      "type": "tool.call",
+      "rawType": "tool_call",
+      "replay": false,
+      "payload": {
+        "toolCallId": "fetch_01",
+        "title": "Fetch",
+        "status": "pending",
+        "payload": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "fetch_01",
+          "title": "Fetch",
+          "kind": "fetch",
+          "status": "pending",
+          "rawInput": {
+            "url": "https://notes.example.com/a.md"
+          }
+        },
+        "type": "tool.call",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call"
+      }
+    },
+    {
+      "seq": 9,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:01.200Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "fetch_01",
+        "status": "in_progress",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "fetch_01",
+          "status": "in_progress",
+          "rawInput": {
+            "url": "https://notes.example.com/a.md"
+          }
+        },
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 10,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:01.300Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "fetch_01",
+        "status": "completed",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "fetch_01",
+          "status": "completed",
+          "rawInput": {
+            "url": "https://notes.example.com/a.md"
+          },
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "# Notes A\n- check the repository\n"
+              }
+            }
+          ],
+          "rawOutput": {
+            "output": "# Notes A\n- check the repository\n"
+          }
+        },
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 11,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:01.400Z",
+      "type": "tool.call",
+      "rawType": "tool_call",
+      "replay": false,
+      "payload": {
+        "toolCallId": "fetch_02",
+        "title": "Fetch",
+        "status": "pending",
+        "payload": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "fetch_02",
+          "title": "Fetch",
+          "kind": "fetch",
+          "status": "pending",
+          "rawInput": {
+            "url": "https://notes.example.com/b.md"
+          }
+        },
+        "type": "tool.call",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call"
+      }
+    },
+    {
+      "seq": 12,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:01.500Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "fetch_02",
+        "status": "in_progress",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "fetch_02",
+          "status": "in_progress",
+          "rawInput": {
+            "url": "https://notes.example.com/b.md"
+          }
+        },
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 13,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:01.600Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "fetch_02",
+        "status": "completed",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "fetch_02",
+          "status": "completed",
+          "rawInput": {
+            "url": "https://notes.example.com/b.md"
+          },
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "# Notes B\n- open a pull request\n"
+              }
+            }
+          ],
+          "rawOutput": {
+            "output": "# Notes B\n- open a pull request\n"
+          }
+        },
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 14,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:02.000Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 2400,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 15,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:02.100Z",
+      "type": "thought.chunk",
+      "rawType": "agent_thought_chunk",
+      "replay": false,
+      "payload": {
+        "content": {
+          "type": "text",
+          "text": "Now look at the workspace."
+        },
+        "type": "thought.chunk",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "agent_thought_chunk"
+      }
+    },
+    {
+      "seq": 16,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:02.200Z",
+      "type": "tool.call",
+      "rawType": "tool_call",
+      "replay": false,
+      "payload": {
+        "toolCallId": "run_command_01",
+        "title": "Run Command",
+        "status": "pending",
+        "payload": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "run_command_01",
+          "title": "Run Command",
+          "kind": "execute",
+          "status": "pending",
+          "rawInput": {
+            "command": "cd /projects/sandbox/app && git status --short",
+            "run_in_background": false
+          }
+        },
+        "type": "tool.call",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call"
+      }
+    },
+    {
+      "seq": 17,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:02.300Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "run_command_01",
+        "status": "in_progress",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "run_command_01",
+          "status": "in_progress",
+          "rawInput": {
+            "command": "cd /projects/sandbox/app && git status --short",
+            "run_in_background": false
+          },
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": ""
+              }
+            }
+          ],
+          "rawOutput": {
+            "output": ""
+          }
+        },
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 18,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:02.400Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "run_command_01",
+        "status": "in_progress",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "run_command_01",
+          "status": "in_progress",
+          "rawInput": {
+            "command": "cd /projects/sandbox/app && git status --short",
+            "run_in_background": false
+          },
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "bash: cd: /projects/sandbox/app: No such file or directory\n"
+              }
+            }
+          ],
+          "rawOutput": {
+            "output": "bash: cd: /projects/sandbox/app: No such file or directory\n"
+          }
+        },
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 19,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:02.500Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "run_command_01",
+        "status": "failed",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "run_command_01",
+          "status": "failed",
+          "rawInput": {
+            "command": "cd /projects/sandbox/app && git status --short",
+            "run_in_background": false
+          },
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "exit 1"
+              }
+            }
+          ],
+          "rawOutput": {
+            "output": "exit 1"
+          },
+          "_meta": {
+            "kiro": {
+              "failureReason": "error"
+            }
+          }
+        },
+        "failureReason": "error",
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 20,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:02.600Z",
+      "type": "thought.chunk",
+      "rawType": "agent_thought_chunk",
+      "replay": false,
+      "payload": {
+        "content": {
+          "type": "text",
+          "text": "The path is missing. List the sandbox."
+        },
+        "type": "thought.chunk",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "agent_thought_chunk"
+      }
+    },
+    {
+      "seq": 21,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:03.000Z",
+      "type": "tool.call",
+      "rawType": "tool_call",
+      "replay": false,
+      "payload": {
+        "toolCallId": "run_command_02",
+        "title": "Run Command",
+        "status": "pending",
+        "payload": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "run_command_02",
+          "title": "Run Command",
+          "kind": "execute",
+          "status": "pending",
+          "rawInput": {
+            "command": "ls -la /projects/sandbox",
+            "run_in_background": false
+          }
+        },
+        "type": "tool.call",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call"
+      }
+    },
+    {
+      "seq": 22,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:03.100Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "run_command_02",
+        "status": "in_progress",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "run_command_02",
+          "status": "in_progress",
+          "rawInput": {
+            "command": "ls -la /projects/sandbox",
+            "run_in_background": false
+          },
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": ""
+              }
+            }
+          ],
+          "rawOutput": {
+            "output": ""
+          }
+        },
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 23,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:03.200Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "run_command_02",
+        "status": "in_progress",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "run_command_02",
+          "status": "in_progress",
+          "rawInput": {
+            "command": "ls -la /projects/sandbox",
+            "run_in_background": false
+          },
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "total 0\n"
+              }
+            }
+          ],
+          "rawOutput": {
+            "output": "total 0\n"
+          }
+        },
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 24,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:03.300Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "run_command_02",
+        "status": "completed",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "run_command_02",
+          "status": "completed",
+          "rawInput": {
+            "command": "ls -la /projects/sandbox",
+            "run_in_background": false
+          },
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "total 0\n"
+              }
+            }
+          ],
+          "rawOutput": {
+            "output": "total 0\n"
+          }
+        },
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 25,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:03.400Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3100,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 26,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:03.500Z",
+      "type": "thought.chunk",
+      "rawType": "agent_thought_chunk",
+      "replay": false,
+      "payload": {
+        "content": {
+          "type": "text",
+          "text": "Check for any git checkout."
+        },
+        "type": "thought.chunk",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "agent_thought_chunk"
+      }
+    },
+    {
+      "seq": 27,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:03.600Z",
+      "type": "tool.call",
+      "rawType": "tool_call",
+      "replay": false,
+      "payload": {
+        "toolCallId": "run_command_03",
+        "title": "Run Command",
+        "status": "pending",
+        "payload": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "run_command_03",
+          "title": "Run Command",
+          "kind": "execute",
+          "status": "pending",
+          "rawInput": {
+            "command": "find /projects -maxdepth 3 -name .git -type d",
+            "run_in_background": false
+          }
+        },
+        "type": "tool.call",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call"
+      }
+    },
+    {
+      "seq": 28,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:04.000Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "run_command_03",
+        "status": "in_progress",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "run_command_03",
+          "status": "in_progress",
+          "rawInput": {
+            "command": "find /projects -maxdepth 3 -name .git -type d",
+            "run_in_background": false
+          },
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": ""
+              }
+            }
+          ],
+          "rawOutput": {
+            "output": ""
+          }
+        },
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 29,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:04.100Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "run_command_03",
+        "status": "in_progress",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "run_command_03",
+          "status": "in_progress",
+          "rawInput": {
+            "command": "find /projects -maxdepth 3 -name .git -type d",
+            "run_in_background": false
+          },
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": ""
+              }
+            }
+          ],
+          "rawOutput": {
+            "output": ""
+          }
+        },
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 30,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:04.200Z",
+      "type": "tool.update",
+      "rawType": "tool_call_update",
+      "replay": false,
+      "payload": {
+        "toolCallId": "run_command_03",
+        "status": "completed",
+        "payload": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "run_command_03",
+          "status": "completed",
+          "rawInput": {
+            "command": "find /projects -maxdepth 3 -name .git -type d",
+            "run_in_background": false
+          },
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": ""
+              }
+            }
+          ],
+          "rawOutput": {
+            "output": ""
+          }
+        },
+        "type": "tool.update",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "tool_call_update"
+      }
+    },
+    {
+      "seq": 31,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:04.300Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3500,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 32,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:04.400Z",
+      "type": "thought.chunk",
+      "rawType": "agent_thought_chunk",
+      "replay": false,
+      "payload": {
+        "content": {
+          "type": "text",
+          "text": "There is no repository to work in."
+        },
+        "type": "thought.chunk",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "agent_thought_chunk"
+      }
+    },
+    {
+      "seq": 33,
+      "turnId": null,
+      "ts": "2026-11-26T12:00:04.500Z",
+      "type": "config.changed",
+      "rawType": "config_option_update",
+      "replay": false,
+      "payload": {
+        "payload": {
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "currentValue": "auto",
+              "options": [
+                {
+                  "value": "auto",
+                  "name": "Auto"
+                },
+                {
+                  "value": "claude-sonnet",
+                  "name": "Claude Sonnet"
+                }
+              ]
+            },
+            {
+              "id": "effort",
+              "name": "Effort",
+              "currentValue": "medium",
+              "options": [
+                {
+                  "value": "low"
+                },
+                {
+                  "value": "medium"
+                },
+                {
+                  "value": "high"
+                }
+              ]
+            }
+          ],
+          "sessionUpdate": "config_option_update"
+        },
+        "type": "config.changed",
+        "sessionId": "S1",
+        "turnId": null,
+        "replay": false,
+        "rawType": "config_option_update"
+      }
+    },
+    {
+      "seq": 34,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:04.600Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3600,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 35,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:05.000Z",
+      "type": "message.chunk",
+      "rawType": "agent_message_chunk",
+      "replay": false,
+      "payload": {
+        "content": {
+          "type": "text",
+          "text": "I found no repository in the sandbox, so there is nothing to change. The notes ask for a repository check and a pull request, and both need a checkout."
+        },
+        "type": "message.chunk",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "agent_message_chunk"
+      }
+    },
+    {
+      "seq": 36,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:05.100Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3636,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 37,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:05.200Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3637,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 38,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:05.300Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3638,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 39,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:05.400Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3639,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 40,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:05.500Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3640,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 41,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:05.600Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3641,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 42,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:06.000Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3642,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 43,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:06.100Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3643,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 44,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:06.200Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3644,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 45,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:06.300Z",
+      "type": "session.info",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "kind": "context_usage",
+        "payload": {
+          "used": 3645,
+          "sessionUpdate": "session_info_update"
+        },
+        "type": "session.info",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    },
+    {
+      "seq": 46,
+      "turnId": null,
+      "ts": "2026-11-26T12:00:06.400Z",
+      "type": "config.changed",
+      "rawType": "config_option_update",
+      "replay": false,
+      "payload": {
+        "payload": {
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "currentValue": "auto",
+              "options": [
+                {
+                  "value": "auto",
+                  "name": "Auto"
+                },
+                {
+                  "value": "claude-sonnet",
+                  "name": "Claude Sonnet"
+                }
+              ]
+            },
+            {
+              "id": "effort",
+              "name": "Effort",
+              "currentValue": "medium",
+              "options": [
+                {
+                  "value": "low"
+                },
+                {
+                  "value": "medium"
+                },
+                {
+                  "value": "high"
+                }
+              ]
+            }
+          ],
+          "sessionUpdate": "config_option_update"
+        },
+        "type": "config.changed",
+        "sessionId": "S1",
+        "turnId": null,
+        "replay": false,
+        "rawType": "config_option_update"
+      }
+    },
+    {
+      "seq": 47,
+      "turnId": "T1",
+      "ts": "2026-11-26T12:00:06.500Z",
+      "type": "turn.completed",
+      "rawType": "session_info_update",
+      "replay": false,
+      "payload": {
+        "stopReason": "end_turn",
+        "payload": {
+          "sessionUpdate": "session_info_update",
+          "status": "end_turn",
+          "_meta": {
+            "kiro": {
+              "kind": "turn_completion"
+            }
+          }
+        },
+        "type": "turn.completed",
+        "sessionId": "S1",
+        "turnId": "T1",
+        "replay": false,
+        "rawType": "session_info_update"
+      }
+    }
+  ]
+}

@@ -16,6 +16,8 @@
  */
 
 import type {
+  ClientActivity,
+  ClientActivityArgs,
   ClientCapabilities,
   ClientEventsPage,
   ClientLink,
@@ -36,6 +38,7 @@ import {
   type IdempotentRun,
   type Principal,
   type Repository,
+  readActivity,
   readEvents,
   type ServiceDeps,
   adoptSession as svcAdopt,
@@ -270,6 +273,14 @@ export class InProcessClient implements KiroRemoteClient {
     // Same long-poll as GET /v1/sessions/{id}/events; ownership is enforced on
     // every read (hides existence on 404).
     return readEvents(this.service, principal, sessionId, args);
+  }
+
+  async getActivity(
+    principal: Principal,
+    sessionId: string,
+    args: ClientActivityArgs,
+  ): Promise<ClientActivity> {
+    return readActivity(this.service, principal, sessionId, args);
   }
 
   async listPermissions(

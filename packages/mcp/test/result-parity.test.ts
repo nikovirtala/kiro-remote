@@ -11,14 +11,24 @@
  * structured content; a text block that is prose must be the value of one of its
  * string fields. The rule is run over every tool (tools.ts outcomes through
  * callTool) and over every result the Tasks module builds.
+ *
+ * The activity read of the session view has no tool yet: both clients are checked to answer it
+ * the same, the in-process one and the HTTP one over the real REST route on the same table.
  */
 
+import {
+  type ApiContext,
+  type ClientActivity,
+  NoopObservability,
+  route,
+} from "@nikovirtala/kiro-remote-api";
 import { describe, expect, it } from "vitest";
+import { HttpClient, HttpClientError } from "../src/http-client.ts";
 import { callTool } from "../src/server.ts";
 import { completedResult, TurnTaskStore } from "../src/tasks/index.ts";
 import { TOOL_NAMES } from "../src/tools.ts";
 import { buildInProcess, type InProcHarness } from "./helpers.ts";
-import { NOW, P, putTurn, taskIdFor } from "./tasks-fixtures.ts";
+import { failQueued, NOW, OTHER, P, putTurn, taskIdFor } from "./tasks-fixtures.ts";
 
 interface Result {
   content?: ReadonlyArray<{ type: string; text?: string }>;
@@ -210,5 +220,147 @@ describe("every result the Tasks module builds", () => {
     // Printed by vitest's reporter; keeps the list in the output.
     console.log(`rule held for ${checked.length} results:\n${checked.join("\n")}`);
     expect(checked.length).toBeGreaterThanOrEqual(TOOL_NAMES.length + 2);
+  });
+});
+
+/* ------------------------- the activity read, both clients ------------------------- */
+
+const RESOURCE = "https://kiro.example.com/mcp";
+
+/** A bearer token the stub verifier below reads back (no signature: this never leaves the test). */
+function tokenFor(sub: string): string {
+  const claims = {
+    sub,
+    token_use: "access",
+    client_id: "cli-client",
+    scope: ["sessions:read", "sessions:write", "sessions:delete"]
+      .map((s) => `${RESOURCE}/${s}`)
+      .join(" "),
+    iss: "https://cognito.example.com",
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  };
+  return `json:${Buffer.from(JSON.stringify(claims)).toString("base64")}`;
+}
+
+/** The HTTP client over the real router, on the same repository as the in-process client. */
+function httpOver(h: InProcHarness, sub: string): HttpClient {
+  const ctx = {
+    service: { repo: h.repo, queue: h.queue, allowedRepos: ["*/*"] },
+    repo: h.repo,
+    auth: {
+      verifier: {
+        async verify(token: string) {
+          return JSON.parse(Buffer.from(token.slice(5), "base64").toString("utf8"));
+        },
+      },
+      allowedClientIds: ["cli-client"],
+      resourceIdentifier: RESOURCE,
+    },
+    resourceMetadataUrl: "https://kiro.example.com/.well-known/oauth-protected-resource/mcp",
+    kiroCliVersion: async () => "1.2.3",
+    publicBaseUrl: "https://kiro.example.com",
+    obs: new NoopObservability(),
+  } as unknown as ApiContext;
+  return new HttpClient({
+    baseUrl: "https://kiro.example.com",
+    tokens: { accessToken: async () => tokenFor(sub) },
+    fetch: async (url, init) => {
+      const u = new URL(url);
+      // API Gateway joins a repeated query parameter's values with commas.
+      const query: Record<string, string> = {};
+      for (const [k, v] of u.searchParams) query[k] = query[k] ? `${query[k]},${v}` : v;
+      const res = await route(ctx, {
+        method: init.method,
+        path: u.pathname,
+        query,
+        headers: init.headers,
+        params: {},
+        host: u.host,
+      });
+      return { status: res.status, text: async () => res.body };
+    },
+  });
+}
+
+describe("the activity read: both clients answer the same", () => {
+  async function scene(): Promise<InProcHarness> {
+    const h = buildInProcess();
+    h.seedSession({ id: "s1", status: "running", activeTurnId: "t2", eventSeq: 5 });
+    h.seedSession({ id: "s2", status: "deleted", eventSeq: 3 });
+    await putTurn(h, "s1", "t1", "completed");
+    await putTurn(h, "s1", "t2", "running");
+    await putTurn(h, "s2", "t9", "running");
+    const tool = (id: string, status: string, raw: Record<string, unknown> = {}) => ({
+      type: status === "pending" ? "tool.call" : "tool.update",
+      payload: {
+        toolCallId: id,
+        status,
+        ...(status === "pending" ? { title: "Run Command" } : {}),
+        payload: raw,
+      },
+    });
+    h.seedEvent("s1", 1, {
+      turnId: "t1",
+      payload: { content: { type: "text", text: 'said "this"\n' } },
+    });
+    h.seedEvent("s1", 2, {
+      turnId: "t2",
+      ...tool("tc1", "pending", { rawInput: { command: "make test" } }),
+    });
+    h.seedEvent("s1", 3, {
+      turnId: "t2",
+      type: "turn.failed",
+      payload: { payload: { error: "cancel refused" } },
+    });
+    h.seedEvent("s1", 4, { turnId: "t2", ...tool("tc1", "failed") });
+    h.seedEvent("s1", 5, { turnId: "t2", type: "session.info", payload: {} });
+    await h.repo.putQueuedPrompt({ sessionId: "s1", id: "q1", prompt: "next, please" });
+    await h.repo.putQueuedPrompt({ sessionId: "s1", id: "q2", prompt: "and then this" });
+    failQueued(h, "s1", "q2", "not_sent");
+    return h;
+  }
+
+  const CASES: Array<[string, string, { after?: number; turns?: string[] }]> = [
+    ["the latest", "s1", {}],
+    ["from a cursor", "s1", { after: 2 }],
+    ["at the end, with turns asked for", "s1", { after: 5, turns: ["t1", "q1"] }],
+    ["the owner's deleted session", "s2", { turns: ["t9"] }],
+  ];
+
+  it.each(CASES)("%s", async (_name, sessionId, args) => {
+    const h = await scene();
+    const inProcess = await h.client.getActivity(P, sessionId, args);
+    const overHttp = await httpOver(h, P.sub).getActivity(P, sessionId, args);
+    expect(overHttp).toEqual(inProcess);
+    expect(inProcess.session.status).toBe(sessionId === "s1" ? "running" : "deleted");
+  });
+
+  it("the running turn stays running though a refused cancel wrote turn.failed", async () => {
+    const h = await scene();
+    const a: ClientActivity = await h.client.getActivity(P, "s1", {});
+    expect(a.turns.find((t) => t.id === "t2")).toMatchObject({ status: "running", reason: null });
+    expect(a.queue).toEqual({
+      items: [
+        expect.objectContaining({ turnId: "q1", status: "queued", asked: "next, please" }),
+        expect.objectContaining({ turnId: "q2", status: "failed", reason: "not_sent" }),
+      ],
+      omitted: 0,
+    });
+  });
+
+  it("another login and a missing session: not found from both, alike", async () => {
+    const h = await scene();
+    const http = httpOver(h, OTHER.sub);
+    for (const [who, id] of [
+      [OTHER, "s1"],
+      [OTHER, "s2"],
+      [P, "nope"],
+    ] as const) {
+      await expect(h.client.getActivity(who, id, {})).rejects.toThrow(`session not found: ${id}`);
+      const viaHttp = who === P ? httpOver(h, P.sub) : http;
+      const err = await viaHttp.getActivity(who, id, {}).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(HttpClientError);
+      expect((err as HttpClientError).status).toBe(404);
+    }
   });
 });

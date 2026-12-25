@@ -39,6 +39,7 @@ delete needs `sessions:delete`. A session is visible only to its creator's sub.
 | GET    | `/v1/sessions/{id}/state`                                 | The session's `{ id, status, updatedAt }`, a deleted session included: what a delete task reads. **404** for a missing session and for another user's alike.                                                                                                                                                                                                                                     |
 | GET    | `/v1/sessions/{id}/waits/{owner}/{repo}/{n}/state?since=` | Where the session's wait for the PR stands, a deleted session included: `{ sessionId, pr, sessionStatus, waiting, wake }`, the wake created at or after `since` (ISO-8601, the wait's `createdAt`). What a wait task reads. **404** for a missing session and for another user's alike.                                                                                                          |
 | GET    | `/v1/sessions/{id}/events`                                | Long-poll the event log. Query: `after=<seq>`, `wait=<0..20s>`, `types`. Returns `{ events, nextCursor, turnStatus }`.                                                                                                                                                                                                                                                                           |
+| GET    | `/v1/sessions/{id}/activity`                              | What the session view reads: steps, texts, turns, queue, status and a cursor, in one bounded read that does not wait. Query: `after=<seq>`, `turns` (repeat it). The owner's deleted session included. See [the session view's read](#the-session-views-read).                                                                                                                                   |
 | POST   | `/v1/sessions/{id}/cancel`                                | Cancel the active turn.                                                                                                                                                                                                                                                                                                                                                                          |
 | GET    | `/v1/sessions/{id}/permissions`                           | List permission requests. Query: `status=pending`.                                                                                                                                                                                                                                                                                                                                               |
 | POST   | `/v1/sessions/{id}/permissions/{requestId}`               | Answer a permission. Body `{ optionId, consent? }`. 422 if `optionId` was not offered.                                                                                                                                                                                                                                                                                                           |
@@ -248,6 +249,42 @@ stateDiagram-v2
   and keeps that status, reason and end time.
 - `awaiting_permission` is part of the schema, but cloud turns never ask for
   permission, so a cloud session never enters it.
+
+## The session view's read
+
+`GET /v1/sessions/{id}/activity` serves the session view, the card an MCP Apps host shows for a
+Kiro session ([design](./design/session-views.md), section 5.3). The stdio MCP client reads it
+through this route, and the API's own `/mcp` reads the same function in process. It answers
+`{ session, rows, turns, queue, nextCursor, more, earlier }`:
+
+- `session`: `{ status, deleting }`. `deleting` is `false` until a session can be marked as being
+  deleted.
+- `rows`: what happened, in order. A `step` (from `tool.call` and `tool.update`) has the tool
+  call's `id`, `title`, Kiro's `status` and the first 200 characters of its `command`; a step that
+  changes is sent again with the same `id`, and an empty `title` or `status` means that the events
+  of this answer did not say it. A `said` row is the text of one `message.chunk`. Thoughts and all
+  other events are left out.
+- `turns`: each turn that an event of this answer names, the active turn, and those given in
+  `turns`, with `status` and `reason` from the turn's record (or the queue while it has none),
+  `startedBy` (`person` or `github`) and the first 200 characters of what it was `asked`. A
+  `turn.failed` event never ends a turn here: a refused cancel writes one while the turn goes on.
+- `queue`: the prompts still waiting and those that failed in the queue, oldest first, with
+  `omitted`, how many were left out.
+- `nextCursor`, `more` (there are later events: read again at once) and `earlier` (without
+  `after` the answer starts 200 events before the session's last one, and events came before).
+  The cursor can wait for a missing event: an event that took its number before a later one but
+  is stored after it holds `nextCursor` before it, with `more` false, until it is there or the
+  later event is 20 seconds old.
+
+One answer covers at most 200 events, 50 turns, 50 queued prompts and 120,000 characters,
+counted as an MCP result sends it (as `structuredContent` and again as JSON text). It ends before
+the first event that does not fit, and says `more`. A single text over the limit by itself is cut
+and marked `cut: true`.
+
+Unlike the other session routes, this one answers for **your own deleted session**: `status` is
+`deleted`, `rows` is empty and the turns asked for say how the deletion left them, so the view
+can tell you the session was deleted. A missing session and another user's, deleted or not, are
+the same **404**.
 
 ## Unauthenticated discovery / facade endpoints (host root, not under `/v1`)
 

@@ -55,6 +55,7 @@ describe("operation scopes match authorize()'s action->scope mapping", () => {
     getSessionState: "read",
     getWaitState: "read",
     getEvents: "read",
+    getActivity: "read",
     cancelTurn: "cancel",
     listPermissions: "read",
     answerPermission: "answerPermission",

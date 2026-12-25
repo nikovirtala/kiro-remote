@@ -10,6 +10,8 @@
  */
 
 import type {
+  ClientActivity,
+  ClientActivityArgs,
   ClientCapabilities,
   ClientEventsPage,
   ClientLink,
@@ -305,6 +307,23 @@ export class HttpClient implements KiroRemoteClient {
       "GET",
       `/sessions/${encodeURIComponent(sessionId)}/events${q}`,
     )) as ClientEventsPage;
+  }
+
+  async getActivity(
+    _principal: Principal,
+    sessionId: string,
+    args: ClientActivityArgs,
+  ): Promise<ClientActivity> {
+    // `turns` is repeated, one parameter per turn id.
+    const parts = [
+      ...(args.after !== undefined ? [`after=${args.after}`] : []),
+      ...(args.turns ?? []).map((t) => `turns=${encodeURIComponent(t)}`),
+    ];
+    const q = parts.length > 0 ? `?${parts.join("&")}` : "";
+    return (await this.request(
+      "GET",
+      `/sessions/${encodeURIComponent(sessionId)}/activity${q}`,
+    )) as ClientActivity;
   }
 
   async listPermissions(

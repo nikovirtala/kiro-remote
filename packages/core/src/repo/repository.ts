@@ -78,6 +78,7 @@ import {
   WAIT_PREFIX,
   waitSk,
 } from "./keys.ts";
+import { firstChars, PROMPT_HEAD_CHARS } from "./text.ts";
 import type {
   BaseTipItem,
   CapsItem,
@@ -249,6 +250,35 @@ export class Repository {
     await this.s3.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: serialized }));
     const pointer: S3Pointer = { s3: true, bucket: this.bucket, key, bytes };
     return pointer;
+  }
+
+  /** `promptHead` for a prompt that was spilled to S3 (nothing when it is kept inline). */
+  private headOf(stored: unknown, text: string): { promptHead?: string } {
+    return isS3Pointer(stored) ? { promptHead: firstChars(text) } : {};
+  }
+
+  /**
+   * The first characters of a stored prompt: what the row says when it is inline or has a
+   * `promptHead`, else a read of the start of the S3 object (a row from before `promptHead`).
+   */
+  async promptStart(row: { prompt: string | S3Pointer; promptHead?: string }): Promise<string> {
+    if (!isS3Pointer(row.prompt)) {
+      return firstChars(row.prompt);
+    }
+    if (row.promptHead !== undefined) {
+      return row.promptHead;
+    }
+    const res = await this.s3.send(
+      new GetObjectCommand({
+        Bucket: row.prompt.bucket,
+        Key: row.prompt.key,
+        // 200 characters are at most 800 bytes of UTF-8.
+        Range: `bytes=0-${PROMPT_HEAD_CHARS * 4 - 1}`,
+      }),
+    );
+    // A range can end inside a character: the decoder leaves U+FFFD there, which is dropped.
+    const body = (await res.Body?.transformToString()) ?? "";
+    return firstChars(body.replace(/\uFFFD+$/u, ""));
   }
 
   private async resolve(value: unknown): Promise<unknown> {
@@ -479,7 +509,12 @@ export class Repository {
       turn.prompt,
       INLINE_PROMPT_MAX_BYTES,
     );
-    await this.ddb.send(new PutCommand({ TableName: this.table, Item: { ...turn, prompt } }));
+    await this.ddb.send(
+      new PutCommand({
+        TableName: this.table,
+        Item: { ...turn, prompt, ...this.headOf(prompt, turn.prompt) },
+      }),
+    );
     const session = await this.getSession(turn.sessionId);
     if (!session || !isLockedStatus(session.status)) {
       return "written";
@@ -506,7 +541,60 @@ export class Repository {
     return { ...item, prompt: (await this.resolve(item.prompt)) as string };
   }
 
+  /**
+   * A turn row as the view needs it: what the row says and the start of its prompt, without
+   * reading the prompt from S3 unless the row predates `promptHead`.
+   */
+  async getTurnHead(
+    sessionId: string,
+    turnId: string,
+  ): Promise<(Omit<TurnItem, "prompt" | "promptHead"> & { asked: string }) | null> {
+    const res = await this.ddb.send(
+      new GetCommand({
+        TableName: this.table,
+        Key: { PK: sessionPk(sessionId), SK: turnSk(turnId) },
+      }),
+    );
+    const item = res.Item as TurnItem | undefined;
+    if (!item) {
+      return null;
+    }
+    const { prompt, promptHead: _head, ...rest } = item;
+    return { ...rest, asked: await this.promptStart(item) };
+  }
+
   /* -------------------------------- Events ------------------------------- */
+
+  /**
+   * At most `limit` events with seq > after, oldest first, as stored: a payload kept in S3 is still
+   * a pointer (see {@link resolveEventPayload}). `more` is DynamoDB's own marker that the page
+   * stopped before the end of the range, which is also true when the page ended at exactly `limit`.
+   */
+  async queryEventsPage(
+    sessionId: string,
+    after: number,
+    limit: number,
+  ): Promise<{ items: EventItem[]; more: boolean }> {
+    const res = await this.ddb.send(
+      new QueryCommand({
+        TableName: this.table,
+        KeyConditionExpression: "PK = :pk AND SK BETWEEN :from AND :to",
+        ExpressionAttributeValues: {
+          ":pk": sessionPk(sessionId),
+          ":from": eventSk(after + 1),
+          ":to": EVENT_SK_MAX,
+        },
+        Limit: limit,
+      }),
+    );
+    const items = (res.Items as EventItem[] | undefined) ?? [];
+    return { items, more: res.LastEvaluatedKey !== undefined };
+  }
+
+  /** The payload of an event read with {@link queryEventsPage}: the S3 object when it was spilled. */
+  async resolveEventPayload(payload: unknown): Promise<unknown> {
+    return this.resolve(payload);
+  }
 
   /**
    * Allocate the next sequence number from META.eventSeq via a conditional
@@ -1811,6 +1899,7 @@ export class Repository {
       id: args.id,
       sessionId: args.sessionId,
       prompt: prompt as QueuedPromptItem["prompt"],
+      ...this.headOf(prompt, args.prompt),
       status: args.claimed ? "delivered" : "queued",
       queuedAt: this.nowIso(),
       claimedAt: args.claimed ? this.nowIso() : null,

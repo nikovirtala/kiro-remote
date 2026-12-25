@@ -14,6 +14,7 @@
  */
 
 import {
+  ActivityQuerySchema,
   AdoptSessionSchema,
   AnswerPermissionSchema,
   adoptSession,
@@ -36,6 +37,7 @@ import {
   listUnmatchedDeliveries,
   type Principal,
   queuedPromptTurnStatus,
+  readActivity,
   readEvents,
   SessionNotFoundError,
   sendPrompt,
@@ -231,6 +233,25 @@ export async function getEvents(
   // so a long-poller knows when to stop.
   const page = await readEvents(ctx.service, principal, req.params.id, query);
   return jsonResponse(200, page);
+}
+
+/**
+ * GET /v1/sessions/{id}/activity?after=&turns=: what the session view shows of a session (rows,
+ * turns, queue, status, cursor), in one bounded read. Unlike the other session routes it answers
+ * for the caller's own deleted session, which the view must show as deleted; a missing session and
+ * another user's are the same 404.
+ */
+export async function getActivityRoute(
+  ctx: ApiContext,
+  req: HttpRequest,
+  principal: Principal,
+): Promise<HttpResponse> {
+  const query = ActivityQuerySchema.parse(normalizeActivityQuery(req.query));
+  const answer = await readActivity(ctx.service, principal, req.params.id, {
+    ...(query.after !== undefined ? { after: query.after } : {}),
+    ...(query.turns ? { turns: query.turns } : {}),
+  });
+  return jsonResponse(200, answer);
 }
 
 export async function listPermissions(
@@ -593,6 +614,15 @@ function parseJsonBody(req: HttpRequest): unknown {
 }
 
 /** API Gateway joins repeated query params with commas; split `types`. */
+/** `turns` repeats (API Gateway joins the values with commas) or is one comma-separated list. */
+function normalizeActivityQuery(query: Record<string, string>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...query };
+  if (typeof query.turns === "string") {
+    out.turns = query.turns.split(",").filter(Boolean);
+  }
+  return out;
+}
+
 function normalizeEventsQuery(query: Record<string, string>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...query };
   if (typeof query.types === "string" && query.types.length > 0) {

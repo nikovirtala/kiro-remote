@@ -83,6 +83,15 @@ launch, a `steer`, a `reject` and a `queue` command that arrives again after the
 queue's five minutes of deduplication. `packages/cdk/src/construct.test.ts` fails
 when the API function's timeout grows past the reservation.
 
+`packages/core/test/activity-emulator.test.ts` runs the same way
+(`KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-core test activity-emulator`)
+and covers the read behind the session view on the emulator's DynamoDB and S3: the measured
+session of the design (six rows, `nextCursor` 47, nothing more) in four DynamoDB reads and no S3
+read, a page of 200 events whose `more` comes from `LastEvaluatedKey`, a page that stops at 1 MB
+before 200 events without losing a text, an event stored after a later one that the cursor
+waits for instead of skipping, and the start of a prompt kept in S3 read from its row,
+or with one ranged `GetObject` for a row written before that start was kept.
+
 `packages/github/test/waits-emulator.test.ts` runs the same way, with a table and
 an SQS queue of its own, and covers the waits: the create-once conditional put, one
 query per session and per PR through GSI1, the delete that only one of two racing

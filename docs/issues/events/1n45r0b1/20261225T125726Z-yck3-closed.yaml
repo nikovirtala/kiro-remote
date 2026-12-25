@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAPME5BZ01A7WMEXJSSJYCK3
+subject: 1n45r0b1
+type: closed
+at: 2026-12-25T12:57:26Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Measured session: core/test/fixtures/measured-session.synthetic.json (47 events: two fetches, three commands of which the first failed, one text) gives six rows, nextCursor 47 and more false, in core/test/activity.test.ts and on the AWS Emulator in core/test/activity-emulator.test.ts. Every later text once and no answer over a limit: property tests over 40 seeded random logs read page by page from a random cursor with random page sizes and character limits, plus a log of 500 events on the real limits; every answer is at most 200 events, 50 turns, 50 queued prompts and 120,000 characters counted as sent (activityWireSize: the JSON plus the JSON as a string); on the emulator a page that stops at 1 MB before 200 events loses no text. Named tests: a refused cancel, a GitHub turn that failed before its first step, a turn between two reads (with and without rows), a turn asked for that ended, queued and failed prompts with omitted 20 of 70, the owner's deleted session (status deleted, no rows), another login and a missing session (same not found, also over REST), a text over the limit alone (cut and marked). Both clients: mcp/test/result-parity.test.ts runs the in-process client and the HTTP client over the real REST route on the same table and gets equal answers in four cases, and the same not found."
+data:
+  resolution: done

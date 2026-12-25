@@ -429,6 +429,7 @@ export class FakeKiro {
       getSessionState: unsupported,
       getWaitState: unsupported,
       getEvents: (_p, id, args) => wrap("getEvents", () => this.read(id, args.after)),
+      getActivity: unsupported,
       listPermissions: unsupported,
       cancelTurn: unsupported,
       answerPermission: unsupported,
