@@ -345,6 +345,23 @@ export interface RegisteredClientItem {
   ttl?: number;
 }
 
+/**
+ * The claim on an idempotency key while its call runs. A separate item (`SK` "R") from the stored
+ * result (`SK` "A"), so a version that does not know reservations never reads one as a response.
+ */
+export interface IdempotencyReservationItem {
+  PK: string; // IDEMP#<sub>#<key>
+  SK: "R";
+  /** Random token of the call that holds the key; storing the result and releasing need it. */
+  owner: string;
+  fingerprint: string;
+  /** Epoch milliseconds after which the call that took the key is dead and a retry may take over. */
+  expiresAt: number;
+  /** Ids the call mints (session, turn, command), kept for whoever takes the key over. */
+  ids: string[];
+  ttl: number;
+}
+
 export interface IdempotencyItem {
   PK: string; // IDEMP#<sub>#<key>
   SK: "A";

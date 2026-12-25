@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAPG97JAF8EYR24YA5NGE1Q4
+subject: kshvn7sk
+type: withdrawn
+at: 2026-12-25T11:44:50Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: The text said the reservation expires a minute after it runs out; it must live as long as a result, or a late retry loses the ids. Proposed again with that corrected.
+data: {}

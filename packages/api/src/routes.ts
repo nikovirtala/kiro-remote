@@ -61,11 +61,21 @@ import {
 } from "./http.ts";
 import {
   fingerprintRestRequest,
+  type IdempotencyOptions,
   optionalIdempotencyKey,
   requireIdempotencyKey,
   withIdempotency,
 } from "./idempotency.ts";
 import { CapabilityUnavailableError, PROBLEM_TYPE_BASE, UnprocessableError } from "./problem.ts";
+
+/** What {@link withIdempotency} needs from the context: the service's id source and sleep. */
+function idempotencyOptions(ctx: ApiContext, ids = 0): IdempotencyOptions {
+  return {
+    ids,
+    ...(ctx.service.newId ? { newId: ctx.service.newId } : {}),
+    ...(ctx.service.sleep ? { sleep: ctx.service.sleep } : {}),
+  };
+}
 
 /* -------------------------------------------------------------------------- */
 /* Capability gating                                                          */
@@ -260,13 +270,14 @@ export async function postLaunchSession(
     principal.sub,
     key,
     fingerprintRestRequest(req, body),
-    async () => {
-      const view = await launchSession(ctx.service, principal, body);
+    async (run) => {
+      const view = await launchSession(ctx.service, principal, body, run);
       // Launch enqueues a turn as part of its command; expose the launch path.
       ctx.obs.sessionLaunched("launch");
       ctx.obs.info("session launched", { sessionId: view.id });
       return acceptedResponse({ sessionId: view.id, turnId: view.firstTurnId });
     },
+    idempotencyOptions(ctx, 3),
   );
 }
 
@@ -282,12 +293,13 @@ export async function postAdoptSession(
     principal.sub,
     key,
     fingerprintRestRequest(req, body),
-    async () => {
-      const view = await adoptSession(ctx.service, principal, body);
+    async (run) => {
+      const view = await adoptSession(ctx.service, principal, body, run);
       ctx.obs.sessionLaunched("adopt");
       ctx.obs.info("session adopted", { sessionId: view.id });
       return acceptedResponse(view);
     },
+    idempotencyOptions(ctx, 2),
   );
 }
 
@@ -297,10 +309,17 @@ export async function deleteSessionRoute(
   principal: Principal,
 ): Promise<HttpResponse> {
   const key = requireIdempotencyKey(req);
-  return withIdempotency(ctx.repo, principal.sub, key, fingerprintRestRequest(req), async () => {
-    await deleteSession(ctx.service, principal, req.params.id, { source: "rest" });
-    return acceptedResponse({ sessionId: req.params.id, status: "deleting" });
-  });
+  return withIdempotency(
+    ctx.repo,
+    principal.sub,
+    key,
+    fingerprintRestRequest(req),
+    async (run) => {
+      await deleteSession(ctx.service, principal, req.params.id, { source: "rest", run });
+      return acceptedResponse({ sessionId: req.params.id, status: "deleting" });
+    },
+    idempotencyOptions(ctx, 1),
+  );
 }
 
 export async function postTurn(
@@ -315,16 +334,17 @@ export async function postTurn(
     principal.sub,
     key,
     fingerprintRestRequest(req, body),
-    async () => {
+    async (run) => {
       const turn = await sendPrompt(
         ctx.service,
         principal,
         req.params.id,
         { prompt: body.prompt, whenBusy: body.whenBusy },
-        { source: "rest" },
+        { source: "rest", run },
       );
       return acceptedResponse(turn);
     },
+    idempotencyOptions(ctx, 2),
   );
 }
 
@@ -334,10 +354,17 @@ export async function postCancel(
   principal: Principal,
 ): Promise<HttpResponse> {
   const key = requireIdempotencyKey(req);
-  return withIdempotency(ctx.repo, principal.sub, key, fingerprintRestRequest(req), async () => {
-    await cancelTurn(ctx.service, principal, req.params.id);
-    return acceptedResponse({ sessionId: req.params.id, status: "cancelling" });
-  });
+  return withIdempotency(
+    ctx.repo,
+    principal.sub,
+    key,
+    fingerprintRestRequest(req),
+    async () => {
+      await cancelTurn(ctx.service, principal, req.params.id);
+      return acceptedResponse({ sessionId: req.params.id, status: "cancelling" });
+    },
+    idempotencyOptions(ctx),
+  );
 }
 
 export async function postAnswerPermission(
@@ -368,6 +395,7 @@ export async function postAnswerPermission(
       }
       return acceptedResponse({ requestId: req.params.requestId, status: "answered" });
     },
+    idempotencyOptions(ctx),
   );
 }
 
@@ -391,7 +419,14 @@ export async function patchConfig(
   const key = optionalIdempotencyKey(req);
   return key === undefined
     ? apply()
-    : withIdempotency(ctx.repo, principal.sub, key, fingerprintRestRequest(req, body), apply);
+    : withIdempotency(
+        ctx.repo,
+        principal.sub,
+        key,
+        fingerprintRestRequest(req, body),
+        apply,
+        idempotencyOptions(ctx),
+      );
 }
 
 /** POST /v1/sessions/{id}/links */
@@ -419,6 +454,7 @@ export async function postLink(
       }
       return jsonResponse(created ? 201 : 200, link);
     },
+    idempotencyOptions(ctx),
   );
 }
 
@@ -437,7 +473,14 @@ export async function deleteLink(
   const key = optionalIdempotencyKey(req);
   return key === undefined
     ? apply()
-    : withIdempotency(ctx.repo, principal.sub, key, fingerprintRestRequest(req), apply);
+    : withIdempotency(
+        ctx.repo,
+        principal.sub,
+        key,
+        fingerprintRestRequest(req),
+        apply,
+        idempotencyOptions(ctx),
+      );
 }
 
 /** POST /v1/sessions/{id}/waits */
@@ -463,6 +506,7 @@ export async function postWait(
       );
       return jsonResponse(created ? 201 : 200, wait);
     },
+    idempotencyOptions(ctx),
   );
 }
 
@@ -480,7 +524,14 @@ export async function deleteWait(
   const key = optionalIdempotencyKey(req);
   return key === undefined
     ? apply()
-    : withIdempotency(ctx.repo, principal.sub, key, fingerprintRestRequest(req), apply);
+    : withIdempotency(
+        ctx.repo,
+        principal.sub,
+        key,
+        fingerprintRestRequest(req),
+        apply,
+        idempotencyOptions(ctx),
+      );
 }
 
 /**

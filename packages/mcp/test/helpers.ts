@@ -15,6 +15,7 @@ import type {
   Repository,
 } from "@nikovirtala/kiro-remote-core";
 import { Repository as CoreRepository, type Principal } from "@nikovirtala/kiro-remote-core";
+import { MemoryDdb, touchesIdempotency } from "@nikovirtala/kiro-remote-core/testing";
 import { InProcessClient } from "../src/client.ts";
 import type { FetchLike } from "../src/http-client.ts";
 import type { OAuthFetch } from "../src/oauth.ts";
@@ -29,6 +30,8 @@ interface StoredItem {
 
 export class FakeDdb {
   readonly items = new Map<string, StoredItem>();
+  /** Idempotency items (reservations, transactions) live in the shared in-memory fake. */
+  private readonly idempotency = new MemoryDdb();
 
   private key(pk: string, sk: string): string {
     return `${pk}\u0000${sk}`;
@@ -42,6 +45,9 @@ export class FakeDdb {
   async send(command: { constructor: { name: string }; input: any }): Promise<any> {
     const name = command.constructor.name;
     const input = command.input;
+    if (touchesIdempotency(name, input)) {
+      return this.idempotency.send(command);
+    }
 
     if (name === "PutCommand") {
       const item = input.Item as StoredItem;

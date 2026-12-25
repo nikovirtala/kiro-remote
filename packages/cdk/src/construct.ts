@@ -567,7 +567,9 @@ export class KiroRemote extends Construct {
       );
     }
 
-    // The main REST + /mcp Lambda.
+    // The main REST + /mcp Lambda. Its 29 s timeout is what an idempotency reservation
+    // (IDEMPOTENCY_RESERVATION_MS in packages/core/src/config.ts, 35 s) is sized against: raise it
+    // and construct.test.ts fails until the reservation is raised too.
     this.apiFn = new LambdaFunction(this, "ApiFn", {
       runtime: Runtime.NODEJS_26_X,
       handler: "index.handler",

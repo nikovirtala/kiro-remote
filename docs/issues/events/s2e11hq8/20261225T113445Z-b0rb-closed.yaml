@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAPFPRBCNKGH6KTD8AN2B0RB
+subject: s2e11hq8
+type: closed
+at: 2026-12-25T11:34:45Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: "1) Overlapping calls with one key, for launch, send, delete, link, unlink, wait and stop waiting, each have one effect (commands the queue delivers, rows in the table): packages/api/test/idempotency-reservation.test.ts over REST, packages/mcp/test/idempotency-reservation.test.ts over the in-process client, and the emulator test for the conditional writes, the overlap and the takeover. 2) A second caller gets the first call's result after waiting up to 5 s, or 409 idempotency-key-in-progress over REST (problem+json, reason, Retry-After) and a tool error that starts with the same reason over /mcp and stdio; both tested. 3) A key whose call died is taken over after 35 s (IDEMPOTENCY_RESERVATION_MS, which a test in packages/cdk keeps above the API Lambda timeout), not after 24 h. 4) A retry after the function died before anything was written, after the rows and before the command, or after the command, has one effect for a prompt, a launch and a delete (same session, turn and command ids kept on the reservation); one test each. 5) A call that throws or answers outside 2xx releases the key at once and its retry runs again: tested. Decision proposed as ADR kshvn7sk (not accepted)."
+data:
+  resolution: done

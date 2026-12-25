@@ -103,6 +103,18 @@ a second session or sends a second prompt. The same key with different arguments
 refused. A call that failed is not stored, so a retry with its key runs again.
 Read-only tools take no key.
 
+A retry may reach the server while the first call is still running (a dropped
+connection is the usual reason to retry). The server then waits a few seconds for the
+first call and returns its result. If the first call is still running after that, the
+retry fails with `idempotency-key-in-progress` (REST: 409 with that `type` and `reason`;
+over MCP the error text starts with it). That is not a failure of the call: **send the
+same key again**, after a few seconds, until you get a result. Do not use a new key,
+which would run the call a second time. A launch, an adopt, a prompt or a delete whose
+first run died halfway is finished by the retry with the same key, without a second
+effect, once the first run's hold on the key has run out (about half a minute); the
+retry gets the call's result. For the other calls a retry after a death runs the call
+again.
+
 ## Pull requests
 
 The agent opens pull requests itself. Usually the session is linked to its PR

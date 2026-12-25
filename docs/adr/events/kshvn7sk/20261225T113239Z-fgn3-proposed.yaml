@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAPFJX9EFBETQR7YWNK5FGN3
+subject: kshvn7sk
+type: proposed
+at: 2026-12-25T11:32:39Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  title: Reserve an idempotency key before the call runs
+  template: nygard
+  template_version: 1

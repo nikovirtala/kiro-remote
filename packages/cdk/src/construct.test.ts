@@ -22,6 +22,7 @@
  *   - the region flows from stack props.
  */
 
+import { IDEMPOTENCY_RESERVATION_MS } from "@nikovirtala/kiro-remote-core";
 import { App, Stack } from "aws-cdk-lib";
 import { Annotations, Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, test } from "vitest";
@@ -205,6 +206,20 @@ describe("KiroRemote", () => {
     for (const runtime of runtimes) {
       expect(runtime).toBe("nodejs26.x");
     }
+  });
+
+  test("a call's idempotency reservation outlasts the API Lambda, with a margin for clock skew", () => {
+    // A reservation older than IDEMPOTENCY_RESERVATION_MS (packages/core/src/config.ts) is taken
+    // to belong to a call that died, so the API function must end well before it. Growing the
+    // timeout past the reservation lets a retry take over a call that is still running.
+    const fns = Object.entries(template.findResources("AWS::Lambda::Function")).filter(([id]) =>
+      id.includes("ApiFn"),
+    );
+    expect(fns.length).toBe(1);
+    const timeoutS = (fns[0][1].Properties as { Timeout?: number }).Timeout as number;
+    expect(timeoutS).toBeGreaterThan(0);
+    const SKEW_MARGIN_MS = 5_000;
+    expect(timeoutS * 1000 + SKEW_MARGIN_MS).toBeLessThanOrEqual(IDEMPOTENCY_RESERVATION_MS);
   });
 
   test("there are no ECS or EC2 (VPC) resources", () => {

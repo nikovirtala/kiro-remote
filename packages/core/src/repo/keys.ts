@@ -80,6 +80,9 @@ export const oauthCimdPk = (sha256ClientId: string): string => `OAUTH#CIMD#${sha
 export const clientPk = (clientId: string): string => `CLIENT#${clientId}`;
 export const SINGLETON_SK = "A";
 
+/** SK of the reservation next to a stored idempotency result (which uses {@link SINGLETON_SK}). */
+export const RESERVATION_SK = "R";
+
 export const idempotencyPk = (sub: string, key: string): string => `IDEMP#${sub}#${key}`;
 
 export const userGsi1Pk = (sub: string): string => `USER#${sub}`;

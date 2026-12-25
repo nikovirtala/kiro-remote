@@ -21,6 +21,7 @@ import type {
   TokenVerifier,
 } from "@nikovirtala/kiro-remote-core";
 import { Repository as CoreRepository } from "@nikovirtala/kiro-remote-core";
+import { MemoryDdb, touchesIdempotency } from "@nikovirtala/kiro-remote-core/testing";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import type { ApiContext, FacadeDeps } from "../src/context.ts";
 import { NoopObservability } from "../src/observability.ts";
@@ -36,6 +37,8 @@ interface StoredItem {
 /** The slice of DynamoDBDocumentClient the Repository uses. */
 export class FakeDdb {
   readonly items = new Map<string, StoredItem>();
+  /** Idempotency items (reservations, transactions) live in the shared in-memory fake. */
+  private readonly idempotency = new MemoryDdb();
 
   private key(pk: string, sk: string): string {
     return `${pk}\u0000${sk}`;
@@ -49,6 +52,9 @@ export class FakeDdb {
   async send(command: { constructor: { name: string }; input: any }): Promise<any> {
     const name = command.constructor.name;
     const input = command.input;
+    if (touchesIdempotency(name, input)) {
+      return this.idempotency.send(command);
+    }
 
     if (name === "PutCommand") {
       const item = input.Item as StoredItem;

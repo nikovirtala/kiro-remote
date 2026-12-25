@@ -243,7 +243,7 @@ Every tool that changes something (`kiro_launch_session`, `kiro_adopt_session`,
 `kiro_wait_for_pull_request`, `kiro_stop_waiting_for_pull_request`, `kiro_cancel_turn`,
 `kiro_delete_session`) takes an optional `idempotencyKey`: 1 to 128 characters
 from `A-Z a-z 0-9 . _ ~ : -`. Send the same key on every retry of one call and
-it runs at most once in 24 hours. A replay returns the first call's result and
+it runs at most once in 24 hours (after a function died halfway, see below for which calls). A replay returns the first call's result and
 enqueues nothing. The key is scoped to your sub, and read-only tools have none.
 
 - **Same key, same input:** the stored result of the first call.
@@ -251,6 +251,29 @@ enqueues nothing. The key is scoped to your sub, and read-only tools have none.
   error, `this idempotency key was already used for a different request`. Use a
   new key for a new request.
 - **A failed call is not stored**, so retrying it with the same key runs it again.
+- **The first call is still running** (a retry after a dropped connection can arrive
+  while it runs): the retry waits up to 5 seconds and returns the first call's
+  result. If the first call is still running after that, the tool fails with a tool
+  error whose text starts with `idempotency-key-in-progress:` and says the first call
+  is still running (REST: 409, `type` and `reason` `idempotency-key-in-progress`,
+  `Retry-After`). It is not a failure of the call. **Send the same key again** after
+  a few seconds. A different key would run the call a second time.
+- **The first call died** (the function ended halfway): once its hold on the key has
+  run out (35 seconds, longer than the API function lives), the retry takes the key
+  over, at any time within the 24 hours, and finishes what the first began under the
+  same session, turn and command ids. For `kiro_launch_session`,
+  `kiro_adopt_session`, `kiro_send_prompt` and `kiro_delete_session` that holds after
+  a death too: one effect, and the retry returns the call's result. For the other
+  calls it holds while the first call runs, not after a death: a retry after a death
+  runs the call again, so `kiro_set_config`, `kiro_cancel_turn` and
+  `kiro_answer_permission` can queue a second command, and
+  `kiro_link_pull_request`, `kiro_unlink_pull_request`,
+  `kiro_wait_for_pull_request` and `kiro_stop_waiting_for_pull_request` can answer
+  "already linked", "not linked" or "not waiting" for a call that worked. Issue
+  `z6v7avz8` tracks it.
+- **Calls that answer with a task** (`kiro_launch_session`, `kiro_send_prompt`, ...):
+  two overlapping calls with one key follow the same turn, so their tasks are for
+  the same turn.
 - **No key:** nothing changes. The stdio CLI still sends a fresh
   `Idempotency-Key` header on writes that always had one, so only a key you
   choose makes a retry safe.

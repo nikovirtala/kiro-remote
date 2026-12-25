@@ -79,6 +79,11 @@ const PROBLEM_RESPONSE = {
           title: { type: "string" },
           status: { type: "integer" },
           detail: { type: "string" },
+          reason: {
+            type: "string",
+            description:
+              "A stable reason a program can read, on some 409 answers: steer_unsupported, or idempotency-key-in-progress (another call with the same Idempotency-Key is still running; send the same key again).",
+          },
         },
         required: ["type", "title", "status"],
       },
@@ -114,13 +119,13 @@ export function buildOpenApiDocument(config: FacadeConfig): Record<string, unkno
     required: true,
     schema: idempotencyKeySchema,
     description:
-      "Required on every POST; stored 24h per subject for replay-safe retries. Replaying a key with a different request is refused with 422 (idempotency-key-reused).",
+      "Required on every POST; stored 24h per subject for replay-safe retries. The call takes the key before it runs: a second call with the same key that arrives while the first is running waits a few seconds and gets the first call's result, or is refused with 409 (type idempotency-key-in-progress, reason idempotency-key-in-progress, Retry-After), and the same key can be sent again. Replaying a key with a different request is refused with 422 (idempotency-key-reused).",
   };
   const optionalIdempotencyHeader = {
     ...idempotencyHeader,
     required: false,
     description:
-      "Optional here; when sent, stored 24h per subject so a retry is not applied twice. Replaying a key with a different request is refused with 422 (idempotency-key-reused).",
+      "Optional here; when sent, stored 24h per subject so a retry is not applied twice, also when it overlaps the first call: a second call that finds the first still running waits a few seconds, then is refused with 409 (idempotency-key-in-progress) and the same key can be sent again. Replaying a key with a different request is refused with 422 (idempotency-key-reused).",
   };
 
   const errorResponses = {
