@@ -46,8 +46,9 @@ What needs a person: opening the view in Claude for gates 1, 2 and 3, and accept
 ## Handing the work over
 
 - **A task starts when what it reads exists,** whatever its phase. `issues ready` gives the order. Parallel tasks each get a session and a branch from `main`. Pull requests are never stacked. Branches are named `session-views/<id>-<slug>`, and pull requests `<type>(session-views/<id>): …`.
+- **What runs side by side agrees on the data first.** The shape of `kiro_view_activity` in section 5.3 of the design is what 1.1, 1.2 and 2.5 are built against.
 - **One task, one prompt,** written with the `coding-agent-feature-prompts` skill as a feature already chosen. It names the task, the requirements (`SV-n`), the Done when and the section of the design.
-- **The pull request shows the evidence** that its Done when asks for, and closes the task's issue in the same change, with a reason that says how each condition was met. It rebuilds the board's data and commits it.
+- **The pull request shows the evidence** that its Done when asks for, and closes the task's issue in the same change, with a reason that says how each condition was met. The board's data is rebuilt after the merge, in one change for all that merged, because pull requests that run side by side would conflict in it.
 - **There is no CI on pull requests here,** and a failing check on `main` stops every deploy. Each pull request runs `pnpm check` in full, rebased on `main`, before it is merged.
 - **A gate is checked, not assumed.** When the last task of a phase merges, check the gate and close the phase with the evidence, or open the task that is missing.
 

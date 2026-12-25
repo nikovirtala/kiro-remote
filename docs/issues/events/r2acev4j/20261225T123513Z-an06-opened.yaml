@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAPK5FAJHVMV2V4Z58TSAN06
+subject: r2acev4j
+type: opened
+at: 2026-12-25T12:35:13Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 2.5 The rules of an action, without the page
+  template: task
+  template_version: 1
+  parent: zzva1hq9
