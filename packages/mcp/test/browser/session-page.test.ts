@@ -173,10 +173,18 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     expect(during).toBe(0);
 
     await page.evaluate(() => window.scrollTo(0, 4000));
-    await expect.poll(() => reads("away").length, { timeout: 3_000 }).toBeGreaterThan(before);
-    const back = reads("away").slice(before);
-    expect(back.map((c) => c.tool)).toContain("kiro_view_activity");
-    expect(back.map((c) => c.tool)).toContain("kiro_get_session");
+    // Back on screen it reads both at once, one after the other: wait for the two, not the first.
+    await expect
+      .poll(
+        () =>
+          new Set(
+            reads("away")
+              .slice(before)
+              .map((c) => c.tool),
+          ),
+        { timeout: 5_000 },
+      )
+      .toEqual(new Set(["kiro_view_activity", "kiro_get_session"]));
     await context.close();
   }, 60_000);
 
@@ -272,6 +280,200 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     await context.close();
   }, 40_000);
 
+  it("shows a prompt that failed in the queue once, in its place, in words", async () => {
+    const w = server.world;
+    w.add("qfail", { title: "Queue" });
+    w.startTurn("qfail", "T1", "Fix the parser");
+    w.step("qfail", "T1", "a");
+    w.queuePrompt("qfail", "P1", "Also update the changelog");
+    w.failPrompt("qfail", "P1", "not_sent");
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, { sessionId: "qfail" });
+    // The turn that runs, and the prompt that did not run: two entries, and the prompt only once.
+    await pw(view.locator(".turn")).toHaveCount(2, { timeout: 15_000 });
+    const failed = view.locator(".turn", { hasText: "Also update the changelog" });
+    await pw(failed).toHaveCount(1);
+    await pw(failed.locator(".ending")).toHaveText(
+      "Did not run: the prompt could not be sent to the session",
+    );
+    await pw(view.locator("#log")).not.toContainText("not_sent");
+    // Later turns come after it: it stands by the time it was queued.
+    w.endTurn("qfail", "T1");
+    w.startTurn("qfail", "G2", "A review asked for changes", "github");
+    w.step("qfail", "G2", "g", { title: "Read review" });
+    await pw(view.locator(".turn")).toHaveCount(3, { timeout: 8_000 });
+    await pw(view.locator(".turn .asked")).toHaveText([
+      "Fix the parser",
+      "Also update the changelog",
+      "A review asked for changes",
+    ]);
+    // A read later the failure is still there, and still once.
+    await view.getByRole("button", { name: "Refresh" }).click();
+    await sleep(1_000);
+    await pw(view.locator(".turn")).toHaveCount(3);
+    await pw(failed.locator(".ending")).toContainText("Did not run: the prompt could not be sent");
+    await context.close();
+  }, 60_000);
+
+  it("shows a prompt that is starting, reads at the quick pace, and keeps it in one place when it runs", async () => {
+    const w = server.world;
+    w.add("starting", { title: "Starting" });
+    w.queuePrompt(
+      "starting",
+      "P1",
+      "Fix the parser so that it accepts trailing commas",
+      "delivered",
+    );
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, { sessionId: "starting" });
+    await pw(view.locator(".turn")).toHaveCount(1, { timeout: 15_000 });
+    await pw(view.locator(".turn .asked")).toContainText("trailing commas");
+    await pw(view.locator(".turn .ending")).toHaveText("Starting");
+    await pw(view.locator("#log")).not.toContainText("Waiting for the first step");
+    // The session is idle and the prompt has no turn yet: it reads every 3 seconds, not every 30.
+    const n = reads("starting", ["kiro_view_activity"]).length;
+    await sleep(7_500);
+    expect(reads("starting", ["kiro_view_activity"]).length - n).toBeGreaterThanOrEqual(2);
+    const before = await view.locator(".turn").elementHandle();
+    w.startTurn("starting", "P1", "Fix the parser so that it accepts trailing commas");
+    w.step("starting", "P1", "a", { title: "Fetch notes" });
+    await pw(view.locator(".live")).toHaveText("Running", { timeout: 8_000 });
+    await pw(view.locator(".turn")).toHaveCount(1);
+    await pw(view.locator(".row.step")).toHaveCount(1);
+    // The same element: the prompt moved through its states in one place.
+    expect(await before?.evaluate((el) => el.isConnected)).toBe(true);
+    await context.close();
+  }, 60_000);
+
+  it("says how long a turn has had no new step, stops the pulse, and says 'out of date' only when a read fails", async () => {
+    const w = server.world;
+    w.add("quiet", { title: "Quiet" });
+    w.startTurn("quiet", "T1", "Migrate the build");
+    w.step("quiet", "T1", "a", { title: "Fetch notes" });
+    const { page, context } = await newPage();
+    // The page's clock is the test's: the turn is silent for as long as the test says.
+    await page.clock.install();
+    const view = await open(page, host.url, { sessionId: "quiet" });
+    const live = view.locator(".live");
+    await pw(view.locator("#fresh")).toHaveText("Read just now", { timeout: 15_000 });
+    await pw(live).toHaveText("Running");
+    await pw(live).toHaveClass("live");
+
+    // Three minutes without a new step, read every 3 seconds: quiet, and not out of date.
+    await page.clock.fastForward("03:00");
+    await pw(view.locator("#fresh")).toHaveText("Read just now, no new step for 3 minutes", {
+      timeout: 15_000,
+    });
+    await pw(live).toHaveText("Running");
+    await pw(live).toHaveClass("live still");
+    expect(await live.evaluate((el) => getComputedStyle(el, "::before").animationName)).toBe(
+      "none",
+    );
+
+    // Past 13.5 minutes the catch-up function follows it, and the silence is still said.
+    await page.clock.fastForward("11:00");
+    await pw(view.locator("#fresh")).toHaveText(
+      /^Read just now, up to a minute behind, no new step for 1[34] minutes$/,
+      { timeout: 15_000 },
+    );
+    await pw(live).toHaveText("Running");
+
+    // A read that fails: now the card cannot vouch for what it shows.
+    server.failNext("kiro_view_activity", 1, "quiet");
+    await pw(view.locator("#fresh")).toContainText("the last read failed", { timeout: 15_000 });
+    await pw(live).toHaveText("Running, may be out of date");
+    await pw(live).toHaveClass("live stale");
+
+    // The next read is on time again, and a new step ends the silence.
+    w.step("quiet", "T1", "b", { title: "Edit file" });
+    await pw(view.locator("#fresh")).toHaveText("Read just now, up to a minute behind", {
+      timeout: 15_000,
+    });
+    await pw(live).toHaveText("Running");
+    w.endTurn("quiet", "T1");
+    await pw(view.locator(".ending")).toContainText("Finished", { timeout: 15_000 });
+    await pw(view.locator("#fresh")).toHaveText(/^Read (just now|\d+ seconds ago)$/);
+    await context.close();
+  }, 90_000);
+
+  it("a turn that begins on a card that was idle for 10 minutes is live from its start", async () => {
+    const w = server.world;
+    w.add("woke", { title: "Woke" });
+    const { page, context } = await newPage();
+    await page.clock.install();
+    const view = await open(page, host.url, { sessionId: "woke" });
+    await pw(view.locator("#status")).toHaveText("Idle", { timeout: 15_000 });
+    await page.clock.fastForward("10:00");
+    // Touch the card: it reads at once, as it does when a person sends a follow-up.
+    await view.locator("#refresh").click();
+    w.startTurn("woke", "T1", "Also update the changelog");
+    await view.locator("#refresh").click();
+    await pw(view.locator(".live")).toHaveText("Running", { timeout: 15_000 });
+    await pw(view.locator(".live")).toHaveClass("live");
+    await pw(view.locator("#fresh")).toHaveText("Read just now");
+    await context.close();
+  }, 60_000);
+
+  it("keeps the title of a row when the session was deleted after the list was read", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    w.listAdd("row-gone", 2, { title: "Fix the parser", status: "idle" });
+    w.add("row-gone", { title: "Not the row's title", status: "deleted" });
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    await pw(view.locator(".session")).toHaveCount(1, { timeout: 15_000 });
+    await view.getByRole("button", { name: /Open session Fix the parser/ }).click();
+    await pw(view.locator("#notice")).toHaveText("This session was deleted.", { timeout: 15_000 });
+    await pw(view.locator("#title")).toHaveText("Fix the parser");
+    await context.close();
+  }, 40_000);
+
+  it("keeps the focus on the list when Load more has loaded the last page, and says so", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    for (let i = 0; i < 130; i++) {
+      w.listAdd(`f${String(i).padStart(3, "0")}`, 10 + i);
+    }
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    await pw(view.locator(".session")).toHaveCount(100, { timeout: 15_000 });
+    await view.locator("#more").focus();
+    await pw(view.locator("#more")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await pw(view.locator(".session")).toHaveCount(130, { timeout: 5_000 });
+    await pw(view.locator("#more")).toBeHidden();
+    // The first new row has the focus, and not the page.
+    await pw(view.locator(".session").nth(100).locator("button")).toBeFocused();
+    await pw(view.locator("#announce")).toHaveText("30 sessions loaded.");
+    await context.close();
+  }, 60_000);
+
+  it("leaves the keyboard focus in the host when the person types there while Load more loads", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    for (let i = 0; i < 130; i++) {
+      w.listAdd(`h${String(i).padStart(3, "0")}`, 10 + i);
+    }
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    await pw(view.locator(".session")).toHaveCount(100, { timeout: 15_000 });
+    // The page of "Load more" answers after 3 seconds.
+    server.delayNext("kiro_list_sessions", 3_000, (args) => typeof args.cursor === "string");
+    await view.locator("#more").focus();
+    await page.keyboard.press("Enter");
+    await pw(view.locator("#more")).toHaveText("Loading\u2026");
+    // The person goes on in the host's own text box: the chat, in a real host.
+    const box = page.locator("textarea");
+    await box.fill("");
+    await box.focus();
+    await page.keyboard.type("hello ", { delay: 50 });
+    await pw(view.locator(".session")).toHaveCount(130, { timeout: 10_000 });
+    await page.keyboard.type("world", { delay: 50 });
+    await pw(box).toBeFocused();
+    await pw(box).toHaveValue("hello world");
+    await context.close();
+  }, 60_000);
+
   it("stops after two failed reads, says what to do, and Refresh brings it back", async () => {
     server.world.add("flaky", { title: "Flaky" });
     server.failNext("kiro_view_activity", 2, "flaky");
@@ -338,7 +540,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     const log = view.locator("#log");
     await pw(log).toHaveAttribute("role", "log");
     await pw(log).toHaveAttribute("aria-live", "polite");
-    await pw(log).toHaveAttribute("aria-relevant", "additions");
+    await pw(log).toHaveAttribute("aria-relevant", "additions text");
     await pw(view.locator("#notice")).toHaveAttribute("role", "status");
     const animation = await view
       .locator(".live")
@@ -779,7 +981,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots", () =
       for (const state of ["running", "completed", "failed", "github", "deleted"]) {
         const { page, context } = await newPage(combo);
         const view = await open(page, host.url, { sessionId: state });
-        await view.locator("#fresh").filter({ hasText: "Updated" }).waitFor({ timeout: 15_000 });
+        await view.locator("#fresh").filter({ hasText: "Read" }).waitFor({ timeout: 15_000 });
         await view.locator("#title").waitFor();
         await sleep(800);
         // The host animates the card's height.
@@ -859,10 +1061,131 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots", () =
         state.fill(server.world);
         const { page, context } = await newPage(combo);
         const view = await open(page, host.url, {});
-        await view.locator("#fresh").filter({ hasText: "Updated" }).waitFor({ timeout: 15_000 });
+        await view.locator("#fresh").filter({ hasText: "Read" }).waitFor({ timeout: 15_000 });
         await pw(view.locator(".session")).toHaveCount(state.rows);
         await sleep(800);
         await page.screenshot({ path: join(SHOTS as string, `${state.name}-${combo.name}.png`) });
+        await context.close();
+      }
+    }, 120_000);
+  }
+});
+
+/**
+ * The states that the fixes of the session page changed: a prompt that failed in the queue, a
+ * prompt that is starting, a long turn that is quiet, a session opened from the list and deleted
+ * since, and the list after "Load more" loaded the last page, with the focus on its first new row.
+ */
+describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the fixes", () => {
+  const combos = [
+    { name: "wide-light", width: 1100, height: 800, dark: false },
+    { name: "wide-dark", width: 1100, height: 800, dark: true },
+    { name: "phone-light", width: 390, height: 844, dark: false },
+    { name: "phone-dark", width: 390, height: 844, dark: true },
+  ];
+
+  beforeAll(async () => {
+    server = await startFixtureServer();
+    host = await startBasicHost(server.url);
+    browser = await chromium.launch();
+    const w = server.world;
+    w.add("prompt-failed", { title: "Fix the parser" });
+    w.startTurn("prompt-failed", "T1", "Fix the parser so that it accepts trailing commas");
+    w.step("prompt-failed", "T1", "a", { command: "npm test -- --run parser" });
+    w.say("prompt-failed", "T1", "The parser accepts trailing commas now.");
+    w.queuePrompt("prompt-failed", "P1", "Also update the changelog");
+    w.failPrompt("prompt-failed", "P1", "session_busy");
+    w.endTurn("prompt-failed", "T1");
+    w.startTurn("prompt-failed", "G1", "A review asked for changes on me/tool#7", "github");
+    w.step("prompt-failed", "G1", "g", { title: "Read review", command: "gh api reviews" });
+    w.endTurn("prompt-failed", "G1");
+    w.add("prompt-starting", { title: "Update the changelog" });
+    w.queuePrompt("prompt-starting", "P1", "Update the changelog for 2.1", "delivered");
+    w.add("turn-quiet", { title: "Migrate the build" });
+    w.startTurn("turn-quiet", "T1", "Migrate the build to the new runner");
+    w.step("turn-quiet", "T1", "a", { title: "Fetch notes" });
+    w.step("turn-quiet", "T1", "b", {
+      command: "npm run build -- --runner new",
+      status: "in_progress",
+    });
+    w.add("row-deleted", { title: "Not the row's title", status: "deleted" });
+    w.listAdd("row-deleted", 3, { title: "Fix the parser", status: "idle" });
+    for (let i = 0; i < 104; i++) {
+      w.listAdd(`page${i}`, 10 + i * 7, { title: `Session number ${i + 1}`, repos: ["me/tool"] });
+    }
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await host?.stop();
+    await server?.close();
+  });
+
+  for (const combo of combos) {
+    it(`takes the fixed states in ${combo.name}`, async () => {
+      mkdirSync(SHOTS as string, { recursive: true });
+      const shot = (page: Page, name: string) =>
+        page.screenshot({ path: join(SHOTS as string, `${name}-${combo.name}.png`) });
+
+      for (const state of ["prompt-failed", "prompt-starting"]) {
+        const { page, context } = await newPage(combo);
+        const view = await open(page, host.url, { sessionId: state });
+        await view.locator("#fresh").filter({ hasText: "Read" }).waitFor({ timeout: 15_000 });
+        await sleep(800);
+        await shot(page, state);
+        await context.close();
+      }
+
+      {
+        const { page, context } = await newPage(combo);
+        await page.clock.install();
+        const view = await open(page, host.url, { sessionId: "turn-quiet" });
+        await view.locator("#fresh").filter({ hasText: "Read" }).waitFor({ timeout: 15_000 });
+        await pw(view.locator("#title")).toHaveText("Migrate the build", { timeout: 15_000 });
+        await page.clock.fastForward("14:30");
+        await pw(view.locator("#fresh")).toContainText("up to a minute behind", {
+          timeout: 15_000,
+        });
+        await sleep(800);
+        await shot(page, "turn-quiet");
+        await context.close();
+      }
+
+      {
+        const { page, context } = await newPage(combo);
+        const view = await open(page, host.url, { sessionId: "turn-quiet" });
+        await view.locator("#fresh").filter({ hasText: "Read" }).waitFor({ timeout: 15_000 });
+        await pw(view.locator("#title")).toHaveText("Migrate the build", { timeout: 15_000 });
+        server.failNext("kiro_view_activity", 1, "turn-quiet");
+        await pw(view.locator("#fresh")).toContainText("the last read failed", { timeout: 15_000 });
+        await sleep(800);
+        await shot(page, "turn-read-failed");
+        await context.close();
+      }
+
+      {
+        const { page, context } = await newPage(combo);
+        const view = await open(page, host.url, {});
+        await pw(view.locator(".session")).toHaveCount(100, { timeout: 15_000 });
+        await view.getByRole("button", { name: /Open session Fix the parser/ }).click();
+        await pw(view.locator("#notice")).toHaveText("This session was deleted.", {
+          timeout: 15_000,
+        });
+        await sleep(800);
+        await shot(page, "row-deleted");
+        await context.close();
+      }
+
+      {
+        const { page, context } = await newPage(combo);
+        const view = await open(page, host.url, {});
+        await pw(view.locator(".session")).toHaveCount(100, { timeout: 15_000 });
+        await view.locator("#more").focus();
+        await page.keyboard.press("Enter");
+        await pw(view.locator(".session")).toHaveCount(105, { timeout: 5_000 });
+        await pw(view.locator(".session").nth(100).locator("button")).toBeFocused();
+        await sleep(800);
+        await shot(page, "list-loaded-focus");
         await context.close();
       }
     }, 120_000);

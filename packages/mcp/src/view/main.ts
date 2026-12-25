@@ -12,20 +12,29 @@ import {
   applyHostStyleVariables,
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
+import { rowTitle } from "./list.ts";
 import {
   clearSession,
+  focusHere,
   mount,
   type Refs,
   renderClock,
   renderMessage,
   renderSession,
+  SLOW_READ_MS,
+  setRefresh,
 } from "./render.ts";
-import { renderList } from "./render-list.ts";
+import { renderList, renderListReading } from "./render-list.ts";
 import { Views } from "./views.ts";
 import { openingOf, outcomeOf, type ToolResultLike } from "./wire.ts";
 
-/** How often the freshness and the notice are redrawn, for the time that passes between reads. */
+/**
+ * How often the ages, the freshness and the notice are redrawn, for the time that passes between
+ * reads. Not more often: a text that changes loses the person's selection in it.
+ */
 const CLOCK_MS = 5_000;
+/** How often the page looks whether a read has taken long, to say so on Refresh. It changes nothing else. */
+const READING_MS = 1_000;
 /** The least time between two touches that the follower hears of. */
 const TOUCH_MS = 1_000;
 
@@ -104,9 +113,12 @@ async function main(): Promise<void> {
 
   /** Show a session, drawing into empty elements, and put the focus on its title when a person opened it. */
   const openFromList = (id: string) => {
+    // The row's title is kept for a session that is deleted while it is open: its record is
+    // gone then, and the list has already told the person what it was called.
+    const title = rowTitle(views.listState, id);
     clearSession(refs);
-    views.open(id, null);
-    refs.title.focus({ preventScroll: false });
+    views.open(id, title);
+    focusHere(refs.title, { preventScroll: false });
   };
 
   /** Back to the list, with the focus on the row that was opened. */
@@ -117,7 +129,7 @@ async function main(): Promise<void> {
           (b) => b.dataset.id === id,
         )
       : undefined;
-    (row ?? refs.title).focus();
+    focusHere(row ?? refs.title);
   };
   let openedId: string | undefined;
 
@@ -195,6 +207,22 @@ async function main(): Promise<void> {
       renderList(refs, list, clock.now());
     }
   }, CLOCK_MS);
+
+  setInterval(() => {
+    if (!onScreen) {
+      return;
+    }
+    const session = views.sessionState;
+    const list = views.listState;
+    if (session) {
+      setRefresh(
+        refs,
+        session.readSince !== null && clock.now() - session.readSince >= SLOW_READ_MS,
+      );
+    } else if (list) {
+      renderListReading(refs, list, clock.now());
+    }
+  }, READING_MS);
 
   await app.connect();
   applyContext(app.getHostContext());

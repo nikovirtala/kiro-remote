@@ -174,6 +174,29 @@ a {
     content: "\25CF ";
   }
 }
+/* A running turn that is read on time but quiet or long: no pulse. */
+.live.still::before {
+  animation: none;
+}
+/* A running turn that the card cannot vouch for: no pulse, and a hollow mark. */
+.live.stale {
+  color: var(--dim);
+}
+.live.stale::before {
+  content: "\25CB ";
+  animation: none;
+}
+/* Read by screen readers, seen by nobody. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 .rows {
   list-style: none;

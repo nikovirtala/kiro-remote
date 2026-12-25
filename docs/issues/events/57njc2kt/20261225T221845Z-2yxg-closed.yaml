@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQMHYRR1WD0129Y8K752YXG
+subject: 57njc2kt
+type: closed
+at: 2026-12-25T22:18:45Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.invalid
+reason: "Each fault is fixed with tests by name: state.test.ts (each prompt once, place, kept failures, omitted), format.test.ts (words instead of codes), fresh.test.ts (the line at the bottom), views.test.ts and render.test.ts (row title, focus and announcements after Load more, growing text), list.test.ts (Load more during a refresh), wire.test.ts (isNotFound, pr), types.test.ts (compile-time claim). test/view-core-state.test.ts drives core's readActivity through the page state, fails on main and passes here. pnpm check and the 39 browser tests pass. Design 5.4 and 5.6 now say what the page does."
+data:
+  resolution: done

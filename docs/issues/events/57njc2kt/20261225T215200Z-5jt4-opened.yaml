@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQK0ZVRCYEFJ2TKJTMB5JT4
+subject: 57njc2kt
+type: opened
+at: 2026-12-25T21:52:00Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.invalid
+data:
+  title: "Fix the session page: prompts shown once with words, a card that says when it is behind"
+  template: task
+  template_version: 1

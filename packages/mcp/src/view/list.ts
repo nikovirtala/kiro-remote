@@ -111,7 +111,13 @@ export interface ListState {
   readNow: boolean;
   /** Start a round from the cursor at once: "Load more". */
   moreNow: boolean;
+  /** "Load more" was chosen while a refresh was under way: it starts when the refresh ends. */
+  moreAfter: boolean;
+  /** When the call under way began, so that the screen can say that it takes long. Null when none is. */
+  readSince: number | null;
   lastReadEndAt: number | null;
+  /** When a round last ended with an answer: what the line at the bottom counts from. A failed call does not move it. */
+  lastRoundAt: number | null;
   /** When the rows last changed, or when the page opened. */
   lastChangeAt: number;
   lastTouchAt: number;
@@ -133,7 +139,10 @@ export function listOpened(now: number): ListState {
     reading: false,
     readNow: true,
     moreNow: false,
+    moreAfter: false,
+    readSince: null,
     lastReadEndAt: null,
+    lastRoundAt: null,
     lastChangeAt: now,
     lastTouchAt: now,
     failures: 0,
@@ -172,11 +181,12 @@ function begin(l: ListState): Round {
 }
 
 /** A call is about to be made. Starts a round when none is under way, or when one was asked for. */
-export function pageStarted(l: ListState): ListState {
+export function pageStarted(l: ListState, now: number | null = null): ListState {
   const fresh = l.round === null || l.readNow || l.moreNow;
   return {
     ...l,
     reading: true,
+    readSince: now,
     round: fresh ? begin(l) : l.round,
     readNow: false,
     moreNow: false,
@@ -223,7 +233,7 @@ export function pageRead(l: ListState, page: SessionsPage, now: number): ListSta
   const enough = rows.length >= next.want && past;
   const atBound = next.pages >= next.bound;
   if (!atEnd && !enough && !atBound) {
-    return { ...l, reading: false, round: next };
+    return { ...l, reading: false, readSince: null, round: next };
   }
   const sameRows = same(l.rows, rows);
   return {
@@ -236,8 +246,13 @@ export function pageRead(l: ListState, page: SessionsPage, now: number): ListSta
     cutShort: !atEnd && !enough && rows.length < next.want,
     round: null,
     reading: false,
+    readSince: null,
     loaded: true,
     lastReadEndAt: now,
+    lastRoundAt: now,
+    // A "Load more" that came while this round ran is done next, if there is anything to load.
+    moreNow: l.moreAfter && page.cursor !== null,
+    moreAfter: false,
     failures: 0,
     error: null,
     // The first round is not a change: the page is still at the time it opened.
@@ -251,6 +266,8 @@ export function pageFailed(l: ListState, message: string, now: number): ListStat
     ...l,
     round: null,
     reading: false,
+    readSince: null,
+    moreAfter: false,
     lastReadEndAt: now,
     failures: l.failures + 1,
     error: message,
@@ -276,15 +293,19 @@ export function listRefreshed(l: ListState, now: number): ListState {
   return { ...l, readNow: true, moreNow: false, failures: 0, error: null, lastTouchAt: now };
 }
 
-/** The person chose "Load more". Nothing happens without a cursor, while reading, or after failures. */
+/**
+ * The person chose "Load more". Nothing happens without a cursor or after failures. While a
+ * refresh is under way the choice is remembered and done when it ends. While a "Load more" is
+ * under way a second click asks for what is already being done, and does nothing.
+ */
 export function loadedMore(l: ListState, now: number): ListState {
-  if (
-    l.cursor === null ||
-    l.reading ||
-    l.round !== null ||
-    listStopFor(l, now)?.kind === "failed"
-  ) {
+  if (l.cursor === null || listStopFor(l, now)?.kind === "failed") {
     return l;
+  }
+  if (l.reading || l.round !== null) {
+    return l.round?.kind === "more" || l.moreAfter
+      ? l
+      : { ...l, moreAfter: true, lastTouchAt: now };
   }
   return { ...l, moreNow: true, lastTouchAt: now };
 }
@@ -294,7 +315,15 @@ export function loadedMore(l: ListState, now: number): ListState {
  * when it answers, so the round it belonged to is dropped here. The rows stay.
  */
 export function listLeft(l: ListState): ListState {
-  return { ...l, round: null, reading: false, readNow: false, moreNow: false };
+  return {
+    ...l,
+    round: null,
+    reading: false,
+    readSince: null,
+    readNow: false,
+    moreNow: false,
+    moreAfter: false,
+  };
 }
 
 /** The person came back to the list: the rows are where they left them, and a round reads at once. */
@@ -310,3 +339,11 @@ export function listReturned(l: ListState, now: number): ListState {
 
 /** How a person finds a row again after the list is redrawn: the id it is keyed by. */
 export const rowKey = (s: ListedSession): string => s.id;
+
+/**
+ * The title of a row, to open its session with: kept for a session that is deleted while it is
+ * open, whose record is gone by then. Null when the row has none.
+ */
+export function rowTitle(l: ListState | undefined, id: string): string | null {
+  return l?.rows.find((r) => r.id === id)?.title?.trim() || null;
+}

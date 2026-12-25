@@ -173,14 +173,60 @@ describe("a round of the list", () => {
     expect(done.cursor).toBe("c3");
   });
 
-  it("Load more does nothing without a cursor, during a round, or when stopped for failures", () => {
+  it("Load more does nothing without a cursor or when stopped for failures", () => {
     const end = feed(listOpened(T0), [page(sessionsAt("a", 3), null)]).s;
     expect(loadedMore(end, T0)).toBe(end);
     const more = feed(listOpened(T0), [page(sessionsAt("a", 12), "c1")]).s;
-    const during = pageStarted(more);
-    expect(loadedMore(during, T0)).toBe(during);
     const failed = pageFailed(pageFailed(more, "x", T0), "x", T0);
     expect(loadedMore(failed, T0)).toBe(failed);
+  });
+
+  it("Load more during a refresh is remembered and done when the refresh ends", () => {
+    const all = sessionsAt("s", 40);
+    const loaded = feed(listOpened(T0), [page(all.slice(0, 12), "c1")]).s;
+    // A refresh is under way: its first page has been asked for.
+    const refreshing = pageStarted(listRefreshed(loaded, T0 + 1), T0 + 1);
+    const clicked = loadedMore(refreshing, T0 + 2);
+    expect(clicked.moreAfter).toBe(true);
+    expect(clicked.moreNow).toBe(false);
+    // A second click asks for what is already asked: nothing changes.
+    expect(loadedMore(clicked, T0 + 2)).toBe(clicked);
+    const ended = pageRead(clicked, page(all.slice(0, 12), "c1"), T0 + 3);
+    expect(ended.moreNow).toBe(true);
+    expect(ended.moreAfter).toBe(false);
+    // It reads from the cursor the refresh left, and the rows add up.
+    const more = pageRead(pageStarted(ended, T0 + 3), page(all.slice(12, 24), "c2"), T0 + 4);
+    expect(more.rows).toHaveLength(24);
+    expect(more.moreNow).toBe(false);
+  });
+
+  it("Load more during a refresh is dropped when the refresh finds the end of the list", () => {
+    const loaded = feed(listOpened(T0), [page(sessionsAt("s", 12), "c1")]).s;
+    const clicked = loadedMore(pageStarted(listRefreshed(loaded, T0 + 1), T0 + 1), T0 + 2);
+    const ended = pageRead(clicked, page(sessionsAt("s", 12), null), T0 + 3);
+    expect(ended.moreNow).toBe(false);
+    expect(ended.moreAfter).toBe(false);
+  });
+
+  it("Load more during a refresh that fails is forgotten", () => {
+    const loaded = feed(listOpened(T0), [page(sessionsAt("s", 12), "c1")]).s;
+    const clicked = loadedMore(pageStarted(listRefreshed(loaded, T0 + 1), T0 + 1), T0 + 2);
+    const failed = pageFailed(clicked, "boom", T0 + 3);
+    expect(failed.moreAfter).toBe(false);
+    expect(failed.moreNow).toBe(false);
+  });
+
+  it("a second click on Load more while it loads does nothing", () => {
+    const loaded = feed(listOpened(T0), [page(sessionsAt("s", 12), "c1")]).s;
+    const loading = pageStarted(loadedMore(loaded, T0 + 1), T0 + 1);
+    expect(loadedMore(loading, T0 + 2)).toBe(loading);
+  });
+
+  it("says when a read has been under way, for the screen", () => {
+    const s = pageStarted(listOpened(T0), T0 + 5);
+    expect(s.readSince).toBe(T0 + 5);
+    expect(pageRead(s, page(sessionsAt("a", 12), null), T0 + 9).readSince).toBeNull();
+    expect(pageFailed(s, "x", T0 + 9).readSince).toBeNull();
   });
 
   it("a session that is on two pages is shown once", () => {

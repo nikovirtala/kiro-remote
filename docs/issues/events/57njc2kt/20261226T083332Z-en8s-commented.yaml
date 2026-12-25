@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARQQNPPV1SSANXTH7CQEN8S
+subject: 57njc2kt
+type: commented
+at: 2026-12-26T08:33:32Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.invalid
+data:
+  text: "A second review of pull request 77: the page no longer moves the focus unless document.hasFocus(); the bottom line says 'no new step for N' (counted from the latest of the last new row, the turn's start, the moment the card saw it start and the moment it opened) instead of when the last activity was, also on a long turn; 'may be out of date' only when reads are late or failed; new rows announced by place; no seconds in a row's name; the focus after a failed Load more stays on the button."

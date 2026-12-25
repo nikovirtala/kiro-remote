@@ -18,6 +18,7 @@
     <ul id="pulls" class="pulls" aria-label="Pull requests" hidden></ul>
   </header>
   <p id="notice" class="notice" role="status" hidden></p>
+  <p id="announce" class="sr-only" role="status" aria-live="polite"></p>
   <section id="sessions" class="sessions" aria-label="Sessions" hidden>
     <p id="listnote" class="empty" hidden></p>
     <ul id="list" class="list"></ul>
@@ -25,7 +26,7 @@
   </section>
   <div id="logbox" class="logbox">
     <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: a log that scrolls must be reachable by keyboard -->
-    <div id="log" class="log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Session activity" tabindex="0"></div>
+    <div id="log" class="log" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Session activity" tabindex="0"></div>
     <button id="jump" class="jump" type="button" hidden>New activity below</button>
   </div>
   <!-- What a person can do in the session (phase 2: a follow-up, pull requests; phase 3: delete) goes here, between the log and the footer. -->

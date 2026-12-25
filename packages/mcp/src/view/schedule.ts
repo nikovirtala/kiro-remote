@@ -9,7 +9,7 @@
  * | -------------------------------------------------------- | ---------------------------------------- |
  * | Opened, back on screen, Refresh                          | At once (`readNow`, `recordNow`)         |
  * | The last answer said there is more                       | Activity again, at once                  |
- * | The session starts or runs, is deleted, or has a prompt queued | Activity, 3 s after the last answer |
+ * | The session starts or runs, is being deleted, or has a prompt queued or starting | Activity, 3 s after the last answer |
  * | Anything else                                            | Activity, 30 s after the last answer     |
  * | Nothing changed for 10 minutes                           | The same, every 60 s                     |
  * | Nothing changed and nobody touched it for an hour        | Nothing, until a touch or back on screen |
@@ -76,7 +76,10 @@ export function stopFor(s: ViewState, now: number): StopReason | undefined {
   return undefined;
 }
 
-/** Whether the session is one the page reads often: starting, running, being deleted, or with a prompt waiting. */
+/**
+ * Whether the session is one the page reads often: starting, running, being deleted, or with a
+ * prompt waiting or starting (a prompt that was claimed and has no turn yet is starting).
+ */
 export function isBusy(s: ViewState): boolean {
   const session = s.session;
   if (session === null) {
@@ -87,7 +90,7 @@ export function isBusy(s: ViewState): boolean {
     session.status === "running" ||
     session.status === "awaiting_permission" ||
     session.deleting ||
-    s.queue.items.some((q) => q.status === "queued")
+    s.queue.items.some((q) => q.status === "queued" || q.status === "delivered")
   );
 }
 
