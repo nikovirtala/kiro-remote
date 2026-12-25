@@ -6,10 +6,10 @@
  "issue": "te9ps5ny",
  "source": {
   "repo": "nikovirtala/kiro-remote",
-  "commit": "2d19fad",
-  "builtAt": "2026-12-25T12:28:24.282Z",
-  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/",
-  "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/design/session-views.md"
+  "commit": "34e6fac",
+  "builtAt": "2026-12-25T12:35:17.592Z",
+  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/",
+  "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/design/session-views.md"
  },
  "openPrs": [],
  "phases": [
@@ -31,7 +31,7 @@
      "statusNote": null,
      "date": null,
      "issue": "1n45r0b1",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/issues/items/1n45r0b1-1-1-read-a-sessions-activity-for-the-view.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/1n45r0b1-1-1-read-a-sessions-activity-for-the-view.md",
      "prs": [],
      "reqs": [
       "SV-8",
@@ -49,7 +49,7 @@
      "statusNote": null,
      "date": null,
      "issue": "x8b4jp7c",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/issues/items/x8b4jp7c-1-2-build-the-page-that-follows-one-session.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/x8b4jp7c-1-2-build-the-page-that-follows-one-session.md",
      "prs": [],
      "reqs": [
       "SV-18",
@@ -72,7 +72,7 @@
      "statusNote": null,
      "date": null,
      "issue": "zrrvk5f1",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/issues/items/zrrvk5f1-1-3-show-the-list-of-sessions-in-the-page.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/zrrvk5f1-1-3-show-the-list-of-sessions-in-the-page.md",
      "prs": [],
      "reqs": []
     },
@@ -84,7 +84,25 @@
      "statusNote": null,
      "date": null,
      "issue": "qmyh1vqv",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/issues/items/qmyh1vqv-1-4-turn-the-view-on-for-clients-that-declare-mcp-apps.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/qmyh1vqv-1-4-turn-the-view-on-for-clients-that-declare-mcp-apps.md",
+     "prs": [],
+     "reqs": [
+      "SV-1",
+      "SV-7",
+      "SV-50",
+      "adr:0jaze08b",
+      "adr:87hbtf98"
+     ]
+    },
+    {
+     "id": "1.5",
+     "text": "**Tell clients with MCP Apps apart, behind a switch that is off.** The MCP server can see that a client declared MCP Apps, and can add tools and a page for it alone. A switch in the server factory keeps it off, so nobody's tools change.",
+     "doneWhen": "- With the switch off, the fixture of 19 tools and `resources/list` are byte for byte what they were, over `/mcp` and stdio, for clients with and without MCP Apps - With the switch on, in tests: the four rows of the table in section 5.2, on both transports - With the switch on, `resources/read` serves a page that is handed in, and `resources/list` doesn't name it",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "r4nqp0d5",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/r4nqp0d5-1-5-tell-clients-with-mcp-apps-apart-behind-a-switch-that-is.md",
      "prs": [],
      "reqs": [
       "SV-1",
@@ -121,7 +139,7 @@
      "statusNote": null,
      "date": null,
      "issue": "n25mqcn5",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/issues/items/n25mqcn5-2-1-discuss-a-turn-in-the-chat.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/n25mqcn5-2-1-discuss-a-turn-in-the-chat.md",
      "prs": [],
      "reqs": [
       "SV-22",
@@ -138,7 +156,7 @@
      "statusNote": null,
      "date": null,
      "issue": "9zya5q1n",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/issues/items/9zya5q1n-2-2-send-a-follow-up-from-the-card.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/9zya5q1n-2-2-send-a-follow-up-from-the-card.md",
      "prs": [],
      "reqs": [
       "SV-29",
@@ -166,7 +184,7 @@
      "statusNote": null,
      "date": null,
      "issue": "8rmnb9rb",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/issues/items/8rmnb9rb-2-3-tell-the-model-what-was-done-in-the-view.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/8rmnb9rb-2-3-tell-the-model-what-was-done-in-the-view.md",
      "prs": [],
      "reqs": [
       "SV-38",
@@ -183,7 +201,7 @@
      "statusNote": null,
      "date": null,
      "issue": "m8wwpgp1",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/issues/items/m8wwpgp1-2-4-link-wait-for-and-release-pull-requests-from-the-card.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/m8wwpgp1-2-4-link-wait-for-and-release-pull-requests-from-the-card.md",
      "prs": [],
      "reqs": [
       "SV-24",
@@ -192,6 +210,28 @@
       "SV-47",
       "SV-55",
       "SV-57"
+     ]
+    },
+    {
+     "id": "2.5",
+     "text": "**The rules of an action, without the page.** Plain functions decide what became of a click: which key it has, whether it was accepted, refused or is not confirmed, which turn is its effect, and what the note and the message say. No page uses them yet.",
+     "doneWhen": "- Every rule of section 5.5, \"What counts as the effect\", \"One click, one effect\" and \"When the answer is lost\", is a test - The worked examples of section 7 about a follow-up and a delete run as sequences of clicks, answers and reads - The functions use no DOM, no clock and no random source of their own",
+     "status": "todo",
+     "statusNote": null,
+     "date": null,
+     "issue": "r2acev4j",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/r2acev4j-2-5-the-rules-of-an-action-without-the-page.md",
+     "prs": [],
+     "reqs": [
+      "SV-23",
+      "SV-36",
+      "SV-39",
+      "SV-40",
+      "SV-47",
+      "SV-55",
+      "SV-56",
+      "SV-57",
+      "adr:jw5szs68"
      ]
     }
    ],
@@ -221,7 +261,7 @@
      "statusNote": null,
      "date": null,
      "issue": "fp7fckaw",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/issues/items/fp7fckaw-3-1-find-out-what-kiro-does-with-a-turn-when-its-session-is.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/fp7fckaw-3-1-find-out-what-kiro-does-with-a-turn-when-its-session-is.md",
      "prs": [],
      "reqs": []
     },
@@ -233,7 +273,7 @@
      "statusNote": null,
      "date": null,
      "issue": "gj7vt2te",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/issues/items/gj7vt2te-3-2-design-how-a-delete-ends-a-running-turn.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/gj7vt2te-3-2-design-how-a-delete-ends-a-running-turn.md",
      "prs": [],
      "reqs": []
     },
@@ -245,7 +285,7 @@
      "statusNote": null,
      "date": null,
      "issue": "3w77d8qc",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/issues/items/3w77d8qc-3-3-delete-a-session-from-the-card.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/34e6fac/docs/issues/items/3w77d8qc-3-3-delete-a-session-from-the-card.md",
      "prs": [],
      "reqs": [
       "SV-9",
