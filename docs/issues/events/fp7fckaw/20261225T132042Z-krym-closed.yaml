@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAPNRRFZRSEQGQK22DSFKRYM
+subject: fp7fckaw
+type: closed
+at: 2026-12-25T13:20:42Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+reason: "The times of both deletes and the commits around them are on jntc4zjb. Both deletes came late in a turn: an early one waits behind the followed turn, so its effect in Kiro could not be measured. Deleted work can reach GitHub for a few seconds after the delete and not later."
+data:
+  resolution: done
