@@ -263,9 +263,12 @@ export function buildContextFromEnv(options: BuildContextOptions = {}): ApiConte
     register: { config: facadeConfig, store: dynamicClients },
   };
 
+  const obs = new PowertoolsObservability();
   const ctx: ApiContext = {
     service: {
       repo,
+      // The counts the service cannot tell a caller, published with the API's own per request.
+      metrics: obs,
       queue,
       allowedRepos: splitList(env.ALLOWED_REPOS),
       // Set by the construct only when the GitHub feature is deployed.
@@ -301,7 +304,7 @@ export function buildContextFromEnv(options: BuildContextOptions = {}): ApiConte
     },
     facade,
     publicBaseUrl,
-    obs: new PowertoolsObservability(),
+    obs,
     ...(options.mcp ? { mcp: options.mcp } : {}),
   };
 

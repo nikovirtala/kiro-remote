@@ -205,7 +205,11 @@ describe("the first call is still running", () => {
     const http = new HttpClient({
       baseUrl: "https://kiro.example.com",
       tokens: { accessToken: async () => "t" } as never,
-      fetch: async () => ({ status: problem.status, text: async () => problem.body }),
+      fetch: async () => ({
+        status: problem.status,
+        text: async () => problem.body,
+        headers: new Headers(),
+      }),
     });
     const client = http as KiroRemoteClient;
     const refused = await callTool(client, P, "kiro_send_prompt", {

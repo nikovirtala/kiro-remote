@@ -23,6 +23,7 @@ function facadeWithTokenResponse(status: number, body: string): OAuthFetch {
     if (path === "/oauth/clients/cli.json") {
       return {
         status: 200,
+        headers: new Headers(),
         async text() {
           return JSON.stringify({
             client_id: `${BASE}/oauth/clients/cli.json`,
@@ -35,6 +36,7 @@ function facadeWithTokenResponse(status: number, body: string): OAuthFetch {
     if (path === "/oauth/token") {
       return {
         status,
+        headers: new Headers(),
         async text() {
           return body;
         },
@@ -42,6 +44,7 @@ function facadeWithTokenResponse(status: number, body: string): OAuthFetch {
     }
     return {
       status: 404,
+      headers: new Headers(),
       async text() {
         return "{}";
       },
@@ -101,6 +104,7 @@ describe("refresh token error surfacing", () => {
   it("includes the facade error + description on a non-2xx refresh", async () => {
     const fetch: OAuthFetch = async () => ({
       status: 400,
+      headers: new Headers(),
       async text() {
         return JSON.stringify({
           error: "invalid_grant",

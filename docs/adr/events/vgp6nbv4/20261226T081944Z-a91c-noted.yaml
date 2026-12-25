@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARPYD6DDBFGV5JE3QQBA91C
+subject: vgp6nbv4
+type: noted
+at: 2026-12-26T08:19:44Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: "The note before this one is withdrawn: its description of the rule was wrong. See the proposal xbgcbnej, which refines this decision."

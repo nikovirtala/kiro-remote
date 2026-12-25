@@ -438,6 +438,41 @@ export async function readActivity(
   return fit(gathered, usable, total, limits);
 }
 
+/**
+ * What the turns of one answer may take of the limit: the rest is for rows. Past it, the texts of
+ * the turns (what each was asked, why it failed) are cut to their first characters, the same
+ * length for all, which is still the start of what the record says. Without it, 50 turns whose
+ * texts are control characters (six characters each in JSON, twice on the wire) pass the limit
+ * by themselves, and no number of events fewer than none brings the answer under it.
+ */
+function shortenTurnTexts(g: Gathered, limits: ActivityLimits): void {
+  const budget = limits.chars / 2;
+  const size = (turns: ViewTurn[]): number => {
+    const json = JSON.stringify(turns);
+    return json.length + JSON.stringify(json).length;
+  };
+  const all = [...g.turnsById.values()];
+  if (size(all) <= budget) {
+    return;
+  }
+  const cut = (len: number): ViewTurn[] =>
+    all.map((t) => ({
+      ...t,
+      asked: cutAt(t.asked, len),
+      reason: t.reason === null ? null : cutAt(t.reason, len),
+    }));
+  let lo = 0;
+  let hi = limits.short;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (size(cut(mid)) <= budget) lo = mid;
+    else hi = mid - 1;
+  }
+  for (const t of cut(lo)) {
+    g.turnsById.set(t.id, t);
+  }
+}
+
 /** Choose how much of what was read goes into the answer, so that no limit is passed. */
 function fit(
   g: Gathered,
@@ -446,6 +481,7 @@ function fit(
   limits: ActivityLimits,
 ): ViewActivity {
   const n = events.length;
+  shortenTurnTexts(g, limits);
   const seqAt = (k: number): number => (k > 0 ? (events[k - 1] as EventItem).seq : g.startAfter);
 
   const build = (
@@ -493,7 +529,7 @@ function fit(
       if (fits(build(mid, 0))) lo = mid;
       else hi = mid - 1;
     }
-    k = Math.max(lo, 1);
+    k = Math.min(n, Math.max(lo, 1));
     // A page can fit at a smaller count than the search found when sizes do not grow evenly.
     while (k > 1 && !fits(build(k, 0))) k--;
   }

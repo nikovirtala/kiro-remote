@@ -52,6 +52,12 @@ function scriptedTurn(h: InProcHarness, settle: "completed" | "failed") {
         turnId: TURN,
         payload: { content: { type: "text", text: "and updated the docs." } },
       });
+      h.seedEvent(SESSION, 3, {
+        turnId: TURN,
+        type: "turn.completed",
+        rawType: "turn_completion",
+        payload: {},
+      });
       await putTurn(h, settle, settle === "failed" ? "sandbox_crashed" : null);
     }
     return answer;

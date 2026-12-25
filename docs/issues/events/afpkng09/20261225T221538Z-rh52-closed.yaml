@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQMC8E0Z96VTHQP4W0NRH52
+subject: afpkng09
+type: closed
+at: 2026-12-25T22:15:38Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "Tests for faults 1 to 4 (api/test/idempotency-lost-answer.test.ts, core/test/consistent-reads.test.ts, core/test/activity.test.ts, mcp/test/transcript-held.test.ts) fail on main and pass here; the lost answer, the takeover and the conditional writes also run on the AWS Emulator (api/test/idempotency-lost-answer-emulator.test.ts). A recovered run no longer deletes a wait and a refused check keeps the wait and its record (waits.ts askForCheck). readActivity shortens the turns' texts instead of throwing (activity.ts shortenTurnTexts). The tool description and the skill say held: true may be partial, and the skill promises no more than docs/mcp.md. Each test of fault 6 was shown to fail with its line broken. pnpm check passes."
+data:
+  resolution: done

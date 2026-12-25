@@ -824,6 +824,29 @@ describe("by name", () => {
     expect(texts).toEqual(["n0", "n1", "n2", "n3", "n4"]);
   });
 
+  it("turns that alone pass the limit, with no events, are answered with shorter texts", async () => {
+    const t = setup({ status: "idle" });
+    // Control characters are six characters each in JSON, and twice escaped on the wire.
+    const control = "\u0001".repeat(200);
+    const ids = Array.from({ length: 50 }, (_, i) => `C${i}`);
+    for (const id of ids) {
+      await t.turn(id, "failed", { prompt: control, stopReason: control });
+    }
+
+    const answer = await readActivity(t.deps, OWNER, "S1", { after: 0, turns: ids });
+
+    expect(activityWireSize(answer)).toBeLessThanOrEqual(ACTIVITY_LIMITS.chars);
+    // One place stays free for a turn the events name.
+    expect(answer.turns.map((x) => x.id)).toEqual(ids.slice(0, ACTIVITY_LIMITS.turns - 1));
+    expect(answer.rows).toEqual([]);
+    for (const turn of answer.turns) {
+      // What is left of a text is its start, never anything else.
+      expect(control.startsWith(turn.asked)).toBe(true);
+      expect(control.startsWith(turn.reason ?? "")).toBe(true);
+    }
+    expect(answer.turns.some((x) => x.asked.length > 0)).toBe(true);
+  });
+
   it("needs sessions:read", async () => {
     const t = setup();
     await expect(

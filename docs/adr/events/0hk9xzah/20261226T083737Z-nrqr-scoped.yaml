@@ -1,0 +1,26 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARQZ4M8066NHMZ3ARZTNRQR
+subject: 0hk9xzah
+type: scoped
+at: 2026-12-26T08:37:37Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  set:
+    - packages/api/src/idempotency.ts
+    - packages/api/src/problem.ts
+    - packages/api/src/routes.ts
+    - packages/bridge/src/lambda-consumer.ts
+    - packages/core/src/config.ts
+    - packages/core/src/repo/repository.ts
+    - packages/core/src/repo/types.ts
+    - packages/core/src/service/index.ts
+    - packages/core/src/service/links.ts
+    - packages/core/src/service/waits.ts
+    - packages/mcp/src/client.ts

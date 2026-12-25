@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARQZ5RGSHKANT494AS92YVG
+subject: 55c7r1yh
+type: withdrawn
+at: 2026-12-26T08:37:38Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: Taken up by 0hk9xzah, which corrects it (a takeover told by takenFrom, not by the ids; a refused check keeps the wait) and supersedes ADR-0008.
+data: {}

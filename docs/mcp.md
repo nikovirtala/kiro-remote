@@ -285,7 +285,10 @@ enqueues nothing. The key is scoped to your sub, and read-only tools have none.
     that the command was accepted.
   - `kiro_wait_for_pull_request` asks again for the check of the pull request, which
     the first call may not have got as far as asking for. A check of a wait that is
-    gone does nothing.
+    gone does nothing. A message the queue refuses neither removes the wait nor fails
+    the call (the wait may not be this call's: it may have fired, and another call
+    may have registered a new one): the call answers as made, and the scheduled sweep
+    reads the stored wait within its next run (every 15 minutes).
 - **Calls that answer with a task** (`kiro_launch_session`, `kiro_send_prompt`, ...):
   two overlapping calls with one key follow the same turn, so their tasks are for
   the same turn.
@@ -510,19 +513,36 @@ When an event is stored after a later one, the transcript waits for it: in all a
 **10 seconds** per call, spent only while a gap is open (no gap, no wait), and shared by every read
 of the call, so the call stays inside the API function's 29 seconds. If a gap is still open when
 the 10 seconds are spent, the answer holds the text read so far and says `held: true` for the
-whole answer: read it again in a few seconds.
+whole answer: read it again in a few seconds. The text of such an answer may be partial.
 
 A task never goes back from `completed` (a terminal status in the Tasks specification, SEP-2663,
 which the extension here follows). The task of a turn (a prompt or launch, or the wake turn of
 `kiro_wait_for_pull_request`) is held, as `working` with the status message "The turn has ended;
-some of its events are still being stored. Poll again in a few seconds.", only while a gap is open
-and the transcript has not read the event that ends that turn (`turn.completed`, or a
-`turn.failed` that does not refuse a command). Event numbers are given in order, so once that
-event is read, the turn's text before it is read or given up; a gap that opens later in the log
-(the next turn's events, a `session.info`) hides nothing of the turn and does not hold the task. A
-turn whose ending event is missing (its worker died between ending the record and writing the
-event, or the event expired) is held only while the gap is, and the 20 second rule ends a gap, so
-its task completes within about 30 seconds of the gap opening.
+some of its events are still being stored. Poll again in a few seconds.", while the transcript
+has not read the event that ends that turn (`turn.completed`, or a `turn.failed` that does not
+refuse a command: the `turn.failed` of a refused cancel names a turn that goes on) and the turn's
+record ended less than 20 seconds ago (the same 20 seconds as a gap). The answer that creates the
+task and every poll use this one rule, which depends on the ending event and on time alone, so the
+rule never sends a task that was answered `completed` back to `working`, whatever opens in the log
+after it. (Two older paths can still change a completed task's answer: a wait's task follows a newer
+wake of the same session and pull request, and a turn's task reads `failed` once its session is
+deleted. Issue a0xz46mq.) A gap does not hold the task: a gap that can hide the turn's text lies before its
+ending event, and the events of the turn were all stored before the record ended, so such a gap
+has run out 20 seconds after the end. A turn whose ending event is missing (it expired, or the
+turn was settled as completed without a `turn_completion` from Kiro, so no `turn.completed` was
+written: a live turn is settled when Kiro answers the prompt, and a catch-up when Kiro's replay
+reaches `turn_end`, whether or not a `turn_completion` came) completes 20 seconds after its record ended, with the status message "The turn
+has ended, but its last event was not found, so the text may be incomplete.", `incomplete: true`
+in `structuredContent`, and a last line in the text that says the same, so a reader of either
+part is told: a finished task never holds cut text without saying so.
+
+The 20 seconds compare the turn's end, on the bridge's clock, with the clock of the server that
+answers the task. Over `/mcp` that is the API function's, on AWS's clock beside the bridge's. The
+stdio CLI uses the API's clock as the `Date` headers of its answers say it, not the computer's (it
+uses the computer's only before the first answer, and does not keep that time), and an event read
+that was written after the turn ended also moves the clock up to its time. A
+computer whose clock is wrong therefore holds a task no longer than 20 seconds (and up to a second
+more, the resolution of `Date`) once the API has answered.
 
 ## The session view: two more tools for clients with MCP Apps
 

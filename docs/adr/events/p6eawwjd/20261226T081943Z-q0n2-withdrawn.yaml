@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARPYBEP1CJF4PD7X3BCQ0N2
+subject: p6eawwjd
+type: withdrawn
+at: 2026-12-26T08:19:43Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "Replaced by 4sy8sk3c, which supersedes ADR-0008 (j9je733j) as well as 55c7r1yh: p6eawwjd changed what ADR-0008 says about telling a takeover and could not be followed beside it."
+data: {}

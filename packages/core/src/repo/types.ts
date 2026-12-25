@@ -364,6 +364,8 @@ export interface RegisteredClientItem {
  * The claim on an idempotency key while its call runs. A separate item (`SK` "R") from the stored
  * result (`SK` "A"), so a version that does not know reservations never reads one as a response.
  */
+export const FRESH_KEY = "-";
+
 export interface IdempotencyReservationItem {
   PK: string; // IDEMP#<sub>#<key>
   SK: "R";
@@ -374,6 +376,13 @@ export interface IdempotencyReservationItem {
   expiresAt: number;
   /** Ids the call mints (session, turn, command), kept for whoever takes the key over. */
   ids: string[];
+  /**
+   * The owner this call's write took the key over from, or {@link FRESH_KEY} when the key was free.
+   * Set by the same update that sets `owner`, from the item as it was before the write, so a write
+   * the SDK sends again after a lost answer finds on the item whether it was a takeover. Absent on
+   * an item written before the field existed (a version that does not know it leaves it alone).
+   */
+  takenFrom?: string;
   /**
    * What the call's write recorded, in the transaction of the write itself (a link, an unlink, a
    * wait, a removed wait): the answer the call gives. A retry that takes the key over finds it and

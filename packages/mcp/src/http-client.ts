@@ -37,6 +37,8 @@ export type FetchLike = (
 ) => Promise<{
   status: number;
   text(): Promise<string>;
+  /** The answer's headers; `date` sets {@link HttpClient.serverNow}. Required, so no adapter drops them. */
+  headers: { get(name: string): string | null };
 }>;
 
 /** Supplies a fresh access token, refreshing silently when needed. */
@@ -99,6 +101,35 @@ export class HttpClient implements KiroRemoteClient {
     this.newKey = deps.newIdempotencyKey ?? randomId;
   }
 
+  /** How far the server's clock is ahead of this machine's, from the last `Date` header; null before. */
+  private serverOffsetMs: number | null = null;
+  private lastServerNow = Number.NEGATIVE_INFINITY;
+
+  private learnServerTime(date: string | null): void {
+    const at = date === null ? Number.NaN : Date.parse(date);
+    if (Number.isFinite(at)) {
+      // `Date` is whole seconds, so this is the server's time up to a second early.
+      this.serverOffsetMs = at - Date.now();
+    }
+  }
+
+  /**
+   * The time on the API's clock, as the `Date` headers of its answers say it. Before the first
+   * answer with one it is this machine's clock, and that time is not held on to: once an answer
+   * says the server's time, the API's clock is used even if it is behind the machine's. From then
+   * on it never goes back. The API runs beside the bridge, on AWS's clock, so a task store reading
+   * through this client compares a turn's end with a clock it agrees with, whatever this machine's
+   * clock says. A store always reads through the client before it compares (the turn row first),
+   * so its comparisons all use the API's clock.
+   */
+  serverNow(): number {
+    if (this.serverOffsetMs === null) {
+      return Date.now();
+    }
+    this.lastServerNow = Math.max(this.lastServerNow, Date.now() + this.serverOffsetMs);
+    return this.lastServerNow;
+  }
+
   private async request(
     method: string,
     path: string,
@@ -124,6 +155,7 @@ export class HttpClient implements KiroRemoteClient {
       headers,
       ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
     });
+    this.learnServerTime(res.headers.get("date"));
     const text = await res.text();
     if (res.status < 200 || res.status >= 300) {
       throw new HttpClientError(res.status, text);

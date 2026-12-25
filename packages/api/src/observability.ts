@@ -45,7 +45,8 @@ function prepareAttributes(attributes: Record<string, unknown>): Record<string, 
 }
 
 /** The metrics the API layer owns. */
-export type ApiMetricName = "SessionsLaunched" | "AuthFailures" | "CimdFetches" | "LinksCreated";
+export type ApiMetricName =
+  "SessionsLaunched" | "AuthFailures" | "CimdFetches" | "LinksCreated" | "WaitChecksNotAsked";
 
 /** Outcome dimension values for {@link ApiMetricName} CimdFetches. */
 export type CimdOutcome = "success" | "error" | "cached";
@@ -80,6 +81,8 @@ export interface Observability {
   sessionLaunched(path: LaunchPath): void;
   /** Record a PR link created through the API, dimensioned by method (always "manual" here). */
   linkCreated(method: "manual"): void;
+  /** Record a wait whose first check the GitHub queue refused, dimensioned by source. */
+  waitCheckNotAsked(source: "mcp" | "rest"): void;
   /** Flush buffered metrics (call once per invocation). */
   flush(): void;
 }
@@ -136,6 +139,12 @@ export class PowertoolsObservability implements Observability {
     this.metrics.clearDimensions();
   }
 
+  waitCheckNotAsked(source: "mcp" | "rest"): void {
+    this.metrics.addDimension("source", source);
+    this.metrics.addMetric("WaitChecksNotAsked", MetricUnit.Count, 1);
+    this.metrics.clearDimensions();
+  }
+
   flush(): void {
     this.metrics.publishStoredMetrics();
   }
@@ -150,5 +159,6 @@ export class NoopObservability implements Observability {
   cimdFetch(): void {}
   sessionLaunched(): void {}
   linkCreated(): void {}
+  waitCheckNotAsked(): void {}
   flush(): void {}
 }

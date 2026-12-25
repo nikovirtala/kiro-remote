@@ -19,20 +19,10 @@ import { consoleIo, loginCommand, logoutCommand, whoamiCommand } from "./cli-com
 import { HttpClient } from "./http-client.ts";
 import { FileKeychain } from "./keychain.ts";
 import { createLoopbackRoundtrip } from "./loopback.ts";
-import type { OAuthFetch } from "./oauth.ts";
+import { nodeFetch } from "./node-fetch.ts";
 import { redactingLogger } from "./server.ts";
 import { runStdio } from "./stdio.ts";
 import { KeychainTokenProvider } from "./token-provider.ts";
-
-/** Adapt the global fetch to the {@link OAuthFetch} / http-client FetchLike shape. */
-const nodeFetch: OAuthFetch = async (url, init) => {
-  const res = await fetch(url, {
-    method: init.method,
-    headers: init.headers,
-    ...(init.body !== undefined ? { body: init.body } : {}),
-  });
-  return { status: res.status, text: () => res.text() };
-};
 
 function requireBaseUrl(): string {
   const url = process.env.KIRO_REMOTE_URL;

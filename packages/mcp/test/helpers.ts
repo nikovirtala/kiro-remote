@@ -388,6 +388,7 @@ export function fakeRestFetch(
     if (!match) {
       return {
         status: 404,
+        headers: new Headers(),
         async text() {
           return JSON.stringify({ error: "not found" });
         },
@@ -395,6 +396,7 @@ export function fakeRestFetch(
     }
     return {
       status: match.status,
+      headers: new Headers(),
       async text() {
         return JSON.stringify(match.body);
       },
@@ -430,6 +432,7 @@ export function fakeFacadeFetch(
     if (path === "/oauth/clients/cli.json") {
       return {
         status: 200,
+        headers: new Headers(),
         async text() {
           return JSON.stringify({
             client_id: clientId,
@@ -442,6 +445,7 @@ export function fakeFacadeFetch(
     if (path === "/oauth/token") {
       return {
         status: 200,
+        headers: new Headers(),
         async text() {
           return JSON.stringify(
             opts.tokenResponse ?? {
@@ -463,6 +467,7 @@ export function fakeFacadeFetch(
       opts.onRevoke?.(token);
       return {
         status: 200,
+        headers: new Headers(),
         async text() {
           return "";
         },
@@ -470,6 +475,7 @@ export function fakeFacadeFetch(
     }
     return {
       status: 404,
+      headers: new Headers(),
       async text() {
         return "{}";
       },

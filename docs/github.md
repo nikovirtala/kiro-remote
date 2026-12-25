@@ -360,11 +360,16 @@ PR #7, which this session waits for, was closed without merging. Say whether you
 When the check made at registration finds the PR already closed, the header has
 no delivery (`... was already merged when the wait was checked on octo/repo#7.`).
 
-**A wait ends in one of five ways**, each with its `wait.removed` reason on the
+**A wait ends in one of four ways**, each with its `wait.removed` reason on the
 [change feed](#the-change-feed): the PR merged, closed or could not be read (it
-**fired**: `merged`, `closed`, `unreadable`), the caller stopped it (`stopped`), its
-first check could not be requested (`registration_failed`), or **its session was
-deleted** (`session_deleted`). Deleting a session removes its waits, each in its own
+**fired**: `merged`, `closed`, `unreadable`), the caller stopped it (`stopped`), or **its session was
+deleted** (`session_deleted`). A wait whose first check could not be requested stays: the
+call answers as made, the API logs `wait_check_not_asked` and counts `WaitChecksNotAsked`
+(see [metrics](#metrics)), and the [sweep](#the-sweep) reads every stored wait. It fires
+within the next run (every 15 minutes) when the waits pass can read its PR that run; when more
+PRs wait than the pass may read (half of a run's 100), or GitHub's rate limit stops the run, it
+waits for later runs, as [the cap](#reads-the-cap-and-the-rate-limit) says.
+(`registration_failed` is a reason of events written when such a wait was still removed.) Deleting a session removes its waits, each in its own
 transaction with its event (`Repository.deleteSessionWaits`, called where the bridge
 marks the session deleted, so a delete from REST, MCP or `GITHUB_AUTO_CLOSE_ON_MERGE`
 all end up there). A wait is never left to outlive its session: if that removal
@@ -573,7 +578,7 @@ and ordered. Read it with a cursor:
 | `link.removed`       | `state`      | A link was removed. `{ reason: "unlinked" }`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `link.state_changed` | `state`      | The linked PR opened, closed or merged. `{ from, to }`. A refresh of the head or base alone writes no event.                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `wait.registered`    | `state`      | A session started waiting for a PR. `{ waitSource: mcp\|rest\|trailer }`.                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `wait.removed`       | `state`      | A wait ended. `{ reason }`: `merged`, `closed`, `unreadable` (it **fired**), `stopped` (the caller removed it), `registration_failed` (stored, but its first check could not be requested) or `session_deleted` (its session was deleted, so nothing is left to wake).                                                                                                                                                                                                                                                           |
+| `wait.removed`       | `state`      | A wait ended. `{ reason }`: `merged`, `closed`, `unreadable` (it **fired**), `stopped` (the caller removed it), `registration_failed` (no longer written: a wait whose first check could not be requested stays) or `session_deleted` (its session was deleted, so nothing is left to wake).                                                                                                                                                                                                                                     |
 | `prompt.failed`      | `annotation` | A prompt the API accepted will not run (not a wake): its session was deleted or failed, it could not be sent, or a `reject` prompt found the session busy. `{ turnId, whenBusy, reason }` (`whenBusy` is `queue`, `steer` or `reject`; a session's first turn has `launch: true` instead): `session_deleted`, `session_failed`, `not_sent`, `session_busy`. `pr` is null; `source` is `rest` or `mcp` (a caller's delete or call) or `bridge`. See [the prompt queue](./mcp.md#the-prompt-queue-kiro_send_prompt-with-whenbusy). |
 | `wake.queued`        | `annotation` | A wake was written to the session's inbox, or folded into a pending one (`merged: true`). `{ itemId, kind, cause, merged }`.                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `wake.delivered`     | `annotation` | The wake was sent to the session as a prompt turn. `{ itemId, kind, cause, turnId }`.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -777,6 +782,9 @@ The GitHub Lambdas use the same Powertools Logger, Metrics and Tracer as the res
 `Redelivered`, `AutoClosed`, `AutoCloseSkipped` (a linked PR was still open),
 and for [waits](#waiting-for-a-pull-request): `WaitsRegistered` (by `source`; only the trailer path, which runs in the consumer), `WaitsRejected` (by `reason`: `repo_not_allowed`, `own_pull_request`) and
 `WaitsFired` (by `outcome`: `merged`, `closed`, `gone`; a log line `wait_fired` names the PR and session),
+and from the API (namespace `KiroRemote`) `WaitChecksNotAsked` (by `source`: `mcp`, `rest`; a wait
+was stored and the GitHub queue refused the message that asks for its first check, so the sweep
+fires it; the log line `wait_check_not_asked` names the PR and session),
 and for [conflicting PRs](#conflicting-prs): `ConflictChecks` (first tries, one per
 PR read), `ConflictRechecks` (later tries), `ConflictsFound`, `BehindFound`
 (only counted when `GITHUB_WAKE_ON_BEHIND=on`),

@@ -109,6 +109,7 @@ import type {
   UnmatchedItem,
   WaitSource,
 } from "./types.ts";
+import { FRESH_KEY } from "./types.ts";
 
 /** How often a write that records its effect on a reservation is tried against a conflicting write. */
 const MARK_ATTEMPTS = 4;
@@ -619,11 +620,13 @@ export class Repository {
     return "deleted";
   }
 
+  /** A turn's row. Consistent: a task and the turn route must see a row the caller was just told of. */
   async getTurn(sessionId: string, turnId: string): Promise<TurnItem | null> {
     const res = await this.ddb.send(
       new GetCommand({
         TableName: this.table,
         Key: { PK: sessionPk(sessionId), SK: turnSk(turnId) },
+        ConsistentRead: true,
       }),
     );
     const item = res.Item as TurnItem | undefined;
@@ -635,7 +638,9 @@ export class Repository {
 
   /**
    * A turn row as the view needs it: what the row says and the start of its prompt, without
-   * reading the prompt from S3 unless the row predates `promptHead`.
+   * reading the prompt from S3 unless the row predates `promptHead`. Consistent, like the session
+   * and the queue read beside it: a row that is not seen yet leaves the turn out of the answer
+   * while the cursor moves past its only event (SV-16).
    */
   async getTurnHead(
     sessionId: string,
@@ -645,6 +650,7 @@ export class Repository {
       new GetCommand({
         TableName: this.table,
         Key: { PK: sessionPk(sessionId), SK: turnSk(turnId) },
+        ConsistentRead: true,
       }),
     );
     const item = res.Item as TurnItem | undefined;
@@ -659,7 +665,8 @@ export class Repository {
 
   /**
    * At most `limit` events with seq > after (without `limit`, as many as one Query returns: 1 MB),
-   * oldest first, as stored: a payload kept in S3 is still a pointer (see
+   * oldest first, as stored. Consistent: the session's `eventSeq` is read that way, so a page that
+   * ends before it must not miss an event the number was taken for: a payload kept in S3 is still a pointer (see
    * {@link resolveEventPayload}). `more` is DynamoDB's own marker that the page stopped before the
    * end of the range, which is also true when the page ended at exactly `limit`.
    */
@@ -678,6 +685,7 @@ export class Repository {
           ":to": EVENT_SK_MAX,
         },
         Limit: limit,
+        ConsistentRead: true,
       }),
     );
     const items = (res.Items as EventItem[] | undefined) ?? [];
@@ -749,6 +757,7 @@ export class Repository {
           ":to": EVENT_SK_MAX,
         },
         Limit: opts.limit,
+        ConsistentRead: true,
       }),
     );
     let items = (res.Items as EventItem[] | undefined) ?? [];
@@ -1092,7 +1101,9 @@ export class Repository {
         throw err;
       }
     }
-    const row = await this.ddb.send(new GetCommand({ TableName: this.table, Key: key }));
+    const row = await this.ddb.send(
+      new GetCommand({ TableName: this.table, Key: key, ConsistentRead: true }),
+    );
     return row.Item ? "already_ended" : "missing";
   }
 
@@ -1806,7 +1817,7 @@ export class Repository {
     return (res.Item as InboxItem | undefined) ?? null;
   }
 
-  /** A session's inbox items, oldest first, optionally only one status. */
+  /** A session's inbox items, oldest first, optionally only one status. Strongly consistent. */
   async queryInbox(
     sessionId: string,
     opts: { status?: InboxItem["status"] } = {},
@@ -1817,6 +1828,9 @@ export class Repository {
         KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
         ExpressionAttributeValues: { ":pk": sessionPk(sessionId), ":p": INBOX_PREFIX },
         ScanIndexForward: true,
+        // Consistent, like the read of the wait beside it in getWaitState: a wake written with the
+        // removal of its wait must be seen, or a wait that fired reads as cancelled, which is final.
+        ConsistentRead: true,
       }),
     );
     let items = (res.Items as InboxItem[] | undefined) ?? [];
@@ -2293,7 +2307,7 @@ export class Repository {
           TableName: this.table,
           Key: { PK: idempotencyPk(sub, key), SK: RESERVATION_SK },
           UpdateExpression:
-            "SET #owner = :owner, #fp = :fp, #exp = :exp, #ids = if_not_exists(#ids, :ids), #ttl = :ttl",
+            "SET #owner = :owner, #fp = :fp, #exp = :exp, #ids = if_not_exists(#ids, :ids), #ttl = :ttl, #from = if_not_exists(#owner, :fresh)",
           ConditionExpression: "attribute_not_exists(PK) OR #exp <= :now AND #fp = :fp",
           ExpressionAttributeNames: {
             "#owner": "owner",
@@ -2301,9 +2315,11 @@ export class Repository {
             "#exp": "expiresAt",
             "#ids": "ids",
             "#ttl": "ttl",
+            "#from": "takenFrom",
           },
           ExpressionAttributeValues: {
             ":owner": args.owner,
+            ":fresh": FRESH_KEY,
             ":fp": args.fingerprint,
             ":exp": now + IDEMPOTENCY_RESERVATION_MS,
             ":ids": [...args.ids],
@@ -2341,15 +2357,20 @@ export class Repository {
     }
     if (held.owner === args.owner) {
       // Our own write, sent again by the SDK after the answer to the first was lost: the second
-      // fails its condition against the item the first wrote. The ids tell a takeover (the ids of
-      // the call that died) from a fresh key (the ones just minted).
-      const fresh =
-        held.ids.length === args.ids.length && held.ids.every((id, i) => id === args.ids[i]);
+      // fails its condition against the item the first wrote. That write recorded on the item who
+      // it took the key from (`takenFrom`, set by the same update from the item as it was), so
+      // nothing is inferred from ids (a call with none, such as a link, has `[]` either way) or
+      // from a recorded effect (a call that died before its write has none). An item written
+      // before the field existed has none: read as a takeover when the ids differ, as before.
+      const recovered =
+        held.takenFrom !== undefined
+          ? held.takenFrom !== FRESH_KEY
+          : !(held.ids.length === args.ids.length && held.ids.every((id, i) => id === args.ids[i]));
       return {
         outcome: "reserved",
         ids: [...held.ids],
-        recovered: !fresh,
-        ...(!fresh && held.effect ? { effect: held.effect } : {}),
+        recovered,
+        ...(recovered && held.effect ? { effect: held.effect } : {}),
       };
     }
     return { outcome: held.fingerprint === args.fingerprint ? "held" : "mismatch" };

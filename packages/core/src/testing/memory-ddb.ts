@@ -73,6 +73,8 @@ function clauseHolds(c: string, item: Item | undefined, names: Names, values: Va
 
 function applyUpdate(expr: string, item: Item, names: Names, values: Values): void {
   const [setPart, removePart] = expr.replace(/^\s*SET\s+/i, "").split(/\s+REMOVE\s+/i);
+  // Every right-hand side is read from the item as it was before the update, as in DynamoDB.
+  const before: Item = structuredClone(item);
   for (const assignment of setPart.split(/,\s*(?=[#\w]+\s*=)/)) {
     const m = /^\s*([#\w]+)\s*=\s*(.+?)\s*$/.exec(assignment);
     if (!m) {
@@ -82,16 +84,14 @@ function applyUpdate(expr: string, item: Item, names: Names, values: Values): vo
     const rhs = m[2];
     const plus = /^([#\w]+)\s*\+\s*(:\w+)$/.exec(rhs);
     if (plus) {
-      item[target] = (Number(item[resolveName(plus[1], names)]) || 0) + Number(values[plus[2]]);
+      item[target] = (Number(before[resolveName(plus[1], names)]) || 0) + Number(values[plus[2]]);
     } else if (/^if_not_exists\(/.test(rhs)) {
       const inner = /^if_not_exists\(\s*([#\w]+)\s*,\s*(:\w+)\s*\)$/.exec(rhs);
       if (!inner) {
         throw new Error(`MemoryDdb: unsupported update value: ${rhs}`);
       }
       const attr = resolveName(inner[1], names);
-      if (item[attr] === undefined) {
-        item[attr] = structuredClone(values[inner[2]]);
-      }
+      item[target] = structuredClone(before[attr] === undefined ? values[inner[2]] : before[attr]);
     } else if (rhs.startsWith(":")) {
       item[target] = structuredClone(values[rhs]);
     } else {
@@ -583,6 +583,36 @@ export class HoldableDdb {
       await held.h.wait;
     }
     return this.inner.send(cmd);
+  }
+}
+
+/**
+ * A table whose eventually consistent reads are behind: a Get or Query without
+ * `ConsistentRead: true` answers from the state at the last {@link freeze}, every other command
+ * goes to the live table. DynamoDB reads without it from any replica, which may not have a write
+ * that was acknowledged a moment ago; the in-memory table never shows that, so a read that forgot
+ * the flag passes every test unless it is read through this.
+ */
+export class StaleReadsDdb {
+  readonly inner: MemoryDdb;
+  private stale = new MemoryDdb();
+
+  constructor(inner: MemoryDdb) {
+    this.inner = inner;
+  }
+
+  /** What a read without `ConsistentRead` sees from now on: the table as it is now. */
+  freeze(): void {
+    this.stale = new MemoryDdb();
+    for (const item of this.inner.items()) {
+      this.stale.put(item);
+    }
+  }
+
+  async send(cmd: { constructor: { name: string }; input: Record<string, unknown> }) {
+    const name = cmd.constructor.name;
+    const read = name === "GetCommand" || name === "QueryCommand";
+    return (read && cmd.input.ConsistentRead !== true ? this.stale : this.inner).send(cmd);
   }
 }
 

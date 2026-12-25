@@ -25,6 +25,7 @@ function tokens(over: Partial<StoredTokens> = {}): StoredTokens {
 const rejectingFetch: OAuthFetch = async () => ({
   status: 400,
   text: async () => '{"error":"invalid_grant"}',
+  headers: new Headers(),
 });
 
 describe("obtainToken", () => {

@@ -71,6 +71,27 @@ describe("a command the queue delivers again after its deduplication window", ()
     expect(await rejections(w)).toHaveLength(1);
   });
 
+  test("a record of the handled command that cannot be written does not make the queue deliver it again", async () => {
+    const w = await wire([LAUNCH_NEVER_ENDS]);
+    await detachedFirstTurn(w);
+    const send = w.ddb.send.bind(w.ddb);
+    w.ddb.send = async (cmd: { constructor: { name: string }; input: Record<string, unknown> }) => {
+      const item = cmd.input.Item as { PK?: string } | undefined;
+      if (cmd.constructor.name === "PutCommand" && String(item?.PK).startsWith("CMD#")) {
+        throw new Error("the table refuses the record");
+      }
+      return send(cmd);
+    };
+
+    const answer = await w.send(cancel, "first");
+
+    // The command ran (one rejection), and its message is not given back to the queue.
+    expect(await rejections(w)).toHaveLength(1);
+    expect(answer.batchItemFailures).toEqual([]);
+    expect(await w.repo.commandHandled("c-cancel")).toBe(false);
+    expect(w.logLines.some((l) => l.includes("command_handled_record_error"))).toBe(true);
+  });
+
   test("a second cancel with another id is still its own rejection", async () => {
     const w = await wire([LAUNCH_NEVER_ENDS]);
     await detachedFirstTurn(w);

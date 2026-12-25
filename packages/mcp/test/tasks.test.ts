@@ -24,7 +24,7 @@ import {
   type RpcAnswer,
   TASKS_CAPABILITY,
 } from "./helpers.ts";
-import { failQueued, OTHER, P, putTurn, taskIdFor } from "./tasks-fixtures.ts";
+import { failQueued, OTHER, P, putTurn, seedCompletion, taskIdFor } from "./tasks-fixtures.ts";
 
 /* ------------------------------ the extension ------------------------------ */
 
@@ -155,6 +155,7 @@ describe("the extension on /mcp (2026-07-28)", () => {
       turnId: "turn-1",
       payload: { content: { type: "text", text: "Steered." } },
     });
+    seedCompletion(h, "s1", 2, "turn-1");
     await putTurn(h, "s1", "turn-1", "completed");
     expect((await tasks(handler, "tasks/get", taskId)).json.result).toMatchObject({
       status: "completed",
@@ -195,6 +196,7 @@ describe("the extension on /mcp (2026-07-28)", () => {
       turnId: "turn-1",
       payload: { content: { type: "text", text: "Fixed it." } },
     });
+    seedCompletion(h, "s1", 2, "turn-1");
     await putTurn(h, "s1", "turn-1", "completed");
 
     const done = await tasks(handler, "tasks/get", taskId);

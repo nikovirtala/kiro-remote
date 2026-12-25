@@ -278,7 +278,7 @@ export const TOOL_DEFS: readonly ToolDef[] = [
   {
     name: "kiro_get_transcript",
     description:
-      "Return the assistant's FINAL text for each completed turn in a session (not raw events).",
+      "Return the assistant's FINAL text for each completed turn in a session (not raw events); an answer with held: true was read while events behind a gap were still being stored, so its text may be partial.",
     action: "read",
     inputZod: GetTranscriptSchema,
     annotations: { title: "Get Transcript", readOnlyHint: true, openWorldHint: false },

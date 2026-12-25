@@ -156,3 +156,61 @@ describe("HttpClient: the change feed", () => {
     expect(recorded[0].headers["idempotency-key"]).toBeUndefined();
   });
 });
+
+describe("HttpClient: the API's clock", () => {
+  /** A client whose every answer carries `Date: <date>`. */
+  const dated = (date: () => string) =>
+    new HttpClient({
+      baseUrl: "https://host",
+      tokens: { accessToken: async () => "tok" },
+      fetch: async () => ({
+        status: 200,
+        text: async () => "{}",
+        headers: { get: (n: string) => (n.toLowerCase() === "date" ? date() : null) },
+      }),
+    });
+
+  it("is this machine's clock until an answer says otherwise", () => {
+    const before = Date.now();
+    const t = dated(() => new Date(0).toUTCString()).serverNow();
+    expect(t).toBeGreaterThanOrEqual(before);
+  });
+
+  it("follows the Date header of the answers, for a machine whose clock is two hours behind", async () => {
+    const twoHours = 2 * 3_600_000;
+    const client = dated(() => new Date(Date.now() + twoHours).toUTCString());
+    await client.capabilities(P);
+    const t = client.serverNow();
+    expect(Math.abs(t - (Date.now() + twoHours))).toBeLessThan(2000);
+  });
+
+  it("never goes back, when a later answer says an earlier time", async () => {
+    let ahead = 60_000;
+    const client = dated(() => new Date(Date.now() + ahead).toUTCString());
+    await client.capabilities(P);
+    const first = client.serverNow();
+    ahead = 0;
+    await client.capabilities(P);
+    expect(client.serverNow()).toBeGreaterThanOrEqual(first);
+  });
+});
+
+describe("the task stores of the stdio CLI", () => {
+  it("read the API's clock through the client, and the in-process client has none", async () => {
+    const { storeClock } = await import("../src/extensions.ts");
+    const http = new HttpClient({
+      baseUrl: "https://host",
+      tokens: { accessToken: async () => "tok" },
+      fetch: async () => ({
+        status: 200,
+        text: async () => "{}",
+        headers: { get: () => new Date(Date.now() + 3_600_000).toUTCString() },
+      }),
+    });
+    await http.capabilities(P);
+    const now = storeClock(http).now;
+    expect(now).toBeDefined();
+    expect((now as () => number)() - Date.now()).toBeGreaterThan(3_500_000);
+    expect(storeClock({} as never)).toEqual({});
+  });
+});

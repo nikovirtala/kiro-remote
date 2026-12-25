@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARQZ867V248GM320B0S8PGJ
+subject: afpkng09
+type: unlinked
+at: 2026-12-26T08:37:41Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  to: adr:4sy8sk3c
+  rel: implements

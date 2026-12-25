@@ -73,6 +73,8 @@ describe("buildContextFromEnv", () => {
     ]);
     expect(ctx.facade.config.cimdAllowedHosts).toEqual(["claude.ai", "kiro.example.com"]);
     expect(ctx.obs).toBeInstanceOf(PowertoolsObservability);
+    // What the service counts goes out with the API's own metrics.
+    expect(ctx.service.metrics).toBe(ctx.obs);
     // mcp is left unset here (no injected transport) so /mcp keeps the 501 seam.
     expect(ctx.mcp).toBeUndefined();
   });

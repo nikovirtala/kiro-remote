@@ -21,7 +21,9 @@ log; with it, your client waits on a task (see "Clients that support Tasks").
    pass and it returns an empty page. Pass the answer's `nextCursor` as the next
    `after` and call again. Never reuse an old cursor: you would read events twice.
 3. **Read.** `kiro_get_transcript { sessionId }` returns the agent's text, one entry
-   per turn. Use it for the answer; use the events to know when it is ready.
+   per turn. Use it for the answer; use the events to know when it is ready. An answer
+   with `held: true` was read while some events were still being stored, so its text may
+   be partial: read it again after a few seconds.
 
 Repeat step 2 until the work has finished (below), then read the transcript.
 
@@ -84,8 +86,10 @@ session is deleted, so you know when you can launch again.
 request merged or closed and the wake turn it caused has finished, with the
 outcome and that turn's text: wait on one session's merge to start the next. The client
 polls the task on its own, and the tool result you receive is the turn's final text
-plus `structuredContent { sessionId, turnId, status, text }` (the text is in both):
-the same text `kiro_get_transcript` gives for that turn. You then skip `kiro_wait_for_events` and
+plus `structuredContent { sessionId, turnId, status, text, incomplete? }` (the text is in both):
+the same text `kiro_get_transcript` gives for that turn. When the turn's last event was not
+found, `incomplete` is `true` and the text ends with a line that says it may be incomplete:
+treat it as partial and read `kiro_get_transcript` again later. You then skip `kiro_wait_for_events` and
 `kiro_get_transcript` for it. A turn that fails is a failed task whose error names
 the reason. A launch's task says the sandbox is starting until the first turn
 runs; its `sessionId` is in the result. The wait and transcript loop is for
@@ -112,10 +116,13 @@ same key again**, after a few seconds, until you get a result. Do not use a new 
 which would run the call a second time. A call whose first run died halfway is
 finished by the retry with the same key, without a second effect, once the first run's
 hold on the key has run out (about half a minute); the retry gets the result the first
-call would have given. That holds for every tool that takes a key: a link or a wait the
-first run made is still answered as made, an unlink or a stop waiting it carried out is
-still answered as done, and a command it sent is not sent twice, even if someone changed
-the link or the wait in between.
+call would have given, without a second effect: a link or a wait the first run made is
+still answered as made, an unlink or a stop waiting it carried out is still answered as
+done, and a command it sent is not sent twice, even if someone changed the link or the
+wait in between. Two answers cannot be rebuilt: a link or a wait that already existed
+when the first call came is answered from its state at the retry, and
+`kiro_set_config`, `kiro_cancel_turn` and `kiro_answer_permission` answer "session not
+found" when the session was deleted in between.
 
 ## Pull requests
 

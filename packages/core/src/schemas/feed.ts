@@ -128,7 +128,9 @@ export const FEED_TYPES = {
     payload: z.strictObject({
       /**
        * merged, closed, unreadable: the wait fired. stopped: the caller removed it.
-       * registration_failed: it was stored but its first check could not be requested.
+       * registration_failed: no longer written. It said a wait was stored and removed again because
+       * its first check could not be requested; such a wait now stays, and the sweep reads it. It
+       * stays in the enum for the events written before.
        * session_deleted: the session was deleted, so nothing is left to wake (added within v: 1,
        * under the rule on enum values in the header).
        */

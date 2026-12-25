@@ -76,10 +76,20 @@ export interface ServiceDeps {
    */
   githubQueue?: GithubQueue;
   /**
+   * Counts what the service cannot tell the caller: a wait whose first check the GitHub queue
+   * refused (`WaitChecksNotAsked`, by `source`). The API wires it to its metrics; absent in tests.
+   */
+  metrics?: ServiceMetrics;
+  /**
    * `GITHUB_AUTO_CLOSE_ON_MERGE` as the deployment sets it. Absent means `off`. It only counts while
    * the GitHub feature is deployed (see {@link getServerInfo}).
    */
   githubAutoCloseOnMerge?: AutoCloseOnMerge;
+}
+
+/** The counts the service layer emits (see {@link ServiceDeps.metrics}). */
+export interface ServiceMetrics {
+  waitCheckNotAsked(source: "mcp" | "rest"): void;
 }
 
 /** The server-owned facts for kiro_capabilities: whether GitHub is deployed and the auto-close setting. */
@@ -394,7 +404,14 @@ export async function adoptSession(
   return toSessionView(session);
 }
 
-/** The answer for a prompt the bridge took up (started, or failed there). */
+/**
+ * The answer for a prompt the bridge took up (started, or failed there). A started prompt is
+ * answered `running`, as the first call answered it when it accepted the prompt, whatever became of
+ * the turn since: a turn that has ended since (it completed, or the session was deleted and the
+ * delete ended it as failed) is read from the turn, as a client does with the id it is given. A
+ * retry therefore answers the same for a live session and for a deleted one, and the answer does
+ * not depend on how far the turn got before the retry came.
+ */
 function ownPromptView(
   sessionId: string,
   turnId: string,

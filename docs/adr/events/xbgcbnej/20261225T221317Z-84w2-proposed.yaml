@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAQM7YC7ZJ2R1K69SV8K84W2
+subject: xbgcbnej
+type: proposed
+at: 2026-12-25T22:13:17Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: Hold a finished task until its turn's last event is read, and read cursors' rows consistently
+  template: nygard
+  template_version: 1

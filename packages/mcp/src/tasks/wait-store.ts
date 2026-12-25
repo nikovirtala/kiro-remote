@@ -20,7 +20,13 @@ import type {
 import type { ClientTurn, ClientWaitState } from "@nikovirtala/kiro-remote-api";
 import { type Principal, SessionNotFoundError } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "../client.ts";
-import { readTranscript, TRANSCRIPT_HELD_MESSAGE } from "../events.ts";
+import {
+  readTranscript,
+  TRANSCRIPT_HELD_MESSAGE,
+  TRANSCRIPT_INCOMPLETE_NOTE,
+  TRANSCRIPT_UNCONFIRMED_MESSAGE,
+  transcriptReadiness,
+} from "../events.ts";
 import { TASK_KIND_DEFAULTS } from "./constants.ts";
 import { type CreateTaskParams, TaskNotDurableError, type TaskStore } from "./store.ts";
 import { decodeTaskId, encodeTaskId, type WaitTaskRef } from "./task-id.ts";
@@ -88,7 +94,9 @@ export class WaitTaskStore implements TaskStore {
     if (!snapshot) {
       throw new TaskNotDurableError("the wait cannot be read, so it cannot back a task");
     }
-    const { result: _result, ...handle } = snapshot.task as DetailedTaskV2 & { result?: unknown };
+    // The same rule as in `get`: a handle never says completed for a task that the next poll holds.
+    const settled = await this.#settled(ref as WaitTaskRef, snapshot);
+    const { result: _result, ...handle } = settled as DetailedTaskV2 & { result?: unknown };
     return {
       ...handle,
       pollIntervalMs: params.pollIntervalMs ?? TASK_KIND_DEFAULTS.wait.pollIntervalMs,
@@ -101,30 +109,44 @@ export class WaitTaskStore implements TaskStore {
     if (!ref || !snapshot) {
       return undefined;
     }
+    return this.#settled(ref, snapshot);
+  }
+
+  /** The task as `get` answers it: held while the wake turn's ending event is unread, else with its text. */
+  async #settled(ref: WaitTaskRef, snapshot: Snapshot): Promise<DetailedTaskV2> {
     if (snapshot.task.status !== "completed" || !snapshot.state.wake?.turnId) {
       return snapshot.task;
     }
     // The answer is the wake turn's final text, from the same code kiro_get_transcript uses.
     const turnId = snapshot.state.wake.turnId;
     let text: string;
+    let unconfirmed = false;
     try {
-      const { transcript, ended } = await readTranscript(
+      const { transcript, ended, newestEventAt } = await readTranscript(
         this.#client as ToolClient,
         this.#principal(),
         ref.sessionId,
         { untilEnded: turnId },
       );
-      if (transcript.held && !ended.has(turnId)) {
-        // The wake turn's record has ended, but a gap in the event numbers is open and its ending
-        // event is not read: text of the turn may be behind the gap, and a result now could be cut
-        // short for good. Not ready; the client polls again. A gap that opens after the ending
-        // event cannot hide text of this turn, so it does not hold the task (completed is final).
+      const readiness = transcriptReadiness({
+        ended,
+        turnId,
+        turnEndedAt: snapshot.turn?.endedAt ?? null,
+        now: this.#now(),
+        newestEventAt,
+      });
+      if (readiness === "held") {
+        // The wake turn's record has ended, but its ending event is not read: text of the turn may
+        // be behind a gap or not returned yet, and a result now could be cut short for good. Not
+        // ready; the client polls again. The wait ends TRANSCRIPT_ENDING_WAIT_MS after the record
+        // ended, whatever opens in the log meanwhile or after: completed is final.
         return {
           ...snapshot.task,
           status: "working",
           statusMessage: TRANSCRIPT_HELD_MESSAGE,
         } as DetailedTaskV2;
       }
+      unconfirmed = readiness === "unconfirmed";
       text = transcript.turns.find((t) => t.turnId === turnId)?.text ?? "";
     } catch (err) {
       if (!(err instanceof SessionNotFoundError)) {
@@ -133,19 +155,23 @@ export class WaitTaskStore implements TaskStore {
       // Deleted between the reads: the answer went with the session.
       return failed(ref, snapshot.state, "session_deleted", "The session was deleted.");
     }
+    const said = unconfirmed ? `${text}${TRANSCRIPT_INCOMPLETE_NOTE}` : text;
     const structuredContent = {
       sessionId: ref.sessionId,
       pr: snapshot.state.pr,
       outcome: snapshot.state.wake.outcome,
       turnId,
-      text,
+      // One string in both places; it says so itself when the turn's last event was not found.
+      text: said,
+      ...(unconfirmed ? { incomplete: true as const } : {}),
     };
     return {
       ...snapshot.task,
       status: "completed",
+      ...(unconfirmed ? { statusMessage: TRANSCRIPT_UNCONFIRMED_MESSAGE } : {}),
       result: {
         resultType: "complete",
-        content: [{ type: "text", text }],
+        content: [{ type: "text", text: said }],
         structuredContent,
       },
     } as DetailedTaskV2;

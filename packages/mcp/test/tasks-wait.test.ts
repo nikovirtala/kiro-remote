@@ -22,6 +22,7 @@ import {
   type RpcAnswer,
   TASKS_CAPABILITY,
 } from "./helpers.ts";
+import { seedCompletion } from "./tasks-fixtures.ts";
 import { httpPort, pipePort } from "./tasks-port.ts";
 
 const P = principal();
@@ -124,6 +125,7 @@ describe("kiro_wait_for_pull_request over /mcp", () => {
       turnId: WAKE_TURN,
       payload: { content: { type: "text", text: "Rebased on the merged change." } },
     });
+    seedCompletion(h, SESSION, 2, WAKE_TURN);
     await putTurn(h, "completed");
 
     const { outcome } = await execution.settle();
@@ -327,6 +329,7 @@ describe("kiro_wait_for_pull_request over stdio", () => {
       turnId: WAKE_TURN,
       payload: { content: { type: "text", text: "Done after the merge." } },
     });
+    seedCompletion(h, SESSION, 2, WAKE_TURN);
     await putTurn(h, "completed");
     const { outcome } = await execution.settle();
     expect(outcome.status).toBe("completed");
