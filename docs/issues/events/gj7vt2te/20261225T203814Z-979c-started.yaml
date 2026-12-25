@@ -1,0 +1,14 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQESWVX3AJHN4ZRBXZP979C
+subject: gj7vt2te
+type: started
+at: 2026-12-25T20:38:14Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data: {}

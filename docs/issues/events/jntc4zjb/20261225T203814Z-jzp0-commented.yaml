@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQESXGQDYEHXRCP0BKKJZP0
+subject: jntc4zjb
+type: commented
+at: 2026-12-25T20:38:14Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: The design is docs/design/delete-during-a-turn.md. A fresh reader reviewed it twice. It waits for an answer to its one question (Q-1) and for its acceptance.
