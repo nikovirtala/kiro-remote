@@ -92,13 +92,13 @@ sequenceDiagram
     H->>M: the sentence, as the person's message
 ```
 
-**The weakest part** is what the host does, because the design cannot decide it. In Claude's desktop app it does what the design needs: it declares MCP Apps on `tools/list`, asked before none of the view's tool calls, and the model did not report their results. That was one run of one app on one day, opened by the client named `claude-code`, and it read for a minute where a real view may read for hours. Claude on the web and on the phone were not tried, and an update can change any of it. What would prove the design wrong is a host that asks at each read, and the view then stops being useful there.
+**The weakest part** is what the host does, because the design cannot decide it. In Claude's desktop app it does what the design needs: it declares MCP Apps on `tools/list`, asked before none of the view's tool calls, and the model did not report their results. That was one run of one app on one day, opened by the client named `claude-code`, and it read for a minute where a real view may read for hours. Claude on the web and on the phone were not tried, and an update can change any of it. It was also in Auto mode, where Claude asks only if something looks unsafe. What would prove the design wrong is a host that asks at each read, and the view then stops being useful there. Claude in a mode that asks before each tool may be such a host. That was not tried.
 
 **What the experiment showed** (2026-12-25, [#54](https://github.com/nikovirtala/kiro-remote/pull/54)):
 
 | What was tried                                   | Result                                                                                      |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| 20 reads 3 seconds apart, writes, and a delete that only a view may call | No approval was asked for any of them. The conversation's permission setting was not recorded |
+| 20 reads 3 seconds apart, writes, and a delete that only a view may call | No approval was asked for any of them. The conversation was in Auto mode, where Claude asks only if something looks unsafe |
 | Results of the view's reads and writes           | Not reported by the model                                                                   |
 | The result that opened the view                  | The model reported the text block, and neither `structuredContent` nor `_meta`              |
 | Tools marked `["app"]` | Not in the report. Another conversation with the same connector was offered only the four tools meant for the model |
@@ -108,7 +108,7 @@ sequenceDiagram
 | A note for the model | Not in the model's own report. Asked further, the model said that the view had saved state, and read the note word for word when told to |
 | A note, then a message sent by the view (**Discuss in chat**) | Claude asked once. Which of the two it asked about was not recorded. The model then acted by itself |
 
-What the model reports is its own account, so "not reported" is strong evidence and no proof. Not tried: the web, the phone, and an approval that comes late.
+What the model reports is its own account, so "not reported" is strong evidence and no proof. Not tried: a mode that asks before each tool, the web, the phone, and an approval that comes late.
 
 ## 5. Detailed design
 
@@ -411,7 +411,7 @@ None for this design. Whether Kiro stops a turn when its session is deleted is n
 On 2026-12-25, after the experiment ([#54](https://github.com/nikovirtala/kiro-remote/pull/54)) in Claude's desktop app:
 
 - **Q-1.** Does Claude declare MCP Apps where `tools/list` over `/mcp` can see it? Yes, as far as it was seen. Every `tools/list` was 2026-07-28 and declared it, under three client names (`Anthropic/Toolbox`, `Anthropic/ClaudeAI`, `claude-code`). A fourth, `claude-ai`, declared it on `server/discover` and was not seen to list tools. The report's own verdict for the run is "unknown", because no `tools/list` of the opening client came before its call. A 2025 client that sent only `initialize`, without the declaration, also came from Anthropic and never listed the tools.
-- **Q-2.** Does Claude ask before the calls a view makes, and does it add their results to the model's context? In the experiment it asked before none of them, and the model did not report their results. The conversation's permission setting was not recorded, a destructive tool that the model can call too was not tried, and what the model reports is no proof (sections 4 and 5.5).
+- **Q-2.** Does Claude ask before the calls a view makes, and does it add their results to the model's context? In the experiment it asked before none of them, and the model did not report their results. The conversation was in Auto mode, so nothing is known about a mode that asks before each tool, a destructive tool that the model can call too was not tried, and what the model reports is no proof (sections 4 and 5.5).
 - **Q-5.** Does the note about what was done in the view reach the model? Only when the model looks for it, which it did when a person told it to. It does not arrive by itself (section 5.5).
 - **Q-6.** Does the view need action tools of its own? No. It calls the tools that exist (section 5.5, A9).
 
