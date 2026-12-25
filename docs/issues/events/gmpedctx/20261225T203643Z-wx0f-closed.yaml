@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQEQ46HS7B129G6K9G3WX0F
+subject: gmpedctx
+type: closed
+at: 2026-12-25T20:36:43Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: 'Done when, point 1 (a test that holds the first of two event puts shows readEvents giving both events once, over the in-process client and REST): packages/core/test/read-events-gap.test.ts, packages/mcp/test/events-gap.test.ts (InProcessClient) and packages/api/test/events-gap.test.ts (GET /v1/sessions/{id}/events) hold the first of two event puts, poll, release, poll again with nextCursor, and get both events once, with no filter and with a type filter that matches both, one (either) and none. On main these fail (47 of 55, 4 of 7 and 3 of 6 tests). The emulator test in packages/core/test/activity-emulator.test.ts does the same on DynamoDB. Point 2 (a gap that never closes holds the cursor for at most the chosen wait): readEvents stops before a gap by the rule readActivity uses, now shared as untilGap and EVENT_GAP_WAIT_MS (20 s) in packages/core/src/service/event-gap.ts; the core test "a gap that never closes holds the cursor for at most EVENT_GAP_WAIT_MS" measures it on the fake clock (given on the 21st second, the first with the event older than 20 s). The long poll behind a gap waits like one with nothing new (21 queries for 20 s, the same as with nothing new, also counted on the emulator). finalTranscript waits for an open gap (held: true) instead of ending before it.'
+data:
+  resolution: done

@@ -21,16 +21,18 @@ class FakeRepo {
   async getSession(id: string): Promise<SessionMetaItem | null> {
     return this.sessions.get(id) ?? null;
   }
-  async queryEvents(
+  async queryEventsPage(
     sessionId: string,
     after: number,
-    opts: { types?: string[] } = {},
-  ): Promise<EventItem[]> {
+  ): Promise<{ items: EventItem[]; more: boolean }> {
     this.queries++;
-    return this.events
+    const items = this.events
       .filter((e) => e.PK === `SESSION#${sessionId}` && e.seq > after)
-      .filter((e) => !opts.types || opts.types.includes(e.type))
       .sort((a, b) => a.seq - b.seq);
+    return { items, more: false };
+  }
+  async resolveEventPayload(payload: unknown): Promise<unknown> {
+    return payload;
   }
 }
 

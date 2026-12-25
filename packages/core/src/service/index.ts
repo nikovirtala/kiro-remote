@@ -44,6 +44,7 @@ import {
   RepoNotAllowedError,
   SessionNotFoundError,
 } from "./errors.ts";
+import { untilGap } from "./event-gap.ts";
 import { failOpenQueuedPrompts, failQueuedPrompt, openQueuedPrompts } from "./queue.ts";
 
 export interface ServiceDeps {
@@ -837,6 +838,12 @@ export interface EventsPage {
   events: EventView[];
   nextCursor: number;
   turnStatus: string | null;
+  /**
+   * Present (and true) when events after this page are stored but held back: one before them took
+   * its number and is not stored yet. Poll again with `nextCursor`; the held events come when the
+   * missing one is stored, or when the event after it is EVENT_GAP_WAIT_MS old.
+   */
+  held?: true;
 }
 
 const defaultSleep = (ms: number): Promise<void> =>
@@ -846,9 +853,18 @@ const defaultSleep = (ms: number): Promise<void> =>
  * Read a session's events with seq > `after`, long-polling up to `wait`
  * seconds (clamped to {@link EVENTS_MAX_WAIT_SECONDS}) for the first one.
  *
- * Returns as soon as at least one event is available. Otherwise it re-reads
+ * Returns as soon as at least one event can be given. Otherwise it re-reads
  * every {@link EVENTS_POLL_INTERVAL_MS} until the deadline and then returns an
  * empty page with `nextCursor` unchanged. `wait` = 0 is a single read.
+ *
+ * An event can be stored after a later one (two writers take their numbers
+ * and write afterwards), so a page stops before a gap in the numbers until
+ * the event after the gap is EVENT_GAP_WAIT_MS old ({@link untilGap},
+ * the rule the session view's read uses): the cursor moves past an event only
+ * when it is stored or will not come. Events behind a gap are not given yet,
+ * and the poll treats them as nothing new: it keeps waiting at its usual pace,
+ * and answers at its deadline with what it may give. The gap is looked for in
+ * every event of the range, before `types` is applied.
  *
  * The session row is re-read on every iteration, so `turnStatus` is current
  * and a session deleted mid-wait surfaces as {@link SessionNotFoundError}.
@@ -868,25 +884,36 @@ export async function readEvents(
   const deadline = now() + waitMs;
   // Bound the iterations too, so a clock that does not advance cannot spin forever.
   const maxSleeps = Math.ceil(waitMs / EVENTS_POLL_INTERVAL_MS);
-  const types = args.types && args.types.length > 0 ? { types: args.types } : {};
+  const types = args.types && args.types.length > 0 ? new Set(args.types) : null;
 
   for (let sleeps = 0; ; sleeps++) {
     const session = await loadOwned(deps, principal, sessionId);
-    const items = await deps.repo.queryEvents(sessionId, args.after, types);
+    // One Query of the whole range, whatever the types: the gap is looked for before they filter.
+    const { items: stored } = await deps.repo.queryEventsPage(sessionId, args.after);
+    const { items: settled, waiting } = untilGap(stored, args.after + 1, now());
+    const items = types ? settled.filter((e) => types.has(e.type)) : settled;
     const remaining = deadline - now();
     if (items.length > 0 || remaining <= 0 || sleeps >= maxSleeps) {
-      const events: EventView[] = items.map((e) => ({
-        seq: e.seq,
-        sessionId,
-        turnId: e.turnId,
-        type: e.type,
-        rawType: e.rawType,
-        replay: e.replay,
-        ts: e.ts,
-        payload: e.payload,
-      }));
+      // Only what is given is read from S3.
+      const events: EventView[] = await Promise.all(
+        items.map(async (e) => ({
+          seq: e.seq,
+          sessionId,
+          turnId: e.turnId,
+          type: e.type,
+          rawType: e.rawType,
+          replay: e.replay,
+          ts: e.ts,
+          payload: await deps.repo.resolveEventPayload(e.payload),
+        })),
+      );
       const nextCursor = events.length > 0 ? events[events.length - 1].seq : args.after;
-      return { events, nextCursor, turnStatus: deriveTurnStatus(session.status) };
+      return {
+        events,
+        nextCursor,
+        turnStatus: deriveTurnStatus(session.status),
+        ...(waiting ? { held: true as const } : {}),
+      };
     }
     await sleep(Math.min(EVENTS_POLL_INTERVAL_MS, remaining));
   }

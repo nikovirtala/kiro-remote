@@ -566,14 +566,15 @@ export class Repository {
   /* -------------------------------- Events ------------------------------- */
 
   /**
-   * At most `limit` events with seq > after, oldest first, as stored: a payload kept in S3 is still
-   * a pointer (see {@link resolveEventPayload}). `more` is DynamoDB's own marker that the page
-   * stopped before the end of the range, which is also true when the page ended at exactly `limit`.
+   * At most `limit` events with seq > after (without `limit`, as many as one Query returns: 1 MB),
+   * oldest first, as stored: a payload kept in S3 is still a pointer (see
+   * {@link resolveEventPayload}). `more` is DynamoDB's own marker that the page stopped before the
+   * end of the range, which is also true when the page ended at exactly `limit`.
    */
   async queryEventsPage(
     sessionId: string,
     after: number,
-    limit: number,
+    limit?: number,
   ): Promise<{ items: EventItem[]; more: boolean }> {
     const res = await this.ddb.send(
       new QueryCommand({

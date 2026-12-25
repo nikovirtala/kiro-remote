@@ -25,7 +25,7 @@ import type {
 import type { ClientTurn } from "@nikovirtala/kiro-remote-api";
 import { type Principal, SessionNotFoundError } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "../client.ts";
-import { finalTranscript } from "../events.ts";
+import { readTranscript, TRANSCRIPT_HELD_MESSAGE } from "../events.ts";
 import { TASK_POLL_INTERVAL_MS } from "./constants.ts";
 import { type CreateTaskParams, TaskNotDurableError, type TaskStore } from "./store.ts";
 import { decodeTaskId, encodeTaskId, type TurnTaskRef } from "./task-id.ts";
@@ -125,9 +125,11 @@ export class TurnTaskStore implements TaskStore {
       return snapshot.task as DetailedTaskV2;
     }
     // The answer is the turn's final text, from the same code kiro_get_transcript uses.
-    let transcript: Awaited<ReturnType<typeof finalTranscript>>;
+    let read: Awaited<ReturnType<typeof readTranscript>>;
     try {
-      transcript = await finalTranscript(this.#client, this.#principal(), ref.sessionId);
+      read = await readTranscript(this.#client, this.#principal(), ref.sessionId, {
+        untilEnded: ref.turnId,
+      });
     } catch (err) {
       if (!(err instanceof SessionNotFoundError)) {
         throw err;
@@ -138,6 +140,18 @@ export class TurnTaskStore implements TaskStore {
         status: "failed",
         stopReason: "session_deleted",
       }) as DetailedTaskV2;
+    }
+    const { transcript, ended } = read;
+    if (transcript.held && !ended.has(ref.turnId)) {
+      // The turn's record has ended, but a gap in the event numbers is open and its ending event
+      // is not read: text of the turn may be behind the gap, and a result now could be cut short
+      // for good. Not ready; the client polls again. A gap that opens after the ending event
+      // cannot hide text of this turn, so it does not hold a task (completed is final).
+      return {
+        ...snapshot.task,
+        status: "working",
+        statusMessage: TRANSCRIPT_HELD_MESSAGE,
+      } as DetailedTaskV2;
     }
     const text = transcript.turns.find((t) => t.turnId === ref.turnId)?.text ?? "";
     return { ...snapshot.task, status: "completed", result: completedResult(ref, text) };

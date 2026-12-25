@@ -39,6 +39,19 @@ export const MAX_TEXT_CHARS = 8000;
  * bounded for pathologically large logs.
  */
 export const MAX_TRANSCRIPT_PAGES = 1000;
+/**
+ * How long one {@link finalTranscript} may wait in all, over every read, for gaps in the event
+ * numbers to close or run out. The transcript runs in the API function, whose timeout is 29 s
+ * (`timeout: Duration.seconds(29)` in packages/cdk/src/construct.ts) behind an HTTP API that gives
+ * up after 30 s. 10 s leaves 19 s for the reads of a long log and the rest of the call, and is
+ * enough for a gap whose later event is already half as old as the 20 s a gap holds
+ * (EVENT_GAP_WAIT_MS). Change it only with that timeout in view.
+ */
+export const TRANSCRIPT_WAIT_BUDGET_MS = 10_000;
+
+/** What a task says while its turn has ended but the text behind a gap is not read yet. */
+export const TRANSCRIPT_HELD_MESSAGE =
+  "The turn has ended; some of its events are still being stored. Poll again in a few seconds.";
 
 /** The normalized event types that carry assistant-visible text content. */
 const ASSISTANT_TEXT_TYPES = new Set(["message.chunk"]);
@@ -164,6 +177,13 @@ export interface TranscriptTurn {
 export interface TranscriptResult {
   sessionId: string;
   turns: TranscriptTurn[];
+  /**
+   * Present (and true) when the text is not all of it: events behind a gap in the event numbers
+   * were still held back when the wait budget ({@link TRANSCRIPT_WAIT_BUDGET_MS}) ran out. Read
+   * again in a few seconds; the missing event is stored or given up within 20 s of the event
+   * after it.
+   */
+  held?: true;
 }
 
 /**
@@ -176,6 +196,41 @@ export async function finalTranscript(
   principal: Principal,
   sessionId: string,
 ): Promise<TranscriptResult> {
+  return (await readTranscript(client, principal, sessionId)).transcript;
+}
+
+/** Whether an event ends its turn: `turn.completed`, or a `turn.failed` that is not a refused command. */
+function endsTurn(ev: { type: string; rawType: string }): boolean {
+  if (ev.type === "turn.completed") {
+    return true;
+  }
+  // A refused cancel or a queue failure names a turn without ending the one that runs.
+  return ev.type === "turn.failed" && ev.rawType !== "operation_rejected";
+}
+
+/**
+ * {@link finalTranscript}, and the turns whose ending event it read. A task whose turn has ended
+ * uses `ended` to tell a gap that can hide text of its turn from one that cannot: event numbers
+ * are given in order, so once a turn's ending event is read, what the turn wrote before it is read
+ * or given up, and a gap after it (the next turn's events, a `session.info`) hides nothing of it.
+ * With `untilEnded` set, the transcript stops waiting for a gap as soon as it has read that turn's
+ * ending event.
+ *
+ * This holds because the bridge writes a turn's events one at a time, in the order Kiro sends
+ * them, and the coalescer flushes a turn's buffered text before any other event (so before
+ * `turn.completed`); a turn's record is ended only after its last event is stored, so a completed
+ * turn has no text still to be stored. A turn whose record ended without an ending event (a worker
+ * died between the two writes, or the event expired) never reads as ended: its task is held only
+ * while `held` is true, which the 20 second rule ends ({@link EVENT_GAP_WAIT_MS} in core), so it
+ * waits at most as long as that.
+ */
+export async function readTranscript(
+  client: ToolClient,
+  principal: Principal,
+  sessionId: string,
+  opts: { untilEnded?: string } = {},
+): Promise<{ transcript: TranscriptResult; ended: ReadonlySet<string | null> }> {
+  const ended = new Set<string | null>();
   const byTurn = new Map<string | null, string>();
   const triggers = new Map<string | null, { source: "user" | "github"; deliveryIds: string[] }>();
   const order: Array<string | null> = [];
@@ -185,9 +240,19 @@ export async function finalTranscript(
   // cursor by the last-returned seq and keep reading until a page is empty or
   // stops advancing. A hard cap on iterations guards against a non-advancing
   // cursor so this never loops forever.
+  //
+  // A page can stop before a gap in the event numbers (an event is stored after a later one) and
+  // say `held`. The text after the gap is not read yet, so the next read waits for the gap to
+  // close or run out instead of ending the transcript there. All waits together stay within
+  // TRANSCRIPT_WAIT_BUDGET_MS, and each read gets only what is left of it, in whole seconds (the
+  // REST `wait` is an integer, and the stdio client goes through REST). With no gap nothing waits.
+  const deadline = Date.now() + TRANSCRIPT_WAIT_BUDGET_MS;
+  let held = false;
   let after = 0;
+  let wait = 0;
   for (let i = 0; i < MAX_TRANSCRIPT_PAGES; i++) {
-    const page = await client.getEvents(principal, sessionId, { after, wait: 0 });
+    const page = await client.getEvents(principal, sessionId, { after, wait });
+    held = page.held === true;
     let maxSeq = after;
     for (const ev of page.events) {
       // Only accumulate events strictly beyond the cursor so a client that
@@ -196,6 +261,9 @@ export async function finalTranscript(
         continue;
       }
       maxSeq = Math.max(maxSeq, ev.seq);
+      if (endsTurn(ev)) {
+        ended.add(ev.turnId);
+      }
       if (ev.type === "session.info" && ev.rawType === "turn_started") {
         const trigger = triggerOf(ev.payload);
         if (trigger) {
@@ -225,18 +293,28 @@ export async function finalTranscript(
     // Advance by the highest NEW seq seen; stop when the cursor cannot advance
     // (an empty page, or a page with nothing beyond the cursor / no more rows).
     const next = Math.max(page.nextCursor, maxSeq);
-    if (next <= after) {
-      break;
+    const left = Math.floor((deadline - Date.now()) / 1000);
+    // Waiting is for a gap that can hide text of the turn asked about: not once its end is read.
+    const needsWait = held && !(opts.untilEnded !== undefined && ended.has(opts.untilEnded));
+    if (needsWait && left >= 1) {
+      wait = Math.min(MAX_WAIT_SECONDS, left);
+    } else {
+      wait = 0;
+      if (next <= after) {
+        break;
+      }
     }
     after = next;
   }
 
-  return {
+  const transcript: TranscriptResult = {
     sessionId,
     turns: order.map((turnId) => ({
       turnId,
       text: byTurn.get(turnId) ?? "",
       trigger: triggers.get(turnId) ?? { source: "user", deliveryIds: [] },
     })),
+    ...(held ? { held: true as const } : {}),
   };
+  return { transcript, ended };
 }

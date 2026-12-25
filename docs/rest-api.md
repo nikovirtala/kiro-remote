@@ -38,7 +38,7 @@ delete needs `sessions:delete`. A session is visible only to its creator's sub.
 | GET    | `/v1/sessions/{id}/turns/{turnId}`                        | Fetch a turn.                                                                                                                                                                                                                                                                                                                                                                                    |
 | GET    | `/v1/sessions/{id}/state`                                 | The session's `{ id, status, updatedAt }`, a deleted session included: what a delete task reads. **404** for a missing session and for another user's alike.                                                                                                                                                                                                                                     |
 | GET    | `/v1/sessions/{id}/waits/{owner}/{repo}/{n}/state?since=` | Where the session's wait for the PR stands, a deleted session included: `{ sessionId, pr, sessionStatus, waiting, wake }`, the wake created at or after `since` (ISO-8601, the wait's `createdAt`). What a wait task reads. **404** for a missing session and for another user's alike.                                                                                                          |
-| GET    | `/v1/sessions/{id}/events`                                | Long-poll the event log. Query: `after=<seq>`, `wait=<0..20s>`, `types`. Returns `{ events, nextCursor, turnStatus }`.                                                                                                                                                                                                                                                                           |
+| GET    | `/v1/sessions/{id}/events`                                | Long-poll the event log. Query: `after=<seq>`, `wait=<0..20s>`, `types`. Returns `{ events, nextCursor, turnStatus }`, and `held: true` when later events are stored but held back (see [the events log and gaps](#the-events-log-and-gaps)).                                                                                                                                                    |
 | GET    | `/v1/sessions/{id}/activity`                              | What the session view reads: steps, texts, turns, queue, status and a cursor, in one bounded read that does not wait. Query: `after=<seq>`, `turns` (repeat it). The owner's deleted session included. See [the session view's read](#the-session-views-read).                                                                                                                                   |
 | POST   | `/v1/sessions/{id}/cancel`                                | Cancel the active turn.                                                                                                                                                                                                                                                                                                                                                                          |
 | GET    | `/v1/sessions/{id}/permissions`                           | List permission requests. Query: `status=pending`.                                                                                                                                                                                                                                                                                                                                               |
@@ -347,6 +347,31 @@ curl -sS -H "Authorization: Bearer $TOKEN" \
 Repeat step 3 with the `nextCursor` value to keep long-polling. Check
 `turnStatus` in the response to know when the turn has completed. Cloud turns
 never ask for permission, so there is no pending request to answer.
+
+### The events log and gaps
+
+`GET /v1/sessions/{id}/events` gives every event once to a client that passes each `nextCursor`
+on as the next `after`. Two writers add events to one session at the same time (the bridge, and
+the API or the GitHub consumer), and each takes its event number before it stores the event, so
+event 5 can be stored while event 4 is not yet. The poll never moves the cursor past such a gap
+while the missing event may still arrive:
+
+- It answers with the events before the gap, and `held: true` when later events are stored but
+  held back. `nextCursor` is the last event given. With `wait=0` this is the whole answer.
+- Events behind a gap count as nothing new. A long poll that has only those waits as it does for
+  an empty log, and at its deadline answers `events: []` with `nextCursor` as it was (and
+  `held: true`). When the missing event is stored, or the event after it is 20 seconds old (its
+  writer died before it stored the event, or it was over 20 seconds late and is given up), the
+  poll answers with the events then, within a second.
+- A log whose oldest events have expired is read from `after=0` without waiting: the first event
+  that is there is old, so the 20 seconds have passed.
+- `types` does not change this: the gap is looked for in all events of the session, so an event
+  of another type that is still missing holds back a later one that matches. `nextCursor` is the
+  last matching event given, and an answer with none leaves it where it was, as before.
+
+A client that already treats an empty answer as "poll again" needs no change. A client that stops
+at an answer with `turnStatus: "idle"` should stop only after it has seen the turn's
+`turn.completed` or `turn.failed` event; behind a gap that event may come one poll later.
 
 Keep real secrets out of commands and notes: use placeholders like `owner/repo`
 and `ksk_xxxxxxxx`.

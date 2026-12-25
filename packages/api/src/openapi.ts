@@ -348,6 +348,11 @@ export function buildOpenApiDocument(config: FacadeConfig): Record<string, unkno
               events: { type: "array", items: eventSchema },
               nextCursor: { type: "integer" },
               turnStatus: { type: ["string", "null"] },
+              held: {
+                const: true,
+                description:
+                  "Present when later events are stored but held back: an event that took its number earlier is not stored yet. Poll again with nextCursor.",
+              },
             },
             required: ["events", "nextCursor"],
           }),

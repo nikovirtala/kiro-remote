@@ -473,6 +473,16 @@ returns at most **30 events** and **8000 characters** of text (reporting any
 truncation), and includes `nextCursor`, `turnStatus`, and the pending-permission
 count.
 
+A client that passes each `nextCursor` on as the next `after` gets every event once. An event
+that took its number before a later one but is stored after it (two writers) is waited for, not
+skipped: the answer stops before it, and the events after it come with it as soon as it is stored,
+or when the event after it is 20 seconds old and it is given up. While only events behind such
+a gap are stored, the wait answers like a wait with nothing new: empty, `nextCursor` unchanged,
+after the 20 seconds, and the next call reads on. `turnStatus` is read as before, so an `idle`
+status can arrive without the `turn.completed` that is held behind a gap: keep waiting until you
+have seen it, as the skill says. The REST answer says `held: true`
+([the events log and gaps](./rest-api.md#the-events-log-and-gaps)).
+
 ### `kiro_get_transcript`
 
 Returns the assistant's **final** text for each completed turn (not the raw event
@@ -480,6 +490,24 @@ stream), which is usually what you want to read back. Each turn has a `trigger`:
 `{ source: "user", deliveryIds: [] }` for a turn you started, or
 `{ source: "github", deliveryIds: [...] }` for a turn a GitHub event woke (see
 [GitHub wake](./github.md)).
+
+When an event is stored after a later one, the transcript waits for it: in all at most
+**10 seconds** per call, spent only while a gap is open (no gap, no wait), and shared by every read
+of the call, so the call stays inside the API function's 29 seconds. If a gap is still open when
+the 10 seconds are spent, the answer holds the text read so far and says `held: true` for the
+whole answer: read it again in a few seconds.
+
+A task never goes back from `completed` (a terminal status in the Tasks specification, SEP-2663,
+which the extension here follows). The task of a turn (a prompt or launch, or the wake turn of
+`kiro_wait_for_pull_request`) is held, as `working` with the status message "The turn has ended;
+some of its events are still being stored. Poll again in a few seconds.", only while a gap is open
+and the transcript has not read the event that ends that turn (`turn.completed`, or a
+`turn.failed` that does not refuse a command). Event numbers are given in order, so once that
+event is read, the turn's text before it is read or given up; a gap that opens later in the log
+(the next turn's events, a `session.info`) hides nothing of the turn and does not hold the task. A
+turn whose ending event is missing (its worker died between ending the record and writing the
+event, or the event expired) is held only while the gap is, and the 20 second rule ends a gap, so
+its task completes within about 30 seconds of the gap opening.
 
 ## The skill and the protocol eras
 

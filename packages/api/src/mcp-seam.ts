@@ -149,6 +149,8 @@ export interface ClientEventsPage {
   events: ClientEvent[];
   nextCursor: number;
   turnStatus: string | null;
+  /** Present when later events are stored but held back behind a missing one; poll again. */
+  held?: true;
 }
 
 /** A turn row. */
