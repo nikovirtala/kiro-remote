@@ -53,8 +53,35 @@ KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-
 `packages/api/test/idempotency-emulator.test.ts` runs the same way and covers the
 idempotency store: the create-once conditional put, the stored fingerprint and
 24h `ttl`, replays, the refusal of a reused key, entries without a fingerprint,
-a lost race between two first calls, and a REST launch on the real `Repository`.
-The emulator does not evaluate IAM, so neither test proves permissions.
+two first calls with one key (one runs), and a REST launch and a REST prompt on the
+real `Repository`. It also covers the reservation a call takes before it runs: the
+conditional write that takes a free key and refuses an open one (`held`) or one for
+another request (`mismatch`), the takeover of one that ran out with the dead call's
+ids kept (`if_not_exists`, `ReturnValues: ALL_OLD`), the owner's token on the
+transaction that stores the result and releases the reservation, two overlapping
+calls that run once, a second caller told the first is still running, three retries
+that take over at once (one wins), the same on `withIdempotency`, the late
+owner that does not replace the result of the call that took over, and a reservation
+written twice by the same call. `packages/api/test/idempotency-reservation.test.ts` also
+covers the faults: an item removed after its ttl (a retry ten minutes after a death keeps
+the ids), a completing transaction cancelled for a reason other than a failed condition,
+and a reservation, a transaction or a release that the SDK sends twice. The emulator
+does not evaluate IAM, so neither test proves permissions.
+
+The offline tests of the same behaviour run on the in-memory DynamoDB
+(`packages/core/src/testing/memory-ddb.ts`, which understands `OR`, `AND`, `=`,
+`<` and `<=`, `if_not_exists` and `ALL_OLD` for this) and are not proof of how
+DynamoDB behaves: `packages/api/test/idempotency-reservation.test.ts` and
+`packages/mcp/test/idempotency-reservation.test.ts` hold a call open with a promise
+and start a second one with the same key (launch, prompt, delete, link, unlink,
+wait, stop waiting; REST and the in-process client), end a call at each of three
+points (before anything is written, after the rows and before the command, after the
+command and before the result is stored) for a prompt, a launch and a delete, and
+check one session, one prompt row and one turn after the retry.
+`packages/bridge/test/duplicate-command.test.ts` shows that the consumer drops a
+launch, a `steer`, a `reject` and a `queue` command that arrives again after the
+queue's five minutes of deduplication. `packages/cdk/src/construct.test.ts` fails
+when the API function's timeout grows past the reservation.
 
 `packages/github/test/waits-emulator.test.ts` runs the same way, with a table and
 an SQS queue of its own, and covers the waits: the create-once conditional put, one

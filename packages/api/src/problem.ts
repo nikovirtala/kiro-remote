@@ -11,6 +11,7 @@
  *   ConcurrencyLimitError  -> 429 + Retry-After
  *   SessionNotFoundError   -> 404
  *   InvalidStateError      -> 409 (or 422 for a non-offered optionId)
+ *   IdempotencyKeyInProgressError -> 409 type=idempotency-key-in-progress + Retry-After
  *   zod validation failure -> 400 type=validation-error
  *   CapabilityUnavailable  -> 501 type=capability-unavailable
  */
@@ -84,6 +85,25 @@ export class UnprocessableError extends Error {
   }
 }
 
+/**
+ * 409 raised when another call with the same idempotency key is still running and did not finish
+ * within the wait. The reason is stable and machine readable (`reason` in the problem body over
+ * REST, the start of the message over MCP, as for `steer_unsupported`): the caller sends the same
+ * key again and gets the first call's result.
+ */
+export const IDEMPOTENCY_IN_PROGRESS_REASON = "idempotency-key-in-progress";
+
+export class IdempotencyKeyInProgressError extends Error {
+  readonly status = 409;
+  readonly reason = IDEMPOTENCY_IN_PROGRESS_REASON;
+  constructor() {
+    super(
+      `${IDEMPOTENCY_IN_PROGRESS_REASON}: the first call with this idempotency key is still running; send the same key again to get its result`,
+    );
+    this.name = "IdempotencyKeyInProgressError";
+  }
+}
+
 function typeUri(slug: string): string {
   return `${PROBLEM_TYPE_BASE}/${slug}`;
 }
@@ -138,6 +158,7 @@ export function isKnownProblem(err: unknown): boolean {
     err instanceof CapabilityUnavailableError ||
     err instanceof GithubNotEnabledError ||
     err instanceof UnprocessableError ||
+    err instanceof IdempotencyKeyInProgressError ||
     err instanceof BadRequestError ||
     err instanceof InvalidStateError ||
     isZodError(err)
@@ -223,6 +244,17 @@ export function errorToProblem(err: unknown): HttpResponse {
 
   if (err instanceof UnprocessableError) {
     return problem(422, err.problemType, "Unprocessable Entity", err.message);
+  }
+
+  if (err instanceof IdempotencyKeyInProgressError) {
+    return problem(
+      409,
+      err.reason,
+      "Idempotency Key In Progress",
+      err.message,
+      { reason: err.reason },
+      { "retry-after": "2" },
+    );
   }
 
   if (err instanceof BadRequestError) {

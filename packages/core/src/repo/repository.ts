@@ -16,11 +16,13 @@ import {
   PutCommand,
   QueryCommand,
   ScanCommand,
+  TransactWriteCommand,
   UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 import {
   EVENT_TTL_DAYS,
   GITHUB_DELIVERY_TTL_MS,
+  IDEMPOTENCY_RESERVATION_MS,
   IDEMPOTENCY_TTL_MS,
   INLINE_PAYLOAD_MAX_BYTES,
   INLINE_PROMPT_MAX_BYTES,
@@ -60,6 +62,7 @@ import {
   permSk,
   QUEUED_PROMPT_PREFIX,
   queuedPromptSk,
+  RESERVATION_SK,
   SESSION_LINK_PREFIX,
   SINGLETON_SK,
   SWEEP_LINK_PK,
@@ -81,6 +84,7 @@ import type {
   DeliveryStatus,
   EventItem,
   IdempotencyItem,
+  IdempotencyReservationItem,
   InboxItem,
   LinkMethod,
   ModelsItem,
@@ -1916,14 +1920,199 @@ export class Repository {
     );
   }
 
+  /** The stored result, strongly consistent: a retry right after a success must see it. */
   async getIdempotency(sub: string, key: string): Promise<IdempotencyItem | null> {
     const res = await this.ddb.send(
       new GetCommand({
         TableName: this.table,
         Key: { PK: idempotencyPk(sub, key), SK: SINGLETON_SK },
+        ConsistentRead: true,
       }),
     );
     return (res.Item as IdempotencyItem | undefined) ?? null;
+  }
+
+  /** The reservation on a key, strongly consistent; null when none is held. */
+  async getIdempotencyReservation(
+    sub: string,
+    key: string,
+  ): Promise<IdempotencyReservationItem | null> {
+    const res = await this.ddb.send(
+      new GetCommand({
+        TableName: this.table,
+        Key: { PK: idempotencyPk(sub, key), SK: RESERVATION_SK },
+        ConsistentRead: true,
+      }),
+    );
+    return (res.Item as IdempotencyReservationItem | undefined) ?? null;
+  }
+
+  /**
+   * Take the key for one call. Succeeds when nothing holds it, or when the reservation there has
+   * run out and was made for the same request (`fingerprint`). A takeover keeps the ids of the call
+   * that died (`recovered`), so it finishes what that call began under the same ids.
+   *
+   *  - `reserved`: this call holds the key under `owner` and runs.
+   *  - `held`: another call holds it and is still within its time (or is storing its result right
+   *    now: DynamoDB refuses a plain write on an item that is part of a running transaction).
+   *  - `mismatch`: the key is held, open or run out, for a different request.
+   *  - `vanished`: the holder released it between the write and the read; try again.
+   */
+  async reserveIdempotency(
+    sub: string,
+    key: string,
+    args: { owner: string; fingerprint: string; ids: readonly string[] },
+  ): Promise<
+    | { outcome: "reserved"; ids: string[]; recovered: boolean }
+    | { outcome: "held" | "mismatch" | "vanished" }
+  > {
+    const now = this.now();
+    try {
+      const res = await this.ddb.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { PK: idempotencyPk(sub, key), SK: RESERVATION_SK },
+          UpdateExpression:
+            "SET #owner = :owner, #fp = :fp, #exp = :exp, #ids = if_not_exists(#ids, :ids), #ttl = :ttl",
+          ConditionExpression: "attribute_not_exists(PK) OR #exp <= :now AND #fp = :fp",
+          ExpressionAttributeNames: {
+            "#owner": "owner",
+            "#fp": "fingerprint",
+            "#exp": "expiresAt",
+            "#ids": "ids",
+            "#ttl": "ttl",
+          },
+          ExpressionAttributeValues: {
+            ":owner": args.owner,
+            ":fp": args.fingerprint,
+            ":exp": now + IDEMPOTENCY_RESERVATION_MS,
+            ":ids": [...args.ids],
+            ":now": now,
+            // As long as a result lives: DynamoDB may delete an item any time after its ttl, and
+            // with it the ids a retry of a dead call must reuse. `expiresAt` alone says when a
+            // retry may take the key over.
+            ":ttl": ttlFromNow(IDEMPOTENCY_TTL_MS, now),
+          },
+          ReturnValues: "ALL_OLD",
+        }),
+      );
+      const old = res.Attributes as Partial<IdempotencyReservationItem> | undefined;
+      const had = old?.owner !== undefined;
+      return {
+        outcome: "reserved",
+        ids: had && Array.isArray(old?.ids) ? old.ids : [...args.ids],
+        recovered: had,
+      };
+    } catch (err) {
+      const name = (err as { name?: string }).name;
+      if (name === "TransactionConflictException") {
+        // The call that holds the key is storing its result in a transaction on this very item;
+        // DynamoDB refuses a plain write meanwhile. Look again after the poll interval.
+        return { outcome: "held" };
+      }
+      if (name !== "ConditionalCheckFailedException") {
+        throw err;
+      }
+    }
+    const held = await this.getIdempotencyReservation(sub, key);
+    if (held === null) {
+      return { outcome: "vanished" };
+    }
+    if (held.owner === args.owner) {
+      // Our own write, sent again by the SDK after the answer to the first was lost: the second
+      // fails its condition against the item the first wrote. The ids tell a takeover (the ids of
+      // the call that died) from a fresh key (the ones just minted).
+      const fresh =
+        held.ids.length === args.ids.length && held.ids.every((id, i) => id === args.ids[i]);
+      return { outcome: "reserved", ids: [...held.ids], recovered: !fresh };
+    }
+    return { outcome: held.fingerprint === args.fingerprint ? "held" : "mismatch" };
+  }
+
+  /**
+   * Store the call's result and release its reservation in one transaction, both conditional on
+   * the owner's token. False when the call lost the key (a retry took it over after it ran out, or
+   * a result is already stored): nothing is written, and the result that stands is not touched.
+   *
+   * DynamoDB also cancels a transaction for reasons that say nothing about the key (throttling,
+   * a conflicting transaction, provisioned throughput). Those throw, and the caller may try again:
+   * only a failed condition (`ConditionalCheckFailed`) means the key was lost. The SDK gives a
+   * transaction a `ClientRequestToken` of its own (an idempotency token in the API model), so a
+   * request it sends again after a lost answer is not a second write.
+   */
+  async completeIdempotency(
+    sub: string,
+    key: string,
+    owner: string,
+    response: Record<string, unknown>,
+    fingerprint: string,
+  ): Promise<boolean> {
+    const pk = idempotencyPk(sub, key);
+    const item: IdempotencyItem = {
+      PK: pk,
+      SK: SINGLETON_SK,
+      response,
+      fingerprint,
+      ttl: ttlFromNow(IDEMPOTENCY_TTL_MS, this.now()),
+    };
+    try {
+      await this.ddb.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Put: {
+                TableName: this.table,
+                Item: item,
+                ConditionExpression: "attribute_not_exists(PK)",
+              },
+            },
+            {
+              Delete: {
+                TableName: this.table,
+                Key: { PK: pk, SK: RESERVATION_SK },
+                ConditionExpression: "#owner = :owner",
+                ExpressionAttributeNames: { "#owner": "owner" },
+                ExpressionAttributeValues: { ":owner": owner },
+              },
+            },
+          ],
+        }),
+      );
+      return true;
+    } catch (err) {
+      const e = err as {
+        name?: string;
+        CancellationReasons?: Array<{ Code?: string } | undefined>;
+      };
+      if (
+        e.name === "TransactionCanceledException" &&
+        e.CancellationReasons?.some((r) => r?.Code === "ConditionalCheckFailed")
+      ) {
+        return false;
+      }
+      throw err;
+    }
+  }
+
+  /** Release a reservation so a retry runs at once. False when the call no longer held it. */
+  async releaseIdempotency(sub: string, key: string, owner: string): Promise<boolean> {
+    try {
+      await this.ddb.send(
+        new DeleteCommand({
+          TableName: this.table,
+          Key: { PK: idempotencyPk(sub, key), SK: RESERVATION_SK },
+          ConditionExpression: "#owner = :owner",
+          ExpressionAttributeNames: { "#owner": "owner" },
+          ExpressionAttributeValues: { ":owner": owner },
+        }),
+      );
+      return true;
+    } catch (err) {
+      if ((err as { name?: string }).name === "ConditionalCheckFailedException") {
+        return false;
+      }
+      throw err;
+    }
   }
 }
 

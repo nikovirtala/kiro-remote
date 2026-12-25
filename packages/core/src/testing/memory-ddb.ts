@@ -20,7 +20,11 @@ function resolveName(token: string, names: Names): string {
   return token.startsWith("#") ? (names[token] ?? token) : token;
 }
 
-/** True when every AND-ed clause of `expr` holds for `item` (undefined = no item). */
+/**
+ * True when the condition holds for `item` (undefined = no item). `OR` binds weaker than `AND`, as
+ * in DynamoDB; there are no parentheses. Clauses: `attribute_not_exists(x)`, `attribute_exists(x)`,
+ * and `name = | < | <= | > | >= :value`.
+ */
 function holds(
   expr: string | undefined,
   item: Item | undefined,
@@ -30,27 +34,41 @@ function holds(
   if (!expr) {
     return true;
   }
-  return expr.split(/\s+AND\s+/).every((clause) => {
-    const c = clause.trim();
-    let m = /^attribute_not_exists\((\w+)\)$/.exec(c);
-    if (m) {
-      return item === undefined || item[m[1]] === undefined;
+  return expr
+    .split(/\s+OR\s+/)
+    .some((conj) =>
+      conj.split(/\s+AND\s+/).every((clause) => clauseHolds(clause.trim(), item, names, values)),
+    );
+}
+
+function clauseHolds(c: string, item: Item | undefined, names: Names, values: Values): boolean {
+  let m = /^attribute_not_exists\((\w+)\)$/.exec(c);
+  if (m) {
+    return item === undefined || item[m[1]] === undefined;
+  }
+  m = /^attribute_exists\((\w+)\)$/.exec(c);
+  if (m) {
+    return item !== undefined && item[m[1]] !== undefined;
+  }
+  m = /^([#\w]+)\s*(=|<=|>=|<|>)\s*(:\w+)$/.exec(c);
+  if (m) {
+    if (item === undefined) {
+      return false;
     }
-    m = /^attribute_exists\((\w+)\)$/.exec(c);
-    if (m) {
-      return item !== undefined && item[m[1]] !== undefined;
-    }
-    m = /^([#\w]+)\s*=\s*(:\w+)$/.exec(c);
-    if (m) {
-      if (item === undefined) {
-        return false;
-      }
-      const actual = item[resolveName(m[1], names)];
-      const want = values[m[2]];
+    const actual = item[resolveName(m[1], names)];
+    const want = values[m[3]];
+    if (m[2] === "=") {
       return JSON.stringify(actual ?? null) === JSON.stringify(want ?? null);
     }
-    throw new Error(`MemoryDdb: unsupported condition clause: ${c}`);
-  });
+    // An ordering against a missing attribute is false, as in DynamoDB.
+    if (typeof actual !== typeof want || actual === undefined) {
+      return false;
+    }
+    const a = actual as number | string;
+    const w = want as number | string;
+    return m[2] === "<=" ? a <= w : m[2] === ">=" ? a >= w : m[2] === "<" ? a < w : a > w;
+  }
+  throw new Error(`MemoryDdb: unsupported condition clause: ${c}`);
 }
 
 function applyUpdate(expr: string, item: Item, names: Names, values: Values): void {
@@ -65,6 +83,15 @@ function applyUpdate(expr: string, item: Item, names: Names, values: Values): vo
     const plus = /^([#\w]+)\s*\+\s*(:\w+)$/.exec(rhs);
     if (plus) {
       item[target] = (Number(item[resolveName(plus[1], names)]) || 0) + Number(values[plus[2]]);
+    } else if (/^if_not_exists\(/.test(rhs)) {
+      const inner = /^if_not_exists\(\s*([#\w]+)\s*,\s*(:\w+)\s*\)$/.exec(rhs);
+      if (!inner) {
+        throw new Error(`MemoryDdb: unsupported update value: ${rhs}`);
+      }
+      const attr = resolveName(inner[1], names);
+      if (item[attr] === undefined) {
+        item[attr] = structuredClone(values[inner[2]]);
+      }
     } else if (rhs.startsWith(":")) {
       item[target] = structuredClone(values[rhs]);
     } else {
@@ -201,7 +228,9 @@ export class MemoryDdb {
         const next: Item = existing ? structuredClone(existing) : { PK: key.PK, SK: key.SK };
         applyUpdate(input.UpdateExpression as string, next, names, values);
         this.store.set(k, next);
-        return { Attributes: structuredClone(next) };
+        return {
+          Attributes: structuredClone(input.ReturnValues === "ALL_OLD" ? existing : next),
+        };
       }
       case "QueryCommand":
         return this.query(input, values);
@@ -384,4 +413,112 @@ export async function memoryRepository(now: () => number = () => Date.now()) {
     now,
   });
   return { repo, ddb, s3 };
+}
+
+/* ------------------------- Holding a call open in a test ------------------------- */
+
+/** A held call: `entered` settles when a call reached the hold, `release` lets it go on. */
+export interface Hold {
+  entered: Promise<void>;
+  release(): void;
+}
+
+function newHold(): Hold & { enter(): void; wait: Promise<void> } {
+  let enter!: () => void;
+  let release!: () => void;
+  const entered = new Promise<void>((r) => {
+    enter = r;
+  });
+  const wait = new Promise<void>((r) => {
+    release = r;
+  });
+  return { entered, wait, enter, release };
+}
+
+/**
+ * A DynamoDB client that can stop one call at a chosen command, to hold a call open with a promise
+ * (an overlap) or to leave it there for good (a function that died: nothing after the hold runs
+ * unless the test releases it).
+ */
+export class HoldableDdb {
+  private hold: {
+    match: (name: string, input: Record<string, unknown>) => boolean;
+    h: ReturnType<typeof newHold>;
+  } | null = null;
+
+  readonly inner: MemoryDdb;
+
+  constructor(inner: MemoryDdb) {
+    this.inner = inner;
+  }
+
+  /** Stop the next command for which `match` is true; later commands pass. */
+  holdNext(match: (name: string, input: Record<string, unknown>) => boolean): Hold {
+    const h = newHold();
+    this.hold = { match, h };
+    return { entered: h.entered, release: h.release };
+  }
+
+  async send(cmd: { constructor: { name: string }; input: Record<string, unknown> }) {
+    const held = this.hold;
+    if (held?.match(cmd.constructor.name, cmd.input)) {
+      this.hold = null;
+      held.h.enter();
+      await held.h.wait;
+    }
+    return this.inner.send(cmd);
+  }
+}
+
+/** True for a command that reads or writes an idempotency item. */
+export const touchesIdempotency = (_name: string, input: Record<string, unknown>): boolean =>
+  JSON.stringify(input).includes("IDEMP#");
+
+/** The commands the idempotency store does not own: the call's own work. */
+export const notIdempotency = (name: string, input: Record<string, unknown>): boolean =>
+  !touchesIdempotency(name, input);
+
+/**
+ * A command queue that behaves as the FIFO command queue does: a message whose body equals one sent
+ * in the last five minutes is accepted and not delivered again (content-based deduplication). `sent`
+ * is every call to `enqueue`, `delivered` what the bridge would receive.
+ */
+export class DedupQueue {
+  readonly sent: Array<Record<string, unknown>> = [];
+  readonly delivered: Array<Record<string, unknown>> = [];
+  private readonly seen = new Map<string, number>();
+  private hold: ReturnType<typeof newHold> | null = null;
+
+  private readonly now: () => number;
+  private readonly windowMs: number;
+
+  constructor(now: () => number, windowMs = 5 * 60 * 1000) {
+    this.now = now;
+    this.windowMs = windowMs;
+  }
+
+  /** Stop the next `enqueue` before it sends anything. */
+  holdNext(): Hold {
+    const h = newHold();
+    this.hold = h;
+    return { entered: h.entered, release: h.release };
+  }
+
+  async enqueue(command: object): Promise<void> {
+    const held = this.hold;
+    if (held) {
+      this.hold = null;
+      held.enter();
+      await held.wait;
+    }
+    const body = JSON.stringify(command);
+    const cmd = command as Record<string, unknown>;
+    this.sent.push(cmd);
+    const at = this.seen.get(body);
+    if (at !== undefined && this.now() - at < this.windowMs) {
+      return;
+    }
+    this.seen.set(body, this.now());
+    this.delivered.push(cmd);
+  }
 }

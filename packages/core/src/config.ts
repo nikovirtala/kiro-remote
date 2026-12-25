@@ -58,6 +58,24 @@ export const OAUTH_CLIENT_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * How long a call holds its idempotency key before its result is stored, in milliseconds. It
+ * DEPENDS ON the API Lambda timeout: the API functions end after 29 seconds
+ * (`Duration.seconds(29)` in packages/cdk/src/construct.ts), so a reservation older than this
+ * belongs to a call that is dead, and a retry may take the key over. Keep it longer than that
+ * timeout plus a margin for clock skew between Lambda hosts; `packages/cdk/src/construct.test.ts`
+ * fails when the timeout grows past it. This is the one place the number lives.
+ */
+export const IDEMPOTENCY_RESERVATION_MS = 35 * 1000;
+
+/**
+ * How long a second caller waits for the first call with its key to finish before it is told the
+ * first is still running (`idempotency-key-in-progress`), and how often it looks. Well inside the
+ * API Lambda's 29 seconds.
+ */
+export const IDEMPOTENCY_WAIT_MS = 5 * 1000;
+export const IDEMPOTENCY_POLL_MS = 250;
+
+/**
  * Maximum `wait` (seconds) for an events long-poll. The API Lambda times out at
  * 29s and the HTTP API integration at 30s, so a 20s poll leaves headroom.
  */

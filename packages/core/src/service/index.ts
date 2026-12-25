@@ -99,6 +99,37 @@ function genId(deps: ServiceDeps): string {
   return deps.newId?.() ?? ulid();
 }
 
+/**
+ * What a call that runs under an idempotency key carries: the ids its first run minted and kept on
+ * the key's reservation, in the order the call uses them (launch: session, first turn, command;
+ * adopt: session, command; prompt: turn, command; delete: command), and whether this run took the
+ * key over from a run that died. Ids are kept, not derived from the login and the key, because a
+ * call that fails releases its key and its retry must not meet the failed run's rows: a release
+ * deletes the reservation and the next run mints new ids.
+ *
+ * A run with ids finishes what the first began instead of starting again: it finds its own rows,
+ * does not count them against what it checks, and sends the command again under the same ids.
+ */
+export interface IdempotentRun {
+  ids: readonly string[];
+  recovered: boolean;
+}
+
+/** The ids a call with `count` ids uses, minted the way the service mints its own. */
+export function mintCallIds(count: number, newId: () => string = ulid): string[] {
+  return Array.from({ length: count }, () => newId());
+}
+
+/** Hands out the run's ids in order, then falls back to minting (a call without a key). */
+function idSource(deps: ServiceDeps, run: IdempotentRun | undefined): () => string {
+  let next = 0;
+  return () => (run && next < run.ids.length ? (run.ids[next++] as string) : genId(deps));
+}
+
+function isConditionFailure(err: unknown): boolean {
+  return (err as { name?: string }).name === "ConditionalCheckFailedException";
+}
+
 function toSessionView(item: SessionMetaItem): SessionView {
   return {
     id: item.id,
@@ -166,6 +197,7 @@ export async function launchSession(
   deps: ServiceDeps,
   principal: Principal,
   args: LaunchSessionArgs,
+  run?: IdempotentRun,
 ): Promise<LaunchedSession> {
   authorize(principal, "launch");
 
@@ -175,15 +207,23 @@ export async function launchSession(
     throw new RepoNotAllowedError(denied);
   }
 
+  // A retry of a run that died finds the session that run wrote: it is not counted against the
+  // limit, and the launch goes on with it.
+  const earlier = run?.ids[0] ? await deps.repo.getSession(run.ids[0]) : null;
+
   // 429: the caller's own active cloud-session count must be under the cap.
-  const { items } = await deps.repo.listSessionsByUser(principal.sub, { limit: 100 });
-  const active = items.filter((s) => ACTIVE_STATUSES.has(s.status)).length;
-  if (active >= MAX_CLOUD_SESSIONS) {
-    throw new ConcurrencyLimitError(MAX_CLOUD_SESSIONS, active);
+  if (!earlier) {
+    const { items } = await deps.repo.listSessionsByUser(principal.sub, { limit: 100 });
+    const active = items.filter((s) => ACTIVE_STATUSES.has(s.status)).length;
+    if (active >= MAX_CLOUD_SESSIONS) {
+      throw new ConcurrencyLimitError(MAX_CLOUD_SESSIONS, active);
+    }
   }
 
-  const id = genId(deps);
-  const turnId = genId(deps);
+  const nextId = idSource(deps, run);
+  const id = nextId();
+  const turnId = nextId();
+  const commandId = nextId();
   const ts = nowIso(deps);
   const meta: SessionMetaItem = {
     PK: sessionPk(id),
@@ -206,7 +246,7 @@ export async function launchSession(
     GSI1PK: `USER#${principal.sub}`,
     GSI1SK: ts,
   };
-  await deps.repo.putSession(meta);
+  const session = earlier ?? (await putOwnSession(deps, meta, run));
 
   // The first turn is on the session's queue, claimed for the launch command, from the moment this
   // call returns: readable under its id, and failed with a reason if it never runs.
@@ -219,12 +259,16 @@ export async function launchSession(
     sentAs: "launch",
     claimed: true,
   });
+  if (session.status !== "provisioning") {
+    // The run that died got as far as the bridge: the launch is under way.
+    return { ...toSessionView(session), firstTurnId: turnId };
+  }
   try {
     await deps.queue.enqueue({
       kind: "launch",
       sub: principal.sub,
       sessionId: id,
-      commandId: genId(deps),
+      commandId,
       turnId,
       prompt,
       repos: args.repos,
@@ -240,24 +284,52 @@ export async function launchSession(
     throw err;
   }
 
-  return { ...toSessionView(meta), firstTurnId: turnId };
+  return { ...toSessionView(session), firstTurnId: turnId };
+}
+
+/**
+ * Write the session row a call minted. A run that carries ids may find the row already there (the
+ * run before it, or the same run twice): it goes on with that row. Without ids the row is new, so a
+ * refusal is a real conflict.
+ */
+async function putOwnSession(
+  deps: ServiceDeps,
+  meta: SessionMetaItem,
+  run: IdempotentRun | undefined,
+): Promise<SessionMetaItem> {
+  try {
+    await deps.repo.putSession(meta);
+    return meta;
+  } catch (err) {
+    if (run && isConditionFailure(err)) {
+      return (await deps.repo.getSession(meta.id)) ?? meta;
+    }
+    throw err;
+  }
 }
 
 export async function adoptSession(
   deps: ServiceDeps,
   principal: Principal,
   args: { kiroSessionId: string },
+  run?: IdempotentRun,
 ): Promise<SessionView> {
   authorize(principal, "launch");
 
+  const earlier = run?.ids[0] ? await deps.repo.getSession(run.ids[0]) : null;
+
   // 429: adopting still consumes a cloud-session slot, so the cap applies.
-  const { items } = await deps.repo.listSessionsByUser(principal.sub, { limit: 100 });
-  const active = items.filter((s) => ACTIVE_STATUSES.has(s.status)).length;
-  if (active >= MAX_CLOUD_SESSIONS) {
-    throw new ConcurrencyLimitError(MAX_CLOUD_SESSIONS, active);
+  if (!earlier) {
+    const { items } = await deps.repo.listSessionsByUser(principal.sub, { limit: 100 });
+    const active = items.filter((s) => ACTIVE_STATUSES.has(s.status)).length;
+    if (active >= MAX_CLOUD_SESSIONS) {
+      throw new ConcurrencyLimitError(MAX_CLOUD_SESSIONS, active);
+    }
   }
 
-  const id = genId(deps);
+  const nextId = idSource(deps, run);
+  const id = nextId();
+  const commandId = nextId();
   const ts = nowIso(deps);
   const meta: SessionMetaItem = {
     PK: sessionPk(id),
@@ -280,17 +352,20 @@ export async function adoptSession(
     GSI1PK: `USER#${principal.sub}`,
     GSI1SK: ts,
   };
-  await deps.repo.putSession(meta);
+  const session = earlier ?? (await putOwnSession(deps, meta, run));
+  if (session.status !== "provisioning") {
+    return toSessionView(session);
+  }
 
   await deps.queue.enqueue({
     kind: "adopt",
     sub: principal.sub,
     sessionId: id,
-    commandId: genId(deps),
+    commandId,
     kiroSessionId: args.kiroSessionId,
   });
 
-  return toSessionView(meta);
+  return toSessionView(session);
 }
 
 /**
@@ -314,23 +389,40 @@ export async function sendPrompt(
   principal: Principal,
   sessionId: string,
   args: { prompt: string; whenBusy: "steer" | "queue" | "reject" },
-  opts: { source?: FeedSource } = {},
+  opts: { source?: FeedSource; run?: IdempotentRun } = {},
 ): Promise<TurnView> {
   authorize(principal, "prompt", { createdBy: undefined });
   const session = await loadOwned(deps, principal, sessionId);
   authorize(principal, "prompt", { createdBy: session.createdBy });
 
-  const queued = await openQueuedPrompts(deps, sessionId);
+  // A retry of a run that died finds the prompt that run stored under the turn id the key kept.
+  // It is not "queued prompts" in the way of the busy checks, and once the bridge took it up
+  // (started, or failed there) there is nothing left to send.
+  const ownTurnId = opts.run?.ids[0];
+  const own = ownTurnId ? await deps.repo.getQueuedPrompt(sessionId, ownTurnId) : null;
+  if (ownTurnId && own && own.status !== "queued" && own.status !== "delivered") {
+    return {
+      id: ownTurnId,
+      sessionId,
+      status: own.status === "failed" ? "failed" : "running",
+      stopReason: own.status === "failed" ? (own.failReason ?? null) : null,
+      startedAt: null,
+      endedAt: null,
+    };
+  }
+
+  const queued = (await openQueuedPrompts(deps, sessionId)).filter((q) => q.id !== ownTurnId);
   const running = session.status === "running" || session.status === "awaiting_permission";
   const busy = running || queued.length > 0;
-  if (busy && args.whenBusy === "reject") {
+  // A prompt this key already accepted is not refused for the state it caused or met since.
+  if (!own && busy && args.whenBusy === "reject") {
     throw new InvalidStateError(
       running
         ? "session is busy and whenBusy=reject"
         : "session has queued prompts and whenBusy=reject",
     );
   }
-  if (busy && args.whenBusy === "steer") {
+  if (!own && busy && args.whenBusy === "steer") {
     throw new InvalidStateError(
       `steer_unsupported: ${
         running ? "a turn is running" : "prompts are queued"
@@ -353,7 +445,9 @@ export async function sendPrompt(
     }
   }
 
-  const turnId = genId(deps);
+  const nextId = idSource(deps, opts.run);
+  const turnId = nextId();
+  const commandId = nextId();
   // The prompt is stored before the command is sent, so it is on the session's queue (and in
   // GET /v1/sessions/{id}) under the turn id this call returns. A "queue" prompt waits there for a
   // drain. A "steer" or "reject" prompt reaches here only for an idle session with nothing queued,
@@ -371,7 +465,7 @@ export async function sendPrompt(
       kind: "prompt",
       sub: principal.sub,
       sessionId,
-      commandId: genId(deps),
+      commandId,
       turnId,
       prompt: args.prompt,
       whenBusy: args.whenBusy,
@@ -490,9 +584,22 @@ export async function deleteSession(
   deps: ServiceDeps,
   principal: Principal,
   sessionId: string,
-  opts: { source?: FeedSource } = {},
+  opts: { source?: FeedSource; run?: IdempotentRun } = {},
 ): Promise<void> {
-  const session = await loadOwned(deps, principal, sessionId);
+  let session: SessionMetaItem;
+  try {
+    session = await loadOwned(deps, principal, sessionId);
+  } catch (err) {
+    // A delete that a run which died had sent, and the bridge carried out, answers "not found" to
+    // its retry. The retry's call is done: the session is gone, and deleted by this service.
+    if (opts.run?.recovered && err instanceof SessionNotFoundError) {
+      const row = await deps.repo.getSession(sessionId);
+      if (row?.status === "deleted" && row.createdBy === principal.sub && !row.deletedReason) {
+        return;
+      }
+    }
+    throw err;
+  }
   authorize(principal, "delete", { createdBy: session.createdBy });
   // A deleted session runs nothing, so each prompt still waiting fails now, visibly, instead of
   // when the delete command reaches the bridge (which can be after a long turn). The bridge fails
@@ -505,7 +612,7 @@ export async function deleteSession(
     kind: "delete",
     sub: principal.sub,
     sessionId,
-    commandId: genId(deps),
+    commandId: idSource(deps, opts.run)(),
     ...(opts.source ? { source: opts.source } : {}),
   });
 }

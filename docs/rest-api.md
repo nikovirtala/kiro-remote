@@ -189,6 +189,23 @@ turns exist only when the optional [GitHub wake](./github.md) is deployed.
   (`type: idempotency-key-reused`). Errors are not stored, so a failed request
   can be retried with the same key. Entries stored before fingerprints existed
   match any replay until they expire.
+- **A call takes its key before it runs.** A second request with the same key and
+  the same request that arrives while the first is still running waits up to 5
+  seconds for it and returns its stored response. If the first is still running
+  after that, the answer is **409** with `type: idempotency-key-in-progress`
+  (`application/problem+json`, `reason: "idempotency-key-in-progress"`, a
+  `Retry-After` header). It does not mean the call failed: send the **same** key
+  again. A different request on a key that is taken is 422 `idempotency-key-reused`,
+  whether the first call is running or not.
+- **A call that died.** The API function ends after 29 seconds, so a key taken more
+  than 35 seconds ago belongs to a call that is dead. A retry then takes the key
+  over and finishes what the first call began under the same session, turn and
+  command ids, so a launch, a prompt or a delete that died after it wrote its rows,
+  or after it sent its command, still has one effect. The other keyed writes (config, cancel, permission answers, links and waits)
+  do not keep ids yet: after a death their retry runs the call again (issue
+  `z6v7avz8`). A call that fails (an error,
+  or an answer outside 2xx) gives the key up at once, and its retry runs again with
+  new ids.
 - Writes enqueue a command and return **202**; reads are served from DynamoDB.
 - Errors are **RFC 9457** `application/problem+json`.
 - A route whose extension the server does not advertise returns **501**

@@ -47,6 +47,8 @@ A tool that fails returns an error result (`isError: true`) with a short message
   (by you, by an automatic close after a merge, or in Kiro: see above).
 - `steer_unsupported` or `whenBusy=reject`: the session is busy. Send with `"queue"`.
 - This idempotency key was already used for a different request: use a new key.
+- `idempotency-key-in-progress`: the first call with this key is still running. Send the
+  same key again; do not change it.
 
 A token that lacks a tool's scope gets a protocol error with `insufficient_scope`
 instead, naming the scope. That is not retryable by you: report which scope is missing.

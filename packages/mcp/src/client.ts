@@ -33,6 +33,7 @@ import {
   capabilities as deriveCapabilities,
   type FeedPage,
   getServerInfo,
+  type IdempotentRun,
   type Principal,
   type Repository,
   readEvents,
@@ -99,7 +100,8 @@ export class InProcessClient implements KiroRemoteClient {
     opts: WriteOptions | undefined,
     operation: string,
     input: unknown,
-    fn: () => Promise<T>,
+    fn: (run?: IdempotentRun) => Promise<T>,
+    ids = 0,
   ): Promise<T> {
     const key = opts?.idempotencyKey;
     if (key === undefined) {
@@ -111,6 +113,11 @@ export class InProcessClient implements KiroRemoteClient {
       key,
       fingerprintRequest("MCP", operation, input),
       fn,
+      {
+        ids,
+        ...(this.service.newId ? { newId: this.service.newId } : {}),
+        ...(this.service.sleep ? { sleep: this.service.sleep } : {}),
+      },
     );
   }
 
@@ -154,10 +161,17 @@ export class InProcessClient implements KiroRemoteClient {
     },
     opts?: WriteOptions,
   ): Promise<{ sessionId: string; turnId: string | null }> {
-    return this.write(principal, opts, "launchSession", args, async () => {
-      const view = await svcLaunch(this.service, principal, args);
-      return { sessionId: view.id, turnId: view.firstTurnId };
-    });
+    return this.write(
+      principal,
+      opts,
+      "launchSession",
+      args,
+      async (run) => {
+        const view = await svcLaunch(this.service, principal, args, run);
+        return { sessionId: view.id, turnId: view.firstTurnId };
+      },
+      3,
+    );
   }
 
   async adoptSession(
@@ -165,10 +179,17 @@ export class InProcessClient implements KiroRemoteClient {
     args: { kiroSessionId: string },
     opts?: WriteOptions,
   ): Promise<{ sessionId: string }> {
-    return this.write(principal, opts, "adoptSession", args, async () => {
-      const view = await svcAdopt(this.service, principal, args);
-      return { sessionId: view.id };
-    });
+    return this.write(
+      principal,
+      opts,
+      "adoptSession",
+      args,
+      async (run) => {
+        const view = await svcAdopt(this.service, principal, args, run);
+        return { sessionId: view.id };
+      },
+      2,
+    );
   }
 
   async listSessions(
@@ -187,8 +208,13 @@ export class InProcessClient implements KiroRemoteClient {
   }
 
   async deleteSession(principal: Principal, sessionId: string, opts?: WriteOptions): Promise<void> {
-    await this.write(principal, opts, "deleteSession", { sessionId }, () =>
-      svcDelete(this.service, principal, sessionId, { source: "mcp" }),
+    await this.write(
+      principal,
+      opts,
+      "deleteSession",
+      { sessionId },
+      (run) => svcDelete(this.service, principal, sessionId, { source: "mcp", run }),
+      1,
     );
   }
 
@@ -203,10 +229,12 @@ export class InProcessClient implements KiroRemoteClient {
       opts,
       "createTurn",
       { sessionId, ...args },
-      async () =>
+      async (run) =>
         (await svcSendPrompt(this.service, principal, sessionId, args, {
           source: "mcp",
+          ...(run ? { run } : {}),
         })) as ClientTurn,
+      2,
     );
   }
 
