@@ -8,6 +8,7 @@
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { Principal } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "./client.ts";
+import type { HttpClient } from "./http-client.ts";
 import type { Logger } from "./logger.ts";
 import type { CallToolOutcome } from "./server.ts";
 import { loadSkillCatalog } from "./skills.ts";
@@ -51,7 +52,18 @@ export interface CallerExtensionDeps {
  * caller's own turns), so each server gets its own. Listed here with the shared
  * ones so a new extension is one more entry in this file.
  */
+/**
+ * The clock the task stores compare a turn's end with. Over REST (the stdio CLI) it is the API's,
+ * from its answers ({@link HttpClient.serverNow}), not this machine's; in the API function it is
+ * the function's own (no option: the stores use `Date.now`).
+ */
+export function storeClock(client: ToolClient): { now?: () => number } {
+  const server = client as { serverNow?: () => number };
+  return typeof server.serverNow === "function" ? { now: server.serverNow.bind(server) } : {};
+}
+
 export function callerExtensions(deps: CallerExtensionDeps): readonly McpExtension[] {
+  const clock = storeClock(deps.client);
   return [
     new TasksExtension(
       // One store per kind of task.
@@ -59,12 +71,13 @@ export function callerExtensions(deps: CallerExtensionDeps): readonly McpExtensi
         turn: new TurnTaskStore({
           client: deps.client,
           principal: deps.principal,
+          ...clock,
           ...(deps.tasks?.defaultPollIntervalMs !== undefined
             ? { pollIntervalMs: deps.tasks.defaultPollIntervalMs }
             : {}),
         }),
         delete: new DeleteTaskStore({ client: deps.client, principal: deps.principal }),
-        wait: new WaitTaskStore({ client: deps.client, principal: deps.principal }),
+        wait: new WaitTaskStore({ client: deps.client, principal: deps.principal, ...clock }),
       }),
       { ...(deps.logger ? { logger: deps.logger } : {}), ...deps.tasks },
     ),

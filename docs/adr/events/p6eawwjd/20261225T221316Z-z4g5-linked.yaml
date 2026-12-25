@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAQM7XTNDBE63GK3GJF9Z4G5
+subject: p6eawwjd
+type: linked
+at: 2026-12-25T22:13:16Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  to: j9je733j
+  rel: relates-to

@@ -19,7 +19,7 @@ import {
   TurnTaskStore,
 } from "../src/tasks/index.ts";
 import { buildInProcess, type InProcHarness, principal } from "./helpers.ts";
-import { failQueued, NOW, OTHER, P, putTurn, taskIdFor } from "./tasks-fixtures.ts";
+import { failQueued, NOW, OTHER, P, putTurn, seedCompletion, taskIdFor } from "./tasks-fixtures.ts";
 
 const CREATED = new Date(NOW).toISOString();
 
@@ -80,6 +80,7 @@ describe("TurnTaskStore: every turn status", () => {
     h.seedEvent(s, 2, { turnId: "t1", payload: { content: { type: "text", text: "Done: " } } });
     h.seedEvent(s, 3, { turnId: "t1", type: "tool.call", payload: {} });
     h.seedEvent(s, 4, { turnId: "t1", payload: { content: { type: "text", text: "all green." } } });
+    seedCompletion(h, s, 5, "t1");
     const task = await storeFor(h).get(taskIdFor(s, "t1"));
     expect(task).toMatchObject({
       status: "completed",
@@ -103,6 +104,7 @@ describe("TurnTaskStore: every turn status", () => {
     const s = h.seedSession({ id: "s1", status: "idle" });
     await putTurn(h, s, "t1", "completed");
     h.seedEvent(s, 1, { turnId: "t1", payload: { content: { type: "text", text: "same text" } } });
+    seedCompletion(h, s, 2, "t1");
     const task = await storeFor(h).get(taskIdFor(s, "t1"));
     const transcript = await callTool(h.client, P, "kiro_get_transcript", { sessionId: s });
     const turns = (transcript.structuredContent as { turns: { turnId: string; text: string }[] })
@@ -115,6 +117,7 @@ describe("TurnTaskStore: every turn status", () => {
     const h = buildInProcess();
     const s = h.seedSession({ id: "s1", status: "idle" });
     await putTurn(h, s, "t1", "completed");
+    seedCompletion(h, s, 1, "t1");
     const task = await storeFor(h).get(taskIdFor(s, "t1"));
     expect(task).toMatchObject({ status: "completed", result: { content: [{ text: "" }] } });
   });

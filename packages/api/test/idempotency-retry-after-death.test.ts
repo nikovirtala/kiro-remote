@@ -360,6 +360,36 @@ describe("a write that finds its key taken over", () => {
     expect(t.feed("wait.registered")).toBe(1);
   });
 
+  test("the call that lost its key answers 409 idempotency-key-in-progress with Retry-After", async () => {
+    const t = build();
+    const start = () => t.call("POST", LINKS, "k-late-link", { pr: PR });
+    // The first call is held at the transaction of its write; its reservation runs out, and a
+    // retry takes the key and is held at its own write.
+    const firstHold = t.ddb.holdNext((name) => name === "TransactWriteCommand");
+    const late = start();
+    await firstHold.entered;
+    t.clock.t += IDEMPOTENCY_RESERVATION_MS + 1;
+    const retryHold = t.ddb.holdNext((name) => name === "TransactWriteCommand");
+    const retry = start();
+    await retryHold.entered;
+
+    // The late call's write finds the reservation under another owner: it writes nothing.
+    firstHold.release();
+    const res = await late;
+    expect(res.status).toBe(409);
+    expect(JSON.parse(res.body)).toMatchObject({
+      type: expect.stringContaining("idempotency-key-in-progress"),
+      reason: "idempotency-key-in-progress",
+    });
+    expect(res.headers["retry-after"] ?? res.headers["Retry-After"]).toBeDefined();
+    expect(t.rows("LINK#", "SESSION#s1")).toBe(0);
+
+    retryHold.release();
+    expect((await retry).status).toBe(201);
+    expect(t.rows("LINK#", "SESSION#s1")).toBe(1);
+    expect(t.feed("link.added")).toBe(1);
+  });
+
   test("the record on the reservation needs the call's token", async () => {
     const t = build();
     await t.repo.reserveIdempotency(SUB, "k-tok", { owner: "mine", fingerprint: "f", ids: [] });

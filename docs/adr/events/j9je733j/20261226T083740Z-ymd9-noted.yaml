@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARQZ7FW6B8Y31J3A6XWYMD9
+subject: j9je733j
+type: noted
+at: 2026-12-26T08:37:40Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: The note before this one named 4sy8sk3c, which is withdrawn. The proposal that supersedes this decision is 0hk9xzah; until it is accepted this decision stands as written.

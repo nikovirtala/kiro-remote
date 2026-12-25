@@ -34,7 +34,7 @@ export const nodeFetch: OAuthFetch & FetchLike = async (url, init) => {
     headers: init.headers,
     ...(init.body !== undefined ? { body: init.body } : {}),
   });
-  return { status: res.status, text: () => res.text() };
+  return { status: res.status, text: () => res.text(), headers: res.headers };
 };
 
 /** Login messages go to stderr, redacted, so stdout stays the JSON report. */

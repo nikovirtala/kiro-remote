@@ -262,7 +262,7 @@
     },
     {
       "name": "kiro_get_transcript",
-      "description": "Return the assistant's FINAL text for each completed turn in a session (not raw events).",
+      "description": "Return the assistant's FINAL text for each completed turn in a session (not raw events); an answer with held: true was read while events behind a gap were still being stored, so its text may be partial.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

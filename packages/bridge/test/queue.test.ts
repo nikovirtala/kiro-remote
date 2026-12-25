@@ -221,6 +221,29 @@ describe("an automatic close waits for the queue", () => {
     expect((await w.repo.getSession(SID))?.closeAfterQueue).toBe(false);
   });
 
+  test("a delete from the webhook that finds the session deleted while it owes the close does not defer it", async () => {
+    const w = await wire([LAUNCH_NEVER_ENDS, DETACHED_DONE, FOLLOW_UP]);
+    await detachedFirstTurn(w);
+    await w.send(prompt("T1", "queue"));
+    await w.repo.createWait({ sessionId: SID, pr: "octo/repo#7", source: "mcp" });
+    // The delete lands after the queue was read, before `closeAfterQueue` is written.
+    w.ddb.interleave(
+      (name, input) =>
+        name === "UpdateCommand" && String(input.UpdateExpression).includes("closeAfterQueue"),
+      () => {
+        (w.ddb.get(`SESSION#${SID}`, "META") as { status: string }).status = "deleted";
+      },
+    );
+
+    await w.send(deleteCmd("webhook"));
+
+    // Nothing was deferred or logged as deferred, and the delete went on to finish as for a
+    // redelivered one: the session's wait is removed with it.
+    expect(w.logLines.some((l) => l.includes("auto_close_deferred_queue"))).toBe(false);
+    expect((await w.repo.getSession(SID))?.closeAfterQueue).not.toBe(true);
+    expect(await w.repo.getWait(SID, "octo/repo#7")).toBeNull();
+  });
+
   test("a post-merge turn that ends with prompts queued asks for no close: it runs them, then asks", async () => {
     const w = await wire([LAUNCH, FOLLOW_UP]);
     await w.send(launch());

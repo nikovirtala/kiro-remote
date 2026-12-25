@@ -46,7 +46,12 @@ export interface TokenSet {
 export type OAuthFetch = (
   url: string,
   init: { method: string; headers: Record<string, string>; body?: string },
-) => Promise<{ status: number; text(): Promise<string> }>;
+) => Promise<{
+  status: number;
+  text(): Promise<string>;
+  /** The answer's headers. Required, so the CLI's one adapter of `fetch` keeps them for both clients. */
+  headers: { get(name: string): string | null };
+}>;
 
 /**
  * Drives the browser + loopback roundtrip: given the authorization URL and the

@@ -1,0 +1,19 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAQM7C2GAXXYMS81S1DPPASD
+subject: p6eawwjd
+type: proposed
+at: 2026-12-25T22:12:58Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: Record a call's answer and who took its key over on its reservation
+  template: nygard
+  template_version: 1
+  supersedes:
+    - 55c7r1yh

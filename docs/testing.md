@@ -96,6 +96,12 @@ call that died after its write (also when a webhook or another caller changed th
 meanwhile), the command id that set config, cancel and answer permission keep on the
 reservation, and the `CMD#` record of a handled command.
 
+`packages/api/test/idempotency-lost-answer-emulator.test.ts` runs the same way and covers a
+takeover whose own answer was lost (the reservation write sent twice, as the SDK does): the
+`takenFrom` the update records from the item as it was before it, a takeover with and without
+a recorded effect, the four REST calls answering as the first call did, a wait whose check the
+queue refuses, and the strongly consistent reads of a turn row, of the events and of the inbox.
+
 The offline tests of the same behaviour run on the in-memory DynamoDB
 (`packages/core/src/testing/memory-ddb.ts`, which understands `OR`, `AND`, `=`,
 `<` and `<=`, `if_not_exists` and `ALL_OLD` for this) and are not proof of how

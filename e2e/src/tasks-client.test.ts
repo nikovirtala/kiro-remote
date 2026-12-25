@@ -40,8 +40,19 @@ function scriptedClient(): Partial<ToolClient> {
             ts: "2026-11-26T12:00:00.000Z",
             payload: { content: { type: "text", text: "All done." } },
           },
+          // The event that ends the turn, written before its record ends, as the bridge writes it.
+          {
+            seq: 2,
+            sessionId: SESSION,
+            turnId: TURN,
+            type: "turn.completed",
+            rawType: "turn_completion",
+            replay: false,
+            ts: "2026-11-26T12:00:01.000Z",
+            payload: {},
+          },
         ],
-        nextCursor: 1,
+        nextCursor: 2,
         turnStatus: "idle",
       };
     },

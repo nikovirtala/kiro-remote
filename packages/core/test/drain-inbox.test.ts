@@ -312,6 +312,114 @@ describe("drainInbox", () => {
     ).rejects.toBeInstanceOf(SessionNotFoundError);
   });
 
+  it("a session that is gone between the drain's read and its bump is a lost race too (missing)", async () => {
+    const { repo, ddb, deps, queue, put, statuses } = await setup();
+    await put(item("01A"));
+    const realQuery = repo.queryInbox.bind(repo);
+    let interleaved = false;
+    repo.queryInbox = async (...a: Parameters<Repository["queryInbox"]>) => {
+      const out = await realQuery(...a);
+      if (!interleaved) {
+        interleaved = true;
+        ddb.store.delete("SESSION#S1\u0000META");
+      }
+      return out;
+    };
+
+    expect(await drainInbox(deps, "S1")).toEqual({ status: "contended" });
+    expect(queue.commands).toHaveLength(0);
+    expect(Object.values(await statuses()).filter((v) => v === "delivered")).toHaveLength(0);
+  });
+
+  it("sendPrompt for a session that is gone between its read and its bump stores and sends nothing (missing)", async () => {
+    const { repo, ddb, queue } = await setup();
+    const principal = { sub: "user-sub-1", scopes: ["sessions:write"] } as Principal;
+    const realList = repo.listQueuedPrompts.bind(repo);
+    let interleaved = false;
+    repo.listQueuedPrompts = async (...a: Parameters<Repository["listQueuedPrompts"]>) => {
+      const out = await realList(...a);
+      if (!interleaved) {
+        interleaved = true;
+        ddb.store.delete("SESSION#S1\u0000META");
+      }
+      return out;
+    };
+
+    await expect(
+      sendPrompt(
+        { repo, queue, allowedRepos: [], newId: () => "manual" } as ServiceDeps,
+        principal,
+        "S1",
+        { prompt: "hello", whenBusy: "steer" },
+      ),
+    ).rejects.toBeInstanceOf(SessionNotFoundError);
+    repo.listQueuedPrompts = realList;
+    expect(queue.commands).toHaveLength(0);
+    expect(await repo.listQueuedPrompts("S1")).toHaveLength(0);
+  });
+
+  it("a retry whose first run stored its prompt, and the delete lands at the bump, hears what became of the prompt", async () => {
+    const { repo, ddb, queue } = await setup();
+    const principal = { sub: "user-sub-1", scopes: ["sessions:write"] } as Principal;
+    // The first run stored the prompt (claimed for its command) and died before it sent it.
+    await repo.putQueuedPrompt({
+      sessionId: "S1",
+      id: "t1",
+      prompt: "hello",
+      sentAs: "steer",
+      claimed: true,
+    });
+    // The session is there when the retry reads it, and deleted before the retry bumps its version.
+    const realList = repo.listQueuedPrompts.bind(repo);
+    let interleaved = false;
+    repo.listQueuedPrompts = async (...a: Parameters<Repository["listQueuedPrompts"]>) => {
+      const out = await realList(...a);
+      if (!interleaved) {
+        interleaved = true;
+        (ddb.get("SESSION#S1", "META") as { status: string }).status = "deleted";
+      }
+      return out;
+    };
+
+    const turn = await sendPrompt(
+      { repo, queue, allowedRepos: [], newId: () => "other" } as ServiceDeps,
+      principal,
+      "S1",
+      { prompt: "hello", whenBusy: "steer" },
+      { run: { ids: ["t1", "c1"], recovered: true } },
+    );
+    expect(interleaved).toBe(true);
+    expect(turn).toMatchObject({ id: "t1", status: "failed", stopReason: "session_deleted" });
+    expect(queue.commands).toHaveLength(0);
+  });
+
+  it("a retry whose prompt had started, and the session was deleted since, answers running like the first call and the turn says what became of it", async () => {
+    const { repo, ddb, queue } = await setup();
+    const principal = { sub: "user-sub-1", scopes: ["sessions:write"] } as Principal;
+    await repo.putQueuedPrompt({
+      sessionId: "S1",
+      id: "t1",
+      prompt: "hello",
+      sentAs: "steer",
+      claimed: true,
+    });
+    expect(await repo.startQueuedPrompt("S1", "t1")).toBe(true);
+    (ddb.get("SESSION#S1", "META") as { status: string }).status = "deleted";
+
+    const turn = await sendPrompt(
+      { repo, queue, allowedRepos: [], newId: () => "other" } as ServiceDeps,
+      principal,
+      "S1",
+      { prompt: "hello", whenBusy: "steer" },
+      { run: { ids: ["t1", "c1"], recovered: true } },
+    );
+
+    // The same answer a live session gives a retry of a started prompt: what became of the turn
+    // is read from the turn.
+    expect(turn).toMatchObject({ id: "t1", status: "running", stopReason: null });
+    expect(queue.commands).toHaveLength(0);
+  });
+
   it("two drains at once start exactly one turn", async () => {
     const { deps, queue, put } = await setup();
     await put(item("01A"));

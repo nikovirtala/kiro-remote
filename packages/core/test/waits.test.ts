@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   GithubNotEnabledError,
   type GithubQueue,
@@ -237,13 +237,26 @@ describe("waitForPullRequest / stopWaitingForPullRequest (service)", () => {
     );
   });
 
-  it("leaves no wait behind when the read cannot be requested", async () => {
+  it("keeps the wait, and says so in the log, when the read cannot be requested", async () => {
     const { deps, repo, githubQueue } = await setup();
     githubQueue.fail = true;
-    await expect(waitForPullRequest(deps, P, "S1", "octo/repo#7", "mcp")).rejects.toThrow(
-      "sqs down",
-    );
-    expect(await repo.queryWaits("S1")).toEqual([]);
+    const counted: string[] = [];
+    deps.metrics = { waitCheckNotAsked: (source) => void counted.push(source) };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const res = await waitForPullRequest(deps, P, "S1", "octo/repo#7", "mcp");
+      expect(counted).toEqual(["mcp"]);
+      expect(res.created).toBe(true);
+      expect((await repo.queryWaits("S1")).map((w) => w.pr)).toEqual(["octo/repo#7"]);
+      expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toMatchObject({
+        message: "wait_check_not_asked",
+        sessionId: "S1",
+        pr: "octo/repo#7",
+        error: { message: "sqs down" },
+      });
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("stops waiting, including after the session was deleted", async () => {

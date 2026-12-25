@@ -13,12 +13,17 @@
  *   - includes nextCursor, turnStatus, and the pending-permission count so a
  *     calling agent can poll cheaply.
  *
- * kiro_get_transcript returns the assistant's FINAL text per turn (the
- * concatenation of that turn's assistant message chunks), never raw events.
+ * kiro_get_transcript returns the assistant's text per turn (the concatenation of that turn's
+ * assistant message chunks), never raw events. It is final for a turn that has ended and whose
+ * ending event was read; the answer says `held: true` when events behind a gap were still held back.
  */
 
 import type { ClientEvent, ClientPermission } from "@nikovirtala/kiro-remote-api";
-import { EVENTS_MAX_WAIT_SECONDS, type Principal } from "@nikovirtala/kiro-remote-core";
+import {
+  EVENT_GAP_WAIT_MS,
+  EVENTS_MAX_WAIT_SECONDS,
+  type Principal,
+} from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "./client.ts";
 
 /**
@@ -52,6 +57,34 @@ export const TRANSCRIPT_WAIT_BUDGET_MS = 10_000;
 /** What a task says while its turn has ended but the text behind a gap is not read yet. */
 export const TRANSCRIPT_HELD_MESSAGE =
   "The turn has ended; some of its events are still being stored. Poll again in a few seconds.";
+
+/**
+ * What a completed task says when its turn's ending event was not found within
+ * {@link TRANSCRIPT_ENDING_WAIT_MS} of the turn's end: the text is what was read.
+ */
+export const TRANSCRIPT_UNCONFIRMED_MESSAGE =
+  "The turn has ended, but its last event was not found, so the text may be incomplete.";
+
+/**
+ * What a completed task adds to its text when its turn's ending event was not found. The text and
+ * `structuredContent.text` are one string, so a reader that sees only one of them is told.
+ */
+export const TRANSCRIPT_INCOMPLETE_NOTE =
+  "\n\n[This text may be incomplete: the turn's last event was not found.]";
+
+/**
+ * How long after a turn's record has ended a task waits for the turn's ending event before it
+ * completes without it. The same 20 seconds as a gap in the event numbers
+ * ({@link EVENT_GAP_WAIT_MS}): one rule for an event that is stored late. The ending event is
+ * stored before the worker ends the record, so one that is still unread this long after the end
+ * was not returned by the query (a gap, a page that stopped early) or is not there: it expired, or
+ * the turn was settled without one (a live turn is settled as completed when Kiro answers the
+ * prompt, and a catch-up settles it when Kiro's replay reaches `turn_end`, in both cases also when
+ * no `turn_completion` came, so no `turn.completed` is written). A delete and the reconcile end a turn as failed, and a failed turn's task never
+ * reaches this rule. Waiting longer would hold a task for ever for the second kind; completing
+ * sooner would cut the text of the first.
+ */
+export const TRANSCRIPT_ENDING_WAIT_MS = EVENT_GAP_WAIT_MS;
 
 /** The normalized event types that carry assistant-visible text content. */
 const ASSISTANT_TEXT_TYPES = new Set(["message.chunk"]);
@@ -219,18 +252,25 @@ function endsTurn(ev: { type: string; rawType: string }): boolean {
  * This holds because the bridge writes a turn's events one at a time, in the order Kiro sends
  * them, and the coalescer flushes a turn's buffered text before any other event (so before
  * `turn.completed`); a turn's record is ended only after its last event is stored, so a completed
- * turn has no text still to be stored. A turn whose record ended without an ending event (a worker
- * died between the two writes, or the event expired) never reads as ended: its task is held only
- * while `held` is true, which the 20 second rule ends ({@link EVENT_GAP_WAIT_MS} in core), so it
- * waits at most as long as that.
+ * turn has no text still to be stored. A turn whose record ended without an ending event (the event
+ * expired, or the turn was settled without a `turn_completion`: by its live run when Kiro answered
+ * the prompt, or by a catch-up on `turn_end`) never reads as ended:
+ * {@link transcriptReadiness} holds its task until {@link TRANSCRIPT_ENDING_WAIT_MS} has passed
+ * since the record ended, and then completes it with a note that the text may be incomplete.
  */
 export async function readTranscript(
   client: ToolClient,
   principal: Principal,
   sessionId: string,
   opts: { untilEnded?: string } = {},
-): Promise<{ transcript: TranscriptResult; ended: ReadonlySet<string | null> }> {
+): Promise<{
+  transcript: TranscriptResult;
+  ended: ReadonlySet<string | null>;
+  /** The newest `ts` of any event read (epoch ms, the bridge's clock); null for an empty log. */
+  newestEventAt: number | null;
+}> {
   const ended = new Set<string | null>();
+  let newestEventAt: number | null = null;
   const byTurn = new Map<string | null, string>();
   const triggers = new Map<string | null, { source: "user" | "github"; deliveryIds: string[] }>();
   const order: Array<string | null> = [];
@@ -261,6 +301,10 @@ export async function readTranscript(
         continue;
       }
       maxSeq = Math.max(maxSeq, ev.seq);
+      const at = Date.parse(ev.ts);
+      if (Number.isFinite(at) && (newestEventAt === null || at > newestEventAt)) {
+        newestEventAt = at;
+      }
       if (endsTurn(ev)) {
         ended.add(ev.turnId);
       }
@@ -316,5 +360,51 @@ export async function readTranscript(
     })),
     ...(held ? { held: true as const } : {}),
   };
-  return { transcript, ended };
+  return { transcript, ended, newestEventAt };
+}
+
+/**
+ * Whether the text read for an ended turn may be given as the task's result.
+ *
+ *  - `ready`: the turn's ending event was read; what the turn wrote before it was read or given up.
+ *  - `held`: it was not read and the turn's record ended less than {@link TRANSCRIPT_ENDING_WAIT_MS}
+ *    ago. Not ready; the client polls again.
+ *  - `unconfirmed`: it was not read and the wait is over. The task completes, and says the text may
+ *    be incomplete.
+ *
+ * Both task stores use it, for `create` as well as `get`. The rule is a function of the ending event
+ * and of time alone, and time only moves forward, so a task that was `ready` or `unconfirmed` is
+ * never `held` by a later read, whatever opens in the log after it. A gap does not hold the task:
+ * a gap that can hide this turn's text lies before the turn's ending event, and the event after it
+ * is that ending event or an earlier one of the turn, all written before the record ended, so the
+ * gap has run out ({@link EVENT_GAP_WAIT_MS} counts from that event's `ts`) 20 seconds after the
+ * end. A turn ended later than its last events (by a delete or a catch-up) has older events still.
+ * Where the ending event itself is missing, a later event can keep a gap open past that; the task
+ * completes anyway and says the text may be incomplete.
+ *
+ * `now` is the store's clock and `endedAt` the bridge's. The newest event read is the bridge's
+ * clock too, and a store clock behind it is lifted to it (`max`), which is still monotone: anything
+ * written after the turn ends corrects a clock that is behind. With nothing written after it, a
+ * clock behind by d holds the task for d plus 20 seconds, and a clock ahead ends the hold early,
+ * which only turns a held task into one that says the text may be incomplete.
+ */
+export function transcriptReadiness(args: {
+  ended: ReadonlySet<string | null>;
+  turnId: string;
+  /** When the turn's record ended (ISO-8601); null when it did not say. */
+  turnEndedAt: string | null;
+  /** The store's clock, epoch ms. */
+  now: number;
+  /** From {@link readTranscript}. */
+  newestEventAt: number | null;
+}): "ready" | "held" | "unconfirmed" {
+  if (args.ended.has(args.turnId)) {
+    return "ready";
+  }
+  const endedAt = args.turnEndedAt === null ? Number.NaN : Date.parse(args.turnEndedAt);
+  if (!Number.isFinite(endedAt)) {
+    return "unconfirmed";
+  }
+  const reference = Math.max(args.now, args.newestEventAt ?? Number.NEGATIVE_INFINITY);
+  return reference - endedAt < TRANSCRIPT_ENDING_WAIT_MS ? "held" : "unconfirmed";
 }

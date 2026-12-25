@@ -28,7 +28,7 @@ import { callTool } from "../src/server.ts";
 import { completedResult, TurnTaskStore } from "../src/tasks/index.ts";
 import { TOOL_NAMES } from "../src/tools.ts";
 import { buildInProcess, type InProcHarness } from "./helpers.ts";
-import { failQueued, NOW, OTHER, P, putTurn, taskIdFor } from "./tasks-fixtures.ts";
+import { failQueued, NOW, OTHER, P, putTurn, seedCompletion, taskIdFor } from "./tasks-fixtures.ts";
 
 interface Result {
   content?: ReadonlyArray<{ type: string; text?: string }>;
@@ -182,6 +182,7 @@ describe("every result the Tasks module builds", () => {
     const s = h.seedSession({ id: "s1", status: "idle" });
     await putTurn(h, s, "t1", "completed");
     h.seedEvent(s, 1, { turnId: "t1", payload: { content: { type: "text", text: "ok" } } });
+    seedCompletion(h, s, 2, "t1");
     const task = await store(h).get(taskIdFor(s, "t1"));
     const result = (task as { result: Result & { content: { text: string }[] } }).result;
     expect(result.structuredContent).toEqual({
@@ -277,7 +278,7 @@ function httpOver(h: InProcHarness, sub: string): HttpClient {
         params: {},
         host: u.host,
       });
-      return { status: res.status, text: async () => res.body };
+      return { status: res.status, text: async () => res.body, headers: new Headers() };
     },
   });
 }

@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAQM8F6C3B4SEG3T398W0SSY
+subject: j9je733j
+type: noted
+at: 2026-12-25T22:13:34Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: "Clarified by p6eawwjd (proposed): the ids tell a takeover from a fresh key only for a call that has ids. The reservation records who the key was taken from (takenFrom), and that is what a write sent again after a lost answer reads."

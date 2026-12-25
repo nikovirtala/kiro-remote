@@ -1,4 +1,5 @@
 import { Logger } from "@aws-lambda-powertools/logger";
+import { Metrics } from "@aws-lambda-powertools/metrics";
 import { describe, expect, test, vi } from "vitest";
 import { PowertoolsObservability } from "../src/observability.ts";
 
@@ -60,5 +61,16 @@ describe("PowertoolsObservability.error", () => {
 
     const attrs = spy.mock.calls[0][1] as { err: Record<string, unknown> };
     expect(attrs.err.value).toBe("plain string failure");
+  });
+});
+
+describe("PowertoolsObservability.waitCheckNotAsked", () => {
+  test("counts WaitChecksNotAsked by source", () => {
+    const metrics = new Metrics({ namespace: "KiroRemote", serviceName: "test" });
+    const add = vi.spyOn(metrics, "addMetric");
+    const dim = vi.spyOn(metrics, "addDimension");
+    new PowertoolsObservability({ metrics }).waitCheckNotAsked("mcp");
+    expect(dim).toHaveBeenCalledWith("source", "mcp");
+    expect(add).toHaveBeenCalledWith("WaitChecksNotAsked", "Count", 1);
   });
 });

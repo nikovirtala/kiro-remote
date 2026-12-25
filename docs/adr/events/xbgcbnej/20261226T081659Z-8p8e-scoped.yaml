@@ -1,0 +1,22 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARPSBCS59NH58FHM3M78P8E
+subject: xbgcbnej
+type: scoped
+at: 2026-12-26T08:16:59Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  set:
+    - packages/core/src/repo/repository.ts
+    - packages/core/src/service/activity.ts
+    - packages/mcp/src/events.ts
+    - packages/mcp/src/extensions.ts
+    - packages/mcp/src/http-client.ts
+    - packages/mcp/src/tasks/turn-store.ts
+    - packages/mcp/src/tasks/wait-store.ts

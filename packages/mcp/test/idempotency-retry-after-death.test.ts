@@ -168,3 +168,31 @@ describe("the same calls without a key behave as before (/mcp)", () => {
     expect(new Set(t.queue.sent.map((c) => c.commandId)).size).toBe(2);
   });
 });
+
+describe("a call that lost its key to a retry over /mcp", () => {
+  it("is told idempotency-key-in-progress and writes nothing", async () => {
+    const t = build();
+    // The first call is held at the transaction of its write; its reservation runs out, and a
+    // retry takes the key and is held at its own write.
+    const firstHold = t.ddb.holdNext((name) => name === "TransactWriteCommand");
+    const late = t.client.linkPullRequest(P, "s1", { pr: PR }, key("k-late"));
+    const settled = late.then(
+      () => "answered",
+      (err: Error) => err.message,
+    );
+    await firstHold.entered;
+    t.clock.t += IDEMPOTENCY_RESERVATION_MS + 1;
+    const retryHold = t.ddb.holdNext((name) => name === "TransactWriteCommand");
+    const retry = t.client.linkPullRequest(P, "s1", { pr: PR }, key("k-late"));
+    await retryHold.entered;
+
+    firstHold.release();
+    expect(await settled).toMatch(/^idempotency-key-in-progress:/);
+    expect(t.tally().links).toBe(0);
+
+    retryHold.release();
+    await retry;
+    expect(t.tally().links).toBe(1);
+    expect(t.tally().feed).toEqual(["link.added"]);
+  });
+});

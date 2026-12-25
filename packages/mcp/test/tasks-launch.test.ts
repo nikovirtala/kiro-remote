@@ -19,7 +19,7 @@ import {
   principal,
   type RpcAnswer,
 } from "./helpers.ts";
-import { failQueued } from "./tasks-fixtures.ts";
+import { failQueued, seedCompletion } from "./tasks-fixtures.ts";
 import { httpPort, pipePort } from "./tasks-port.ts";
 
 const P = principal();
@@ -55,6 +55,7 @@ async function runFirstTurn(h: InProcHarness) {
     turnId: TURN,
     payload: { content: { type: "text", text: "Renamed the flag." } },
   });
+  seedCompletion(h, SESSION, 2, TURN);
   await putTurn(h, "completed");
 }
 
@@ -85,6 +86,7 @@ describe("kiro_launch_session over /mcp", () => {
       turnId: TURN,
       payload: { content: { type: "text", text: "Renamed the flag." } },
     });
+    seedCompletion(h, SESSION, 2, TURN);
     await putTurn(h, "completed");
     const { outcome } = await execution.settle();
     expect(outcome.status).toBe("completed");

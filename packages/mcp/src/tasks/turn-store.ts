@@ -25,7 +25,13 @@ import type {
 import type { ClientTurn } from "@nikovirtala/kiro-remote-api";
 import { type Principal, SessionNotFoundError } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "../client.ts";
-import { readTranscript, TRANSCRIPT_HELD_MESSAGE } from "../events.ts";
+import {
+  readTranscript,
+  TRANSCRIPT_HELD_MESSAGE,
+  TRANSCRIPT_INCOMPLETE_NOTE,
+  TRANSCRIPT_UNCONFIRMED_MESSAGE,
+  transcriptReadiness,
+} from "../events.ts";
 import { TASK_POLL_INTERVAL_MS } from "./constants.ts";
 import { type CreateTaskParams, TaskNotDurableError, type TaskStore } from "./store.ts";
 import { decodeTaskId, encodeTaskId, type TurnTaskRef } from "./task-id.ts";
@@ -103,7 +109,12 @@ export class TurnTaskStore implements TaskStore {
     if (!snapshot) {
       throw new TaskNotDurableError("the turn cannot be read yet, so it cannot back a task");
     }
-    const { task } = snapshot;
+    // A completed turn is judged by the same rule as in `get`, so a handle never says completed
+    // for a task that the next poll holds.
+    const task =
+      snapshot.task.status === "completed"
+        ? await this.#settled(ref as TurnTaskRef, snapshot)
+        : snapshot.task;
     return {
       taskId: task.taskId,
       status: task.status,
@@ -124,6 +135,11 @@ export class TurnTaskStore implements TaskStore {
     if (snapshot.task.status !== "completed") {
       return snapshot.task as DetailedTaskV2;
     }
+    return this.#settled(ref, snapshot);
+  }
+
+  /** The task of a turn whose record says completed: held, or completed with its text. */
+  async #settled(ref: TurnTaskRef, snapshot: Snapshot): Promise<DetailedTaskV2> {
     // The answer is the turn's final text, from the same code kiro_get_transcript uses.
     let read: Awaited<ReturnType<typeof readTranscript>>;
     try {
@@ -141,12 +157,19 @@ export class TurnTaskStore implements TaskStore {
         stopReason: "session_deleted",
       }) as DetailedTaskV2;
     }
-    const { transcript, ended } = read;
-    if (transcript.held && !ended.has(ref.turnId)) {
-      // The turn's record has ended, but a gap in the event numbers is open and its ending event
-      // is not read: text of the turn may be behind the gap, and a result now could be cut short
-      // for good. Not ready; the client polls again. A gap that opens after the ending event
-      // cannot hide text of this turn, so it does not hold a task (completed is final).
+    const { transcript, ended, newestEventAt } = read;
+    const readiness = transcriptReadiness({
+      ended,
+      turnId: ref.turnId,
+      turnEndedAt: snapshot.turn.endedAt,
+      now: this.#now(),
+      newestEventAt,
+    });
+    if (readiness === "held") {
+      // The turn's record has ended, but its ending event is not read: text of the turn may be
+      // behind a gap or not returned yet, and a result now could be cut short for good. Not
+      // ready; the client polls again. The wait ends 20 seconds after the record ended
+      // (TRANSCRIPT_ENDING_WAIT_MS), whatever opens in the log meanwhile or after: completed is final.
       return {
         ...snapshot.task,
         status: "working",
@@ -154,7 +177,13 @@ export class TurnTaskStore implements TaskStore {
       } as DetailedTaskV2;
     }
     const text = transcript.turns.find((t) => t.turnId === ref.turnId)?.text ?? "";
-    return { ...snapshot.task, status: "completed", result: completedResult(ref, text) };
+    const unconfirmed = readiness === "unconfirmed";
+    return {
+      ...snapshot.task,
+      status: "completed",
+      ...(unconfirmed ? { statusMessage: TRANSCRIPT_UNCONFIRMED_MESSAGE } : {}),
+      result: completedResult(ref, text, unconfirmed),
+    } as DetailedTaskV2;
   }
 
   /**
@@ -213,15 +242,19 @@ export class TurnTaskStore implements TaskStore {
  * `structuredContent` for older clients, and hosts such as claude.ai show the
  * model only `structuredContent`. Both read the one `text`, so they cannot drift.
  */
-export function completedResult(ref: TurnTaskRef, text: string) {
+export function completedResult(ref: TurnTaskRef, text: string, incomplete = false) {
+  // One string in both places: when the turn's last event was not found it says so itself, for a
+  // reader that sees only the text or only the structure.
+  const said = incomplete ? `${text}${TRANSCRIPT_INCOMPLETE_NOTE}` : text;
   return {
     resultType: "complete" as const,
-    content: [{ type: "text" as const, text }],
+    content: [{ type: "text" as const, text: said }],
     structuredContent: {
       sessionId: ref.sessionId,
       turnId: ref.turnId,
       status: "completed" as const,
-      text,
+      text: said,
+      ...(incomplete ? { incomplete: true as const } : {}),
     },
   };
 }

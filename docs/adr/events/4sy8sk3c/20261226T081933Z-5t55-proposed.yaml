@@ -1,0 +1,20 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARPY1RWP9SJ6JE5Y1235T55
+subject: 4sy8sk3c
+type: proposed
+at: 2026-12-26T08:19:33Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: Reserve an idempotency key, record who took it over, and record a call's answer on it
+  template: nygard
+  template_version: 1
+  supersedes:
+    - 55c7r1yh
+    - j9je733j

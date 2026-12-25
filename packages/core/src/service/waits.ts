@@ -9,7 +9,8 @@
  * The API holds no GitHub credentials, so registering stores the wait and asks the GitHub
  * consumer, through the GitHub queue, to read the PR once (`wait_check`): merged or closed fires
  * the wait at once, open leaves it stored for the webhook. Storing first closes the window in
- * which the PR could merge between the read and the write.
+ * which the PR could merge between the read and the write. A check that cannot be asked for leaves
+ * the wait stored: the scheduled sweep reads it (see {@link askForCheck}).
  */
 
 import type { Principal } from "../auth/authenticate.ts";
@@ -89,7 +90,19 @@ export async function waitForPullRequest(
   return { wait: toWaitView(result.wait), created: true };
 }
 
-/** Ask the GitHub consumer to read the awaited PR once; without it the wait is removed again. */
+/**
+ * Ask the GitHub consumer to read the awaited PR once. A queue that refuses the message does not
+ * undo the wait and does not fail the call.
+ *
+ * The wait is stored, with the record of the call's answer, before this runs. Deleting it on a
+ * refusal could remove a wait that is not this call's (a retry that took the key over meets a wait
+ * another call registered after the first one fired), and throwing releases the key together with
+ * its record, so the next retry would register a second wait for one that had fired. The check
+ * only makes a wait for a PR that is already merged or closed fire at once. The scheduled sweep
+ * reads every stored wait (`waitsPass`, `SWEEP_INTERVAL_MINUTES` = 15) and fires it the same way,
+ * so such a wait fires within the next sweep run (up to 15 minutes, longer only when more than
+ * the sweep's read budget of distinct PRs wait: the pass rotates through them).
+ */
 async function askForCheck(
   deps: ServiceDeps,
   sessionId: string,
@@ -99,9 +112,18 @@ async function askForCheck(
   try {
     await deps.githubQueue?.send({ kind: "wait_check", sessionId, pr });
   } catch (err) {
-    // Without the check the wait could miss a PR that already merged: do not leave it half made.
-    await deps.repo.deleteWait(sessionId, pr, { reason: "registration_failed", source });
-    throw err;
+    // No caller is told (the call answers as made), so it is counted and logged.
+    deps.metrics?.waitCheckNotAsked(source);
+    console.warn(
+      JSON.stringify({
+        level: "WARN",
+        message: "wait_check_not_asked",
+        sessionId,
+        pr,
+        source,
+        error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+      }),
+    );
   }
 }
 

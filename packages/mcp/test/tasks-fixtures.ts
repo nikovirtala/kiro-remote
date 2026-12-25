@@ -35,6 +35,16 @@ export async function putTurn(
   });
 }
 
+/** The event a worker writes when a turn completes, before it ends the turn's record. */
+export function seedCompletion(h: InProcHarness, sessionId: string, seq: number, turnId: string) {
+  h.seedEvent(sessionId, seq, {
+    turnId,
+    type: "turn.completed",
+    rawType: "turn_completion",
+    payload: {},
+  });
+}
+
 /** What Repository.failQueuedPrompt leaves on the row (the fake DynamoDB cannot run its transaction). */
 export function failQueued(h: InProcHarness, sessionId: string, id: string, reason: string) {
   const key = `${sessionPk(sessionId)}\u0000${queuedPromptSk(id)}`;

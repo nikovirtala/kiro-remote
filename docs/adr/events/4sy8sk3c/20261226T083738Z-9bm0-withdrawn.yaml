@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARQZ56G5RQMBPEVST6X9BM0
+subject: 4sy8sk3c
+type: withdrawn
+at: 2026-12-26T08:37:38Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "Replaced by 0hk9xzah, with the same text and scope: 4sy8sk3c declared that it supersedes 55c7r1yh, which is only proposed and cannot be superseded, so it could not be accepted."
+data: {}

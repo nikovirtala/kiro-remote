@@ -296,15 +296,19 @@ describe("one event per change, written with it", () => {
     ]);
   });
 
-  it("a wait whose first check could not be requested is registered, then removed, honestly", async () => {
+  it("a wait whose first check could not be requested stays registered, with its one event", async () => {
     const w = await setup();
     (w.deps.githubQueue as { send: () => Promise<void> }).send = async () => {
       throw new Error("sqs down");
     };
-    await expect(waitForPullRequest(w.deps, P, "S1", "ark/ark#5", "rest")).rejects.toThrow();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await waitForPullRequest(w.deps, P, "S1", "ark/ark#5", "rest");
+    } finally {
+      warn.mockRestore();
+    }
     expect((await w.feed()).map((x) => [x.type, x.payload])).toEqual([
       ["wait.registered", { waitSource: "rest" }],
-      ["wait.removed", { reason: "registration_failed" }],
     ]);
   });
 
