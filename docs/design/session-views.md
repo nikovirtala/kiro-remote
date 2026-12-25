@@ -1,6 +1,6 @@
 # Design document: Session views in the conversation
 
-Status: accepted on 2026-12-25, not built yet. An experiment in Claude's desktop app and on iOS showed that the view is worth building. The decisions are recorded in ADRs `0jaze08b`, `jw5szs68`, `87hbtf98` and `2mzcny6z`, and no question is open (section 10).
+Status: accepted on 2026-12-25, not built yet: the plan is in [`docs/plan/session-views.md`](../plan/session-views.md). An experiment in Claude's desktop app and on iOS showed that the view is worth building. The decisions are recorded in ADRs `0jaze08b`, `jw5szs68`, `87hbtf98` and `2mzcny6z`, and no question is open (section 10).
 
 ## 1. Context and scope
 

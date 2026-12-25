@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAPJR8RHVFR9Z5AX9R962PDP
+subject: gj7vt2te
+type: opened
+at: 2026-12-25T12:28:00Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 3.2 Design how a delete ends a running turn
+  template: task
+  template_version: 1
+  parent: "16813832"

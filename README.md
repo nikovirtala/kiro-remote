@@ -55,6 +55,7 @@ Operator and user guides live under [`docs/`](./docs/):
 - [Trying the REST API](./docs/rest-api.md)
 - [Using the MCP server](./docs/mcp.md)
 - [GitHub wake (optional)](./docs/github.md)
+- [Plan: Kiro sessions as a view inside the conversation](./docs/plan/session-views.md) and its [design](./docs/design/session-views.md)
 
 ## Getting help
 
