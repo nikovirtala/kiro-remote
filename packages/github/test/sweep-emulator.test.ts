@@ -38,7 +38,7 @@ import {
   type LoggedCommand,
   sessionItem,
 } from "@nikovirtala/kiro-remote-core/testing";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { MergedPull } from "../src/app-client.ts";
 import { processDelivery } from "../src/consumer.ts";
 import { CollectingMetrics } from "../src/log.ts";
@@ -54,7 +54,10 @@ const H = (c: string) => c.repeat(40);
 
 describe.skipIf(!ENABLED)("the sweep against the AWS Emulator", () => {
   const suffix = randomBytes(4).toString("hex");
-  const table = `kr-sweep-${suffix}`;
+  // A table of its own for each test: the sweep reads the whole table, so tests that shared one
+  // would see each other's waits, links and events, and depend on the order they run in.
+  let table = "";
+  let tables = 0;
   const rawDdb = new DynamoDBClient({});
   const ddb = DynamoDBDocumentClient.from(rawDdb);
   const sqs = new SQSClient({});
@@ -73,7 +76,13 @@ describe.skipIf(!ENABLED)("the sweep against the AWS Emulator", () => {
   let deps: SweepDeps;
   let n = 0;
 
-  beforeAll(async () => {
+  beforeEach(async () => {
+    table = `kr-sweep-${suffix}-${++tables}`;
+    clock = T0;
+    n = 0;
+    commands.length = 0;
+    pulls.clear();
+    merges.clear();
     const endpoint = process.env.AWS_ENDPOINT_URL ?? "";
     if (!/^https:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/?$/.test(endpoint)) {
       throw new Error(`refusing to run: AWS_ENDPOINT_URL=${endpoint} is not a loopback emulator`);
@@ -109,8 +118,11 @@ describe.skipIf(!ENABLED)("the sweep against the AWS Emulator", () => {
       }
       await new Promise((r) => setTimeout(r, 500));
     }
-    queueUrl =
-      (await sqs.send(new CreateQueueCommand({ QueueName: `kr-sweep-${suffix}` }))).QueueUrl ?? "";
+    if (!queueUrl) {
+      queueUrl =
+        (await sqs.send(new CreateQueueCommand({ QueueName: `kr-sweep-${suffix}` }))).QueueUrl ??
+        "";
+    }
     const logging = {
       send: async (cmd: { constructor: { name: string }; input: Record<string, unknown> }) => {
         log.push({ name: cmd.constructor.name, input: cmd.input });
@@ -159,9 +171,12 @@ describe.skipIf(!ENABLED)("the sweep against the AWS Emulator", () => {
     };
   });
 
+  afterEach(async () => {
+    await rawDdb.send(new DeleteTableCommand({ TableName: table }));
+  });
+
   afterAll(async () => {
-    if (ENABLED) {
-      await rawDdb.send(new DeleteTableCommand({ TableName: table }));
+    if (ENABLED && queueUrl) {
       await sqs.send(new DeleteQueueCommand({ QueueUrl: queueUrl }));
     }
   });
@@ -351,7 +366,17 @@ describe.skipIf(!ENABLED)("the sweep against the AWS Emulator", () => {
       await repo.createWait({ sessionId: id, pr: `octo/repo#${141 + i}`, source: "mcp" });
       pull(141 + i, { state: "closed", merged: true, mergeCommitSha: MERGE_SHA });
     }
-    await Promise.all([sweep(), ...ids.map((_, i) => webhookMerge(141 + i, `del-race-${i}`))]);
+    // Wait for every writer before looking at a failure: with Promise.all, one rejection ends the
+    // test while the others still write to the table, and the next test would see them.
+    const settled = await Promise.allSettled([
+      sweep(),
+      ...ids.map((_, i) => webhookMerge(141 + i, `del-race-${i}`)),
+    ]);
+    for (const r of settled) {
+      if (r.status === "rejected") {
+        throw r.reason;
+      }
+    }
     for (const id of ids) {
       expect(prompts(id), id).toHaveLength(1);
       expect(await repo.queryWaits(id), id).toEqual([]);
@@ -434,7 +459,21 @@ describe.skipIf(!ENABLED)("the sweep against the AWS Emulator", () => {
     expect(again.waits + again.links).toBe(0);
   });
 
-  test("every write of a link or a wait in this run committed with its event", () => {
+  test("every write of a link or a wait in this run committed with its event", async () => {
+    // Its own writes, so that it has something to check when it runs first or alone.
+    await seed("V-A", OWNER);
+    await repo.createWait({ sessionId: "V-A", pr: "octo/repo#171", source: "mcp" });
+    await repo.createLink({
+      repo: "octo/repo",
+      number: 172,
+      sessionId: "V-A",
+      linkedBy: "harvest",
+      prState: "open",
+      headSha: H("a"),
+      baseRef: "main",
+    });
+    await repo.deleteWait("V-A", "octo/repo#171");
+    expect(log.filter((c) => c.name === "TransactWriteCommand").length).toBeGreaterThanOrEqual(3);
     expect(feedViolations(log)).toEqual([]);
   });
 });

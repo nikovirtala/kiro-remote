@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   FEED_TTL_DAYS,
   FEED_TYPE_NAMES,
@@ -21,6 +21,7 @@ import {
   unlinkPullRequest,
   waitForPullRequest,
 } from "../src/index.ts";
+import { FeedWriter } from "../src/repo/feed.ts";
 import {
   feedViolations,
   MemoryDdb,
@@ -457,6 +458,59 @@ describe("the sequence", () => {
     expect(new Set(events.map((e) => e.pr)).size).toBe(8);
     expect(new Set(events.map((e) => e.id)).size).toBe(8);
   });
+
+  it.each([1, 0.5, 0])(
+    "waits a random part (%s) of a bound that grows with each collision, and gives up after 12 attempts",
+    async (random) => {
+      // A transaction holds the counter for tens of milliseconds (20 on DynamoDB, 54 on the AWS
+      // Emulator), and a writer that tried again sooner would only collide again.
+      let sends = 0;
+      const ddb = {
+        async send(cmd: { constructor: { name: string } }) {
+          if (cmd.constructor.name !== "TransactWriteCommand") {
+            return {};
+          }
+          sends++;
+          throw Object.assign(new Error("cancelled"), {
+            name: "TransactionCanceledException",
+            CancellationReasons: [
+              { Code: "None" },
+              { Code: "TransactionConflict" },
+              { Code: "None" },
+            ],
+          });
+        },
+      };
+      const pauses: number[] = [];
+      vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+        pauses.push(ms ?? 0);
+        fn();
+        return 0;
+      }) as never);
+      vi.spyOn(Math, "random").mockReturnValue(random);
+      try {
+        const writer = new FeedWriter(ddb as never, "t", () => T0);
+        const op = { Put: { TableName: "t", Item: { PK: "p", SK: "s" } } };
+        const draft = {
+          sessionId: "S1",
+          pr: null,
+          type: "wait.registered" as const,
+          source: "mcp" as const,
+          payload: {},
+        };
+        await expect(writer.transact("owner", [op], [draft])).rejects.toMatchObject({
+          name: "TransactionCanceledException",
+        });
+      } finally {
+        vi.restoreAllMocks();
+      }
+      expect(sends).toBe(12);
+      expect(pauses).toHaveLength(11);
+      // The bound doubles from 20 ms and is held at 640 ms; the pause is the random part of it.
+      const bounds = [20, 40, 80, 160, 320, 640, 640, 640, 640, 640, 640];
+      expect(pauses).toEqual(bounds.map((b) => b * random));
+    },
+  );
 
   it("a transaction whose own condition fails writes no event and does not burn a sequence number", async () => {
     const w = await setup();

@@ -35,6 +35,16 @@ export const FEED_COUNTER_SK = "SEQ";
 export const feedSk = (seq: number): string => `EVT#${padSeq(seq)}`;
 const FEED_SK_MAX = `EVT#${"9".repeat(EVENT_SEQ_WIDTH)}`;
 const MAX_ATTEMPTS = 12;
+/**
+ * Pause before the next attempt: full jitter on an exponential bound, as DynamoDB's guidance for
+ * retried errors says. The bound has to grow past how long a transaction holds the counter
+ * (about 20 ms on DynamoDB, 54 ms on the AWS Emulator), or writers that lost the race try again
+ * while the winner still holds it and use up their attempts.
+ */
+const BACKOFF_BASE_MS = 10;
+const BACKOFF_CAP_MS = 640;
+const backoffMs = (attempt: number): number =>
+  Math.random() * Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** attempt);
 
 /** What a state change tells the feed. The writer adds the id, sequence, time and effect. */
 export interface FeedDraft {
@@ -148,12 +158,12 @@ export class FeedWriter {
         if (opFailed >= 0) {
           throw new FeedConflictError(opFailed, err);
         }
-        // Only the counter (or the events behind it) lost a race: read it again, after a short
-        // random pause so that writers that collided do not collide again in step.
+        // Only the counter (or the events behind it) lost a race: read it again, after a random
+        // pause so that writers that collided do not collide again in step.
         if (!withFeed || attempt >= MAX_ATTEMPTS || !reasons.slice(ops.length).some(contended)) {
           throw err;
         }
-        await new Promise((r) => setTimeout(r, Math.random() * 10 * attempt));
+        await new Promise((r) => setTimeout(r, backoffMs(attempt)));
       }
     }
   }

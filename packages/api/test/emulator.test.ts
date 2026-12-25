@@ -17,17 +17,22 @@ import {
   DescribeTableCommand,
   DynamoDBClient,
 } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient, GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import {
   ClientResolver,
   type CognitoPort,
   type DynamicClientStore,
   type FacadeConfig,
+  type FacadeRequest,
+  type FacadeResponse,
   handleAuthorize,
   handleCallback,
+  handleConnect,
   handleToken,
+  type KiroKeyStore,
   type KmsPort,
   s256Challenge,
+  sha256Hex,
 } from "@nikovirtala/kiro-remote-auth";
 import { Repository } from "@nikovirtala/kiro-remote-core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -47,15 +52,67 @@ const config: FacadeConfig = {
   kmsKeyId: "kms-key",
 };
 
+/** The ID token of a login: Cognito's answer says who signed in, and the connect page shows it. */
+const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const ID_TOKEN = `${part({ alg: "RS256" })}.${part({
+  sub: "sub-1",
+  email: "me@example.com",
+  aud: config.cognitoClientId,
+  token_use: "id",
+})}.sig`;
+
 const cognito: CognitoPort = {
   async exchangeCode() {
-    return { access_token: "ACCESS", token_type: "Bearer", expires_in: 900 };
+    return {
+      access_token: "ACCESS",
+      id_token: ID_TOKEN,
+      token_type: "Bearer",
+      expires_in: 900,
+    };
   },
   async refresh() {
     return { access_token: "ACCESS2", token_type: "Bearer", expires_in: 900 };
   },
   async revoke() {},
 };
+/** The login already has a Kiro key, so Connect needs none. */
+const kiroKeys: KiroKeyStore = {
+  async status() {
+    return { stored: true, since: null };
+  },
+  async store() {},
+};
+
+/** A browser: it keeps the cookie that ties a sign-in to it and sends it back. */
+class Browser {
+  private readonly cookies = new Map<string, string>();
+
+  request(
+    path: string,
+    query: Record<string, string>,
+    form?: Record<string, string>,
+  ): FacadeRequest {
+    return {
+      method: form ? "POST" : "GET",
+      path,
+      query,
+      headers: { cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ") },
+      ...(form ? { body: new URLSearchParams(form).toString() } : {}),
+    };
+  }
+
+  receive(res: FacadeResponse): FacadeResponse {
+    const [pair = "", ...attributes] = (res.headers["set-cookie"] ?? "").split("; ");
+    const [name, value] = pair.split("=") as [string, string | undefined];
+    if (name && attributes.includes("Max-Age=0")) {
+      this.cookies.delete(name);
+    } else if (name) {
+      this.cookies.set(name, value ?? "");
+    }
+    return res;
+  }
+}
+
 const kms: KmsPort = {
   async encrypt(plaintext) {
     return Buffer.from(plaintext).toString("base64");
@@ -157,56 +214,121 @@ describe.skipIf(!ENABLED)("OAuth facade storage against the AWS Emulator", () =>
     },
     headers: {},
   });
-  const callbackReq = (state: string) => ({
-    method: "GET",
-    path: "/oauth/callback",
-    query: { code: "cognito-code", state },
-    headers: {},
-  });
-
-  test("a replayed callback is refused: the transaction is a conditional delete", async () => {
-    now = T0;
-    const clients = new ClientResolver({
+  const preClients = () =>
+    new ClientResolver({
       cimd: {} as never,
       preRegistered: [
         { clientId: "pre", clientName: "Pre", redirectUris: ["https://pre.example/cb"] },
       ],
     });
-    const auth = await handleAuthorize(
-      authorizeReq("pre", "https://pre.example/cb", "v".repeat(43)),
-      {
+
+  /**
+   * One sign-in as a browser makes it, up to the second callback: authorize, Cognito's first
+   * answer (which opens the connect page), Connect. Each sign-in has its own cookie, so the tests
+   * do not share one. The second callback is left to the test, which is about it.
+   */
+  async function signInUntilSecondCallback(tag: string, verifier = "v".repeat(43)) {
+    const browser = new Browser();
+    const states = [`${tag}-1`, `${tag}-2`];
+    const auth = browser.receive(
+      await handleAuthorize(authorizeReq("pre", "https://pre.example/cb", verifier), {
         config,
         repo,
-        clients,
-        generateState: () => "state-replay",
+        clients: preClients(),
+        generateState: () => states[0],
         generateVerifier: () => "up-verifier",
-      },
+      }),
     );
     expect(auth.status).toBe(302);
+    const first = browser.receive(
+      await handleCallback(callbackReq(browser, states[0]), { config, repo, cognito, kms }),
+    );
+    expect(first.logContext).toEqual({ branch: "connect_page" });
+    const id = new URL(first.headers.location).searchParams.get("id") ?? "";
+    const connect = browser.receive(
+      await handleConnect(browser.request("/oauth/connect", {}, { id }), {
+        config,
+        repo,
+        kiroKeys,
+        generateState: () => states[1],
+      }),
+    );
+    expect(connect.logContext).toEqual({ branch: "connected" });
+    expect(new URL(connect.headers.location).searchParams.get("state")).toBe(states[1]);
+    return { browser, firstState: states[0], state: states[1], verifier };
+  }
+  const callbackReq = (browser: Browser, state: string) =>
+    browser.request("/oauth/callback", { code: "cognito-code", state });
+  const secondCallback = (browser: Browser, state: string, code: string) =>
+    handleCallback(callbackReq(browser, state), {
+      config,
+      repo,
+      cognito,
+      kms,
+      generateCode: () => code,
+    });
+  const txDeletes = (state: string) =>
+    wire.filter(
+      (w) =>
+        w.target.endsWith("DeleteItem") && JSON.stringify(w.body.Key).includes(`OAUTH#TX#${state}`),
+    );
 
-    const deps = { config, repo, cognito, kms, generateCode: () => "our-code-replay" };
-    const first = await handleCallback(callbackReq("state-replay"), deps);
+  test("a replayed callback is refused: the transaction is a conditional delete", async () => {
+    now = T0;
+    const s = await signInUntilSecondCallback("state-replay");
+    const sameRequest = callbackReq(s.browser, s.state);
+
+    const first = await secondCallback(s.browser, s.state, "our-code-replay");
     expect(first.status).toBe(302);
     expect(new URL(first.headers.location).searchParams.get("code")).toBe("our-code-replay");
 
-    const replay = await handleCallback(callbackReq("state-replay"), deps);
-    console.log(
-      `replayed callback: status=${replay.status} branch=${replay.logContext?.branch} location=${replay.headers.location}`,
-    );
-    expect(replay.status).toBe(400);
-    expect(replay.headers.location).toBeUndefined();
-    expect(replay.logContext).toEqual({ branch: "tx_not_found" });
-
-    const del = wire.filter(
-      (w) =>
-        w.target.endsWith("DeleteItem") &&
-        JSON.stringify(w.body.Key).includes("OAUTH#TX#state-replay"),
-    );
-    expect(del).toHaveLength(2);
-    for (const d of del) {
-      expect(d.body.ConditionExpression).toBe("attribute_exists(PK)");
-      expect(d.body.ReturnValues).toBe("ALL_OLD");
+    // The same request again, with the cookie it had, and then what the browser sends once the
+    // sign-in has ended its cookie: both are refused as an unknown state.
+    for (const req of [sameRequest, callbackReq(s.browser, s.state)]) {
+      const replay = await handleCallback(req, { config, repo, cognito, kms });
+      console.log(
+        `replayed callback: status=${replay.status} branch=${replay.logContext?.branch} location=${replay.headers.location}`,
+      );
+      expect(replay.status).toBe(400);
+      expect(replay.headers.location).toBeUndefined();
+      expect(replay.logContext).toEqual({ branch: "tx_not_found" });
     }
+    // The state of the first round was spent when it came back, too.
+    const firstAgain = await handleCallback(callbackReq(s.browser, s.firstState), {
+      config,
+      repo,
+      cognito,
+      kms,
+    });
+    expect(firstAgain.logContext).toEqual({ branch: "tx_not_found" });
+
+    // Only the first callback got as far as the delete: the replays found nothing to delete. The
+    // delete is conditional, and returns what it removed.
+    const del = txDeletes(s.state);
+    expect(del).toHaveLength(1);
+    expect(del[0].body.ConditionExpression).toBe("attribute_exists(PK)");
+    expect(del[0].body.ReturnValues).toBe("ALL_OLD");
+  });
+
+  test("the same callback twice at once: one gets the code, the other is refused", async () => {
+    now = T0;
+    const s = await signInUntilSecondCallback("state-twice");
+    let n = 0;
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        handleCallback(callbackReq(s.browser, s.state), {
+          config,
+          repo,
+          cognito,
+          kms,
+          generateCode: () => `our-code-twice-${++n}`,
+        }),
+      ),
+    );
+    expect(results.filter((r) => r.status === 302)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 400).map((r) => r.logContext)).toEqual(
+      Array.from({ length: 3 }, () => ({ branch: "tx_not_found" })),
+    );
   });
 
   test("of two concurrent callbacks with one state, exactly one consumes it", async () => {
@@ -232,41 +354,46 @@ describe.skipIf(!ENABLED)("OAuth facade storage against the AWS Emulator", () =>
 
   test("an expired code and an expired transaction are refused, though DynamoDB still holds them", async () => {
     now = T0;
-    const verifier = "v".repeat(43);
-    const clients = new ClientResolver({
-      cimd: {} as never,
-      preRegistered: [
-        { clientId: "pre", clientName: "Pre", redirectUris: ["https://pre.example/cb"] },
-      ],
-    });
-    await handleAuthorize(authorizeReq("pre", "https://pre.example/cb", verifier), {
-      config,
-      repo,
-      clients,
-      generateState: () => "state-expired-code",
-      generateVerifier: () => "up-verifier",
-    });
-    await handleCallback(callbackReq("state-expired-code"), {
-      config,
-      repo,
-      cognito,
-      kms,
-      generateCode: () => "our-code-expired",
-    });
-    // A second transaction that nobody calls back for 11 minutes.
-    await repo.putOAuthTx("state-expired-tx", { clientId: "pre" });
+    // A code of ours, issued at T0.
+    const done = await signInUntilSecondCallback("state-expired-code");
+    const issued = await secondCallback(done.browser, done.state, "our-code-expired");
+    expect(issued.status).toBe(302);
+
+    // A sign-in that nobody calls back for 11 minutes.
+    const waiting = await signInUntilSecondCallback("state-expired-tx");
+    const held = await ddb.send(
+      new GetCommand({
+        TableName: table,
+        Key: { PK: "OAUTH#TX#state-expired-tx-2", SK: "A" },
+        ConsistentRead: true,
+      }),
+    );
+    expect(held.Item).toBeDefined();
 
     now = T0 + 11 * 60_000;
-    const tx = await handleCallback(callbackReq("state-expired-tx"), {
-      config,
-      repo,
-      cognito,
-      kms,
-    });
+    const tx = await secondCallback(waiting.browser, waiting.state, "never-issued");
     console.log(`expired transaction: status=${tx.status} branch=${tx.logContext?.branch}`);
     expect(tx.status).toBe(400);
+    expect(tx.logContext).toEqual({ branch: "tx_not_found" });
+    // DynamoDB deletes late (its TTL), so the item is still there: the refusal is ours.
+    const still = await ddb.send(
+      new GetCommand({
+        TableName: table,
+        Key: { PK: "OAUTH#TX#state-expired-tx-2", SK: "A" },
+        ConsistentRead: true,
+      }),
+    );
+    expect(still.Item).toBeDefined();
 
     now = T0 + 61_000;
+    const codeItem = await ddb.send(
+      new GetCommand({
+        TableName: table,
+        Key: { PK: `OAUTH#CODE#${sha256Hex("our-code-expired")}`, SK: "A" },
+        ConsistentRead: true,
+      }),
+    );
+    expect(codeItem.Item).toBeDefined();
     const token = await handleToken(
       {
         method: "POST",
@@ -276,7 +403,7 @@ describe.skipIf(!ENABLED)("OAuth facade storage against the AWS Emulator", () =>
         body: new URLSearchParams({
           grant_type: "authorization_code",
           code: "our-code-expired",
-          code_verifier: verifier,
+          code_verifier: done.verifier,
           client_id: "pre",
           redirect_uri: "https://pre.example/cb",
         }).toString(),
