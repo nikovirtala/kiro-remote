@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQENFX9T8GPDPAQ7RF2KDYC
+subject: n76qs6m8
+type: opened
+at: 2026-12-25T20:35:49Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: A filtered events poll stops at the first 1 MB of events after its cursor
+  template: task
+  template_version: 1

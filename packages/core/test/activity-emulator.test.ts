@@ -23,6 +23,7 @@ import {
   type Principal,
   Repository,
   readActivity,
+  readEvents,
   type ServiceDeps,
   sessionPk,
   turnSk,
@@ -233,6 +234,73 @@ describe.skipIf(!ENABLED)("readActivity on the AWS Emulator", () => {
     const b = await readActivity(deps, OWNER, "G1", { after: a.nextCursor });
     expect(b.rows.map((r) => (r.kind === "said" ? r.text : ""))).toEqual(["first ", "second"]);
     expect(b).toMatchObject({ nextCursor: 2, more: false });
+  });
+
+  describe("the events long poll", () => {
+    const event = (id: string, type: string, text: string) =>
+      repo.appendEvent(id, {
+        turnId: "T1",
+        ts: new Date().toISOString(),
+        type,
+        rawType: "x",
+        replay: false,
+        payload: { type, content: { type: "text", text } },
+      });
+    /** The first of two event puts is held until released; the second is stored. */
+    const gap = async (id: string) => {
+      await putSession(id, { status: "running" });
+      const hold = { release: () => {}, armed: true };
+      ddb.holdEventPut = hold;
+      const slow = event(id, "message.chunk", "first");
+      await new Promise((r) => setTimeout(r, 50));
+      await event(id, "turn.completed", "second");
+      return {
+        release: async () => {
+          hold.release();
+          await slow;
+          ddb.holdEventPut = null;
+        },
+      };
+    };
+    // Looks at the pace of the real loop without waiting for it: 20 seconds of sleeps, none slept.
+    const fast: ServiceDeps = { ...deps, sleep: async () => {} };
+
+    test.each([
+      { name: "without a filter", types: undefined, wanted: [1, 2] },
+      {
+        name: "with a filter that matches the later event",
+        types: ["turn.completed"],
+        wanted: [2],
+      },
+      { name: "with a filter that matches the held event", types: ["message.chunk"], wanted: [1] },
+    ])("an event stored after a later one is not skipped, $name", async ({ types, wanted }) => {
+      const id = `E${wanted.join("")}${types ? "f" : "n"}`;
+      const held = await gap(id);
+      const args = { wait: 0, ...(types ? { types } : {}) };
+      const a = await readEvents(deps, OWNER, id, { after: 0, ...args });
+      expect(a).toMatchObject({ events: [], nextCursor: 0, held: true });
+      await held.release();
+      const b = await readEvents(deps, OWNER, id, { after: a.nextCursor, ...args });
+      expect(b.events.map((e) => e.seq)).toEqual(wanted);
+      expect(b.held).toBeUndefined();
+    });
+
+    test("a 20 second poll behind a gap reads as often as one with nothing new", async () => {
+      const held = await gap("EQ1");
+      await putSession("EQ2", { status: "running" });
+      await event("EQ2", "message.chunk", "only");
+      ddb.take();
+      const behind = await readEvents(fast, OWNER, "EQ1", { after: 0, wait: 20 });
+      const heldReads = ddb.take();
+      expect(behind).toMatchObject({ events: [], nextCursor: 0, held: true });
+      const nothing = await readEvents(fast, OWNER, "EQ2", { after: 1, wait: 20 });
+      const idleReads = ddb.take();
+      expect(nothing).toMatchObject({ events: [], nextCursor: 1 });
+      expect(heldReads.sort()).toEqual(idleReads.sort());
+      expect(heldReads.filter((n) => n === "QueryCommand")).toHaveLength(21);
+      console.log(`a 20 second poll behind a gap: ${heldReads.length} reads, as with nothing new`);
+      await held.release();
+    });
   });
 
   test("what a turn was asked comes from its row, and from a ranged read only for an old row", async () => {

@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAQEN405RAV6YMN1FVSMXT7H
+subject: vgp6nbv4
+type: scoped
+at: 2026-12-25T20:35:37Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  set:
+    - packages/core/src/service/activity.ts
+    - packages/core/src/service/event-gap.ts

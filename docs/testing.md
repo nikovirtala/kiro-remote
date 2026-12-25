@@ -89,7 +89,9 @@ and covers the read behind the session view on the emulator's DynamoDB and S3: t
 session of the design (six rows, `nextCursor` 47, nothing more) in four DynamoDB reads and no S3
 read, a page of 200 events whose `more` comes from `LastEvaluatedKey`, a page that stops at 1 MB
 before 200 events without losing a text, an event stored after a later one that the cursor
-waits for instead of skipping, and the start of a prompt kept in S3 read from its row,
+waits for instead of skipping, the same for the events long poll (`readEvents`, with and
+without `types`, and a 20 second poll behind a gap making the same 21 queries as a poll with
+nothing new), and the start of a prompt kept in S3 read from its row,
 or with one ranged `GetObject` for a row written before that start was kept.
 
 `packages/github/test/waits-emulator.test.ts` runs the same way, with a table and

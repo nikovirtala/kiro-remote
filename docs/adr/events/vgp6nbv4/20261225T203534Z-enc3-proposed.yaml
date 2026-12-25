@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAQEN0QD1FNJTA58R8F8ENC3
+subject: vgp6nbv4
+type: proposed
+at: 2026-12-25T20:35:34Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Hold a reader's cursor before a gap in a session's event numbers
+  template: nygard
+  template_version: 1

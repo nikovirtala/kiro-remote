@@ -20,7 +20,7 @@ import type {
 import type { ClientTurn, ClientWaitState } from "@nikovirtala/kiro-remote-api";
 import { type Principal, SessionNotFoundError } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "../client.ts";
-import { finalTranscript } from "../events.ts";
+import { readTranscript, TRANSCRIPT_HELD_MESSAGE } from "../events.ts";
 import { TASK_KIND_DEFAULTS } from "./constants.ts";
 import { type CreateTaskParams, TaskNotDurableError, type TaskStore } from "./store.ts";
 import { decodeTaskId, encodeTaskId, type WaitTaskRef } from "./task-id.ts";
@@ -108,11 +108,23 @@ export class WaitTaskStore implements TaskStore {
     const turnId = snapshot.state.wake.turnId;
     let text: string;
     try {
-      const transcript = await finalTranscript(
+      const { transcript, ended } = await readTranscript(
         this.#client as ToolClient,
         this.#principal(),
         ref.sessionId,
+        { untilEnded: turnId },
       );
+      if (transcript.held && !ended.has(turnId)) {
+        // The wake turn's record has ended, but a gap in the event numbers is open and its ending
+        // event is not read: text of the turn may be behind the gap, and a result now could be cut
+        // short for good. Not ready; the client polls again. A gap that opens after the ending
+        // event cannot hide text of this turn, so it does not hold the task (completed is final).
+        return {
+          ...snapshot.task,
+          status: "working",
+          statusMessage: TRANSCRIPT_HELD_MESSAGE,
+        } as DetailedTaskV2;
+      }
       text = transcript.turns.find((t) => t.turnId === turnId)?.text ?? "";
     } catch (err) {
       if (!(err instanceof SessionNotFoundError)) {
