@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQDTQ4HHPX92ZBZ8Q2AJW54
+subject: r4nqp0d5
+type: closed
+at: 2026-12-25T20:21:12Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "Switch off: the fixture of 19 tools, resources/list, initialize and server/discover are byte for byte what main answered (test/fixtures/off-reference.json, captured on main), over /mcp and stdio, for clients with and without MCP Apps. Switch on, in tests: the rows of the table in section 5.2 on both transports (test/mcp-apps.test.ts). Switch on: resources/read serves the page handed in and resources/list does not name it. Merged in #61."
+data:
+  resolution: done
