@@ -1,0 +1,28 @@
+{
+ "title": "kiro-remote delivery",
+ "source": {
+  "repo": "nikovirtala/kiro-remote",
+  "commit": "2d19fad",
+  "builtAt": "2026-12-25T12:28:24.282Z",
+  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/"
+ },
+ "plans": [
+  {
+   "plan": "session-views",
+   "title": "Kiro sessions as a view inside the conversation",
+   "state": "active",
+   "finishedAt": null,
+   "intro": "A person can follow and act on Kiro sessions in a view inside the conversation, with no model turn spent on it.",
+   "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/2d19fad/docs/design/session-views.md",
+   "tasks": 11,
+   "done": 0,
+   "gates": 3,
+   "gatesMet": 0,
+   "nextGate": {
+    "id": "1",
+    "text": "- \"Show me that session\" in Claude, on the desktop and on iOS, opens one card that follows a running turn to its end, and the model makes no further call - `tools/list` for a client without MCP Apps is byte for byte what it was"
+   },
+   "openPrs": 0
+  }
+ ]
+}
