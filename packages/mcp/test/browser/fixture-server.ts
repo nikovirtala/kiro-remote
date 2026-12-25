@@ -55,6 +55,20 @@ const TOOLS = [
     _meta: { ui: { resourceUri: PAGE_URI }, "ui/resourceUri": PAGE_URI },
   },
   {
+    name: "kiro_list_sessions",
+    description: "List the caller's sessions.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "number" },
+        cursor: { type: "string" },
+        status: { type: "string" },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ["app"] } },
+  },
+  {
     name: "kiro_get_session",
     description: "Read a session's record.",
     inputSchema: { ...idSchema, required: ["sessionId"] },
@@ -133,7 +147,19 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
     try {
       switch (name) {
         case "kiro_show_sessions":
-          return asText(world.show(id));
+          // Without a session id the real tool answers with the first page of the list.
+          return asText(
+            args.sessionId === undefined
+              ? world.list(20, undefined, world.showListing)
+              : world.show(id),
+          );
+        case "kiro_list_sessions":
+          return asText(
+            world.list(
+              typeof args.limit === "number" ? args.limit : 20,
+              typeof args.cursor === "string" ? args.cursor : undefined,
+            ),
+          );
         case "kiro_get_session":
           return asText(world.record(id));
         case "kiro_view_activity": {

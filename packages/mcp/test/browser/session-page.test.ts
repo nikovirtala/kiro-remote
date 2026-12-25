@@ -10,10 +10,18 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect as pw } from "@playwright/test";
-import { type Browser, type BrowserContext, chromium, type Page, type Request } from "playwright";
+import {
+  type Browser,
+  type BrowserContext,
+  chromium,
+  type FrameLocator,
+  type Page,
+  type Request,
+} from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { open, type RunningHost, startBasicHost, viewOf, whyNotHere } from "./basic-host.ts";
 import { type FixtureServer, startFixtureServer } from "./fixture-server.ts";
+import type { ListedFixture } from "./fixture-world.ts";
 
 const reason = await whyNotHere();
 if (reason) {
@@ -394,6 +402,312 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     await context.close();
   }, 40_000);
 
+  /** The list's own reads: the opening call is the host's, so the page's are the ones with a limit. */
+  const listReads = () =>
+    server.calls.filter((c) => c.tool === "kiro_list_sessions" && c.args.limit === 100);
+  const names = (view: FrameLocator) => view.locator(".session .stitle");
+
+  it("lists the sessions with title, status, repositories and age, and draws nothing from the opening call", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    w.listAdd("l-run", 1, {
+      title: "Fix the parser",
+      status: "running",
+      repos: ["me/tool", "me/docs"],
+    });
+    w.listAdd("l-wait", 3, { title: "Needs a decision", status: "awaiting_permission" });
+    w.listAdd("l-idle", 90, { title: "Update the changelog", status: "idle" });
+    w.listAdd("l-bad", 60 * 30, { title: "Review of me/tool#7", status: "failed" });
+    w.listAdd("l-new", 0, { title: null, status: "provisioning", repos: [] });
+    w.listAdd("l-gone", 5, { title: "Already deleted", status: "deleted" });
+    // The result of the call that opened the card is not drawn (SV-20): the page reads the list itself.
+    w.showListing = [
+      w.listing[0] as ListedFixture,
+      { ...(w.listing[0] as ListedFixture), id: "poison", title: "Drawn from the opening call" },
+    ];
+    server.calls.length = 0;
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    await pw(view.locator("#title")).toHaveText("Kiro sessions", { timeout: 15_000 });
+    await pw(view.locator(".session")).toHaveCount(5);
+    await pw(names(view)).toHaveText([
+      "Untitled session",
+      "Fix the parser",
+      "Needs a decision",
+      "Update the changelog",
+      "Review of me/tool#7",
+    ]);
+    // Status in the words and tones of the session's screen, then the repositories and the age.
+    const run = view.locator(".session").nth(1);
+    await pw(run.locator(".sstatus")).toHaveText("Running");
+    await pw(run.locator(".sstatus")).toHaveClass(/tone-running/);
+    await pw(run.locator(".srepos")).toHaveText("me/tool, me/docs");
+    await pw(run.locator(".sage")).toHaveText("Updated a minute ago");
+    await pw(view.locator(".session").nth(2).locator(".sstatus")).toHaveText(
+      "Waiting for permission",
+    );
+    await pw(view.locator(".session").nth(4).locator(".sstatus")).toHaveText("Failed");
+    await pw(view.locator(".session").nth(4).locator(".sstatus")).toHaveClass(/tone-bad/);
+    await pw(view.locator(".session").nth(4).locator(".sage")).toHaveText("Updated 30 hours ago");
+    await pw(view.locator(".session").nth(0).locator(".sstatus")).toHaveText("Starting");
+    await pw(view.locator(".session").nth(0).locator(".srepos")).toBeHidden();
+    // A row is one button, and its name says which session it opens.
+    await pw(
+      view.getByRole("button", {
+        name: /^Open session Fix the parser\. Running\. me\/tool, me\/docs\./,
+      }),
+    ).toHaveCount(1);
+    await pw(view.locator(".session button")).toHaveCount(5);
+    // Nothing deleted, nothing from the opening call, no "one session" text, no way back.
+    await pw(view.getByText("Already deleted")).toHaveCount(0);
+    await pw(view.getByText("Drawn from the opening call")).toHaveCount(0);
+    await pw(view.getByText("follows one session")).toHaveCount(0);
+    await pw(view.locator("#back")).toBeHidden();
+    await pw(view.locator("#more")).toBeHidden();
+    await pw(view.locator("#log")).toBeHidden();
+    // One read, of the biggest page.
+    expect(listReads().map((c) => c.args)).toEqual([{ limit: 100 }]);
+    w.showListing = undefined;
+    await context.close();
+  }, 60_000);
+
+  it("says in one sentence that there are no sessions", async () => {
+    server.world.listing.length = 0;
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    await pw(view.locator("#listnote")).toHaveText("You have no sessions.", { timeout: 15_000 });
+    await pw(view.locator(".session")).toHaveCount(0);
+    await pw(view.locator("#more")).toBeHidden();
+    await pw(view.locator("#notice")).toBeHidden();
+    await context.close();
+  }, 40_000);
+
+  it("reads on past a page of deleted sessions, and does not say there are none", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    for (let i = 0; i < 100; i++) {
+      w.listAdd(`d${i}`, 1000 + i, { status: "deleted" });
+    }
+    for (let i = 0; i < 4; i++) {
+      w.listAdd(`k${i}`, 5000 + i, { title: `Kept ${i}` });
+    }
+    server.calls.length = 0;
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    await pw(view.locator(".session")).toHaveCount(4, { timeout: 15_000 });
+    await pw(view.locator("#listnote")).toBeHidden();
+    await pw(view.locator("#more")).toBeHidden();
+    expect(listReads().map((c) => Object.keys(c.args).sort())).toEqual([
+      ["limit"],
+      ["cursor", "limit"],
+    ]);
+    await context.close();
+  }, 40_000);
+
+  it("loads more, and a refresh then keeps every row once, with the new session on top", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    for (let i = 0; i < 130; i++) {
+      w.listAdd(`m${String(i).padStart(3, "0")}`, 10 + i);
+    }
+    server.calls.length = 0;
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    await pw(view.locator(".session")).toHaveCount(100, { timeout: 15_000 });
+    await pw(view.locator("#more")).toBeVisible();
+    // The list is a box that scrolls, so that the button below it stays in reach.
+    const box = await view.locator("#list").evaluate((el) => el.scrollHeight > el.clientHeight);
+    expect(box).toBe(true);
+    await view.locator("#more").click();
+    await pw(view.locator(".session")).toHaveCount(130, { timeout: 5_000 });
+    await pw(view.locator("#more")).toBeHidden();
+    const cursors = listReads().map((c) => c.args.cursor);
+    expect(cursors[0]).toBeUndefined();
+    expect(typeof cursors[1]).toBe("string");
+
+    // A new session, and one deleted in the middle (a delete is a write: it moves to the top).
+    await view.locator(".session").nth(90).locator("button").focus();
+    w.listAdd("m-new", 0, { title: "Brand new" });
+    w.listDelete("m060");
+    // A click from script, so that the focus stays on the row, as it does when the list reads by itself.
+    await view.locator("#refresh").evaluate((b) => (b as HTMLButtonElement).click());
+    await expect
+      .poll(() => names(view).first().textContent(), { timeout: 8_000 })
+      .toBe("Brand new");
+    await pw(view.locator(".session")).toHaveCount(130);
+    const ids = await view
+      .locator(".session button")
+      .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).not.toContain("m060");
+    expect(ids).toContain("m129");
+    expect(ids[0]).toBe("m-new");
+    // The row the person was on is the same element, and still has the focus.
+    expect(await view.locator(":focus").evaluate((el) => (el as HTMLElement).dataset.id)).toBe(
+      "m090",
+    );
+    await context.close();
+  }, 60_000);
+
+  it("opens a session and goes back, with the keyboard alone", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    w.listAdd("k-one", 2, { title: "First one", status: "running" });
+    w.listAdd("k-two", 4, { title: "Second one" });
+    w.add("k-one", { title: "First one" });
+    w.startTurn("k-one", "T1", "Do the first thing");
+    w.step("k-one", "T1", "a", { title: "Fetch notes" });
+    w.add("k-two", { title: "Second one" });
+    server.calls.length = 0;
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    await pw(view.locator(".session")).toHaveCount(2, { timeout: 15_000 });
+    const second = view.getByRole("button", { name: /^Open session Second one/ });
+    const first = view.getByRole("button", { name: /^Open session First one/ });
+    await first.focus();
+    const activeId = () =>
+      view.locator(":focus").evaluate((el) => el.id || (el as HTMLElement).dataset.id);
+    expect(await activeId()).toBe("k-one");
+    await page.keyboard.press("Enter");
+    // The session's screen, as if the card had been opened on it, and the focus on its title.
+    await pw(view.locator("#title")).toHaveText("First one", { timeout: 10_000 });
+    await pw(view.locator("#sessions")).toBeHidden();
+    await pw(view.locator(".row.step")).toHaveCount(1, { timeout: 10_000 });
+    expect(await activeId()).toBe("title");
+    await pw(view.locator("#back")).toBeVisible();
+    // The list reads no more while the session is on screen.
+    const listCalls = listReads().length;
+    await sleep(500);
+    await page.keyboard.press("Shift+Tab");
+    expect(await activeId()).toBe("back");
+    await page.keyboard.press("Enter");
+    // Back: the list where it was, the focus on the row it came from, and a read at once.
+    await pw(view.locator("#sessions")).toBeVisible();
+    await pw(view.locator("#title")).toHaveText("Kiro sessions");
+    await pw(view.locator("#back")).toBeHidden();
+    await pw(view.locator("#log")).toBeHidden();
+    expect(await activeId()).toBe("k-one");
+    await expect.poll(() => listReads().length, { timeout: 3_000 }).toBe(listCalls + 1);
+    // The other session opens clean: nothing of the first one is left on the screen.
+    await second.focus();
+    await page.keyboard.press("Enter");
+    await pw(view.locator("#title")).toHaveText("Second one", { timeout: 10_000 });
+    await pw(view.getByText("Fetch notes")).toHaveCount(0);
+    await pw(view.locator(".turn")).toHaveCount(0);
+    // And the session's reads stop when the person leaves it.
+    await view.locator("#back").focus();
+    await page.keyboard.press("Enter");
+    await pw(view.locator("#sessions")).toBeVisible();
+    const k = reads("k-two").length;
+    await sleep(4_000);
+    expect(reads("k-two").length).toBe(k);
+    await context.close();
+  }, 90_000);
+
+  it("shows HTML, a link and a very long title in the list as text, inside a card of 320 pixels", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    const evil =
+      '<img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script><a href="https://evil.test/x">click</a> [md](https://evil.test/y)';
+    w.listAdd("h-1", 1, { title: `<b>${evil}</b>`, repos: ["me/<i>tool</i>"] });
+    w.listAdd("h-2", 2, {
+      title: "T".repeat(400),
+      repos: [`${"r".repeat(120)}/${"n".repeat(120)}`, "me/b".repeat(30)],
+    });
+    w.listAdd("h-3", 3, { title: "word ".repeat(120) });
+    const { page, context } = await newPage({ width: 320, height: 700 });
+    const view = await open(page, host.url, {});
+    await pw(view.locator(".session")).toHaveCount(3, { timeout: 15_000 });
+    await pw(names(view).first()).toHaveText(`<b>${evil}</b>`);
+    await pw(view.locator(".srepos").first()).toHaveText("me/<i>tool</i>");
+    const facts = await view.locator("body").evaluate((body) => ({
+      scripts: body.querySelectorAll("script").length,
+      images: body.querySelectorAll("img").length,
+      bold: body.querySelectorAll("b, i").length,
+      anchors: body.querySelectorAll("a").length,
+      pwned: (window as unknown as { __pwned?: number }).__pwned,
+      wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      rowsWide: Array.from(body.querySelectorAll(".srow")).map(
+        (r) => r.scrollWidth - r.clientWidth,
+      ),
+      card: document.querySelector(".card")?.getBoundingClientRect().width ?? 0,
+    }));
+    expect(facts.scripts).toBe(1);
+    expect(facts.images).toBe(0);
+    expect(facts.bold).toBe(0);
+    expect(facts.anchors).toBe(0);
+    expect(facts.pwned).toBeUndefined();
+    // Nothing widens the card: not the title of 400 letters, nor the names of the repositories.
+    expect(facts.wide).toBeLessThanOrEqual(0);
+    expect(facts.rowsWide.every((x) => x <= 0)).toBe(true);
+    expect(facts.card).toBeLessThanOrEqual(320);
+    // A long title is cut at two lines inside its row and not given the height of the page.
+    const height = await names(view)
+      .nth(1)
+      .evaluate((el) => el.getBoundingClientRect().height);
+    expect(height).toBeLessThan(80);
+    await context.close();
+  }, 40_000);
+
+  it("says that the list could not be read, stops after two failures, and Refresh reads again", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    w.listAdd("f-1", 1, { title: "After the failures" });
+    server.failNext("kiro_list_sessions", 2);
+    server.calls.length = 0;
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    // The two failed reads are the page's own, 30 seconds apart.
+    await pw(view.locator("#notice")).toContainText("could not be read", { timeout: 50_000 });
+    await pw(view.locator("#notice")).toContainText("Choose Refresh");
+    expect(listReads()).toHaveLength(2);
+    await sleep(3_000);
+    expect(listReads()).toHaveLength(2);
+    await view.getByRole("button", { name: "Refresh" }).click();
+    await pw(view.locator(".session")).toHaveCount(1, { timeout: 5_000 });
+    await pw(view.locator("#notice")).toBeHidden();
+    await context.close();
+  }, 90_000);
+
+  it("keeps a card that was opened on a session on it, with no way back", async () => {
+    server.world.add("pinned", { title: "Pinned" });
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, { sessionId: "pinned" });
+    await pw(view.locator("#title")).toHaveText("Pinned", { timeout: 15_000 });
+    await pw(view.locator("#back")).toBeHidden();
+    await pw(view.locator("#sessions")).toBeHidden();
+    await context.close();
+  }, 40_000);
+
+  it("reads the list every 30 seconds, and makes no call while the card is scrolled away", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    w.listAdd("o-1", 1, { title: "Off screen" });
+    server.calls.length = 0;
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    await pw(view.locator(".session")).toHaveCount(1, { timeout: 15_000 });
+    // On screen it reads again after 30 seconds.
+    await expect.poll(() => listReads().length, { timeout: 40_000 }).toBe(2);
+    const gap = (listReads()[1]?.at ?? 0) - (listReads()[0]?.at ?? 0);
+    expect(gap).toBeGreaterThanOrEqual(29_000);
+    expect(gap).toBeLessThan(35_000);
+
+    await page.evaluate(() => {
+      const spacer = document.createElement("div");
+      spacer.style.height = "4000px";
+      document.body.prepend(spacer);
+      window.scrollTo(0, 0);
+    });
+    await sleep(1_500);
+    const before = listReads().length;
+    await sleep(36_000);
+    expect(listReads().length - before).toBe(0);
+    await page.evaluate(() => window.scrollTo(0, 4000));
+    await expect.poll(() => listReads().length, { timeout: 3_000 }).toBeGreaterThan(before);
+    await context.close();
+  }, 120_000);
+
   it("made no request of its own, whatever it showed", () => {
     expect(fromCard).toEqual([]);
   });
@@ -470,6 +784,85 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots", () =
         await sleep(800);
         // The host animates the card's height.
         await page.screenshot({ path: join(SHOTS as string, `${state}-${combo.name}.png`) });
+        await context.close();
+      }
+    }, 120_000);
+  }
+
+  /** The list in three states: full, empty, and with more to load. */
+  const listStates: Array<{
+    name: string;
+    fill: (w: FixtureServer["world"]) => void;
+    rows: number;
+  }> = [
+    {
+      name: "list-full",
+      rows: 9,
+      fill: (w) => {
+        w.listAdd("s1", 0, { title: "Fix the parser", status: "running", repos: ["me/tool"] });
+        w.listAdd("s2", 4, {
+          title: "Needs a decision on the schema",
+          status: "awaiting_permission",
+          repos: ["me/tool", "me/docs"],
+        });
+        w.listAdd("s3", 35, {
+          title: "Update the changelog for 2.1",
+          status: "idle",
+          repos: ["me/tool"],
+        });
+        w.listAdd("s4", 60 * 3, {
+          title: "Review of me/tool#7",
+          status: "failed",
+          repos: ["me/tool"],
+        });
+        w.listAdd("s5", 60 * 5, { title: null, status: "provisioning", repos: [] });
+        w.listAdd("s6", 60 * 26, {
+          title:
+            "Migrate the build to the new runner and then remove every script that the old runner needed, with a long explanation of why",
+          status: "idle",
+          repos: ["me/tool", "me/infrastructure-with-a-long-name", "me/another-repository"],
+        });
+        w.listAdd("s7", 60 * 50, { title: "Bump dependencies", status: "idle", repos: ["me/web"] });
+        w.listAdd("s8", 60 * 24 * 4, {
+          title: "Draft the release notes",
+          status: "idle",
+          repos: ["me/docs"],
+        });
+        w.listAdd("s9", 60 * 24 * 9, {
+          title: "Investigate the flaky upload test",
+          status: "idle",
+          repos: ["me/tool"],
+        });
+      },
+    },
+    { name: "list-empty", rows: 0, fill: () => undefined },
+    {
+      name: "list-more",
+      rows: 100,
+      fill: (w) => {
+        for (let i = 0; i < 130; i++) {
+          w.listAdd(`more${i}`, i * 7, {
+            title: `Session number ${i + 1}`,
+            status: i === 0 ? "running" : "idle",
+            repos: ["me/tool"],
+          });
+        }
+      },
+    },
+  ];
+
+  for (const combo of combos) {
+    it(`takes the list in ${combo.name}`, async () => {
+      mkdirSync(SHOTS as string, { recursive: true });
+      for (const state of listStates) {
+        server.world.listing.length = 0;
+        state.fill(server.world);
+        const { page, context } = await newPage(combo);
+        const view = await open(page, host.url, {});
+        await view.locator("#fresh").filter({ hasText: "Updated" }).waitFor({ timeout: 15_000 });
+        await pw(view.locator(".session")).toHaveCount(state.rows);
+        await sleep(800);
+        await page.screenshot({ path: join(SHOTS as string, `${state.name}-${combo.name}.png`) });
         await context.close();
       }
     }, 120_000);

@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAQFAGT3R2BR8PK4V391JFVN
+subject: zrrvk5f1
+type: closed
+at: 2026-12-25T20:47:18Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Screenshots: a full list, an empty one and one with more to load, wide and phone-sized, light and dark, from basic-host, on the branch session-views/1.3-screenshots (linked in the pull request). A mostly deleted page: list.test.ts 'a page that is mostly deleted sessions' (95 of 100 deleted: the round reads on at once until it has ten rows), views.test.ts, and in basic-host 'reads on past a page of deleted sessions'. The pace: list.test.ts nextListRead has one test for each row of the table in section 5.4 (30 s, 60 s after 10 minutes, nothing after an hour, off screen, two failures, Load more); basic-host measures 29 to 35 s between two reads and 0 calls in 36 s while the card is scrolled away."
+data:
+  resolution: done

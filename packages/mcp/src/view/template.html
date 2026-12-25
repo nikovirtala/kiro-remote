@@ -12,11 +12,17 @@
 <body>
 <main class="card" aria-label="Kiro session">
   <header class="head">
-    <h1 id="title" class="title">Kiro session</h1>
+    <button id="back" class="btn back" type="button" hidden>&larr; All sessions</button>
+    <h1 id="title" class="title" tabindex="-1">Kiro session</h1>
     <p class="meta"><span id="status" class="status" hidden></span><span id="repos" class="repos" hidden></span></p>
     <ul id="pulls" class="pulls" aria-label="Pull requests" hidden></ul>
   </header>
   <p id="notice" class="notice" role="status" hidden></p>
+  <section id="sessions" class="sessions" aria-label="Sessions" hidden>
+    <p id="listnote" class="empty" hidden></p>
+    <ul id="list" class="list"></ul>
+    <button id="more" class="btn more" type="button" hidden>Load more</button>
+  </section>
   <div id="logbox" class="logbox">
     <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: a log that scrolls must be reachable by keyboard -->
     <div id="log" class="log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Session activity" tabindex="0"></div>

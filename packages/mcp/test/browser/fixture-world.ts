@@ -32,6 +32,16 @@ export interface FixtureSession {
   showTitle?: string | null;
 }
 
+/** One line of the fixture's list of sessions: what `kiro_list_sessions` says about a session. */
+export interface ListedFixture {
+  id: string;
+  title: string | null;
+  repos: string[];
+  status: string;
+  /** An ISO time, from the real clock: the page counts ages from the real one. */
+  updatedAt: string;
+}
+
 export class NotFound extends Error {
   constructor() {
     super("Session not found");
@@ -43,6 +53,10 @@ export const EVENT_LIMIT = 200;
 
 export class World {
   readonly sessions = new Map<string, FixtureSession>();
+  /** What `kiro_list_sessions` lists. Apart from `sessions`, which the other tools answer for. */
+  readonly listing: ListedFixture[] = [];
+  /** What `kiro_show_sessions` answers without a session id, when a test wants it to differ from the list. */
+  showListing: ListedFixture[] | undefined;
   private clock = Date.parse("2026-12-25T10:00:00Z");
 
   /** The time of the world: each call moves it on, so turns have starts and ends. */
@@ -68,6 +82,60 @@ export class World {
     };
     this.sessions.set(id, session);
     return session;
+  }
+
+  /** Add a session to the list, `minutesAgo` minutes after its last write. */
+  listAdd(id: string, minutesAgo: number, over: Partial<ListedFixture> = {}): ListedFixture {
+    const entry: ListedFixture = {
+      id,
+      title: `Session ${id}`,
+      repos: ["me/tool"],
+      status: "idle",
+      updatedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+      ...over,
+    };
+    this.listing.push(entry);
+    return entry;
+  }
+
+  /** A write to a listed session: it is the newest now. */
+  listTouch(id: string, over: Partial<ListedFixture> = {}): void {
+    const entry = this.listing.find((e) => e.id === id);
+    if (!entry) {
+      throw new Error(`The fixture's list has no session ${id}`);
+    }
+    Object.assign(entry, { updatedAt: new Date().toISOString() }, over);
+  }
+
+  /** A delete is a write too, so a deleted session is listed at the top, as "deleted". */
+  listDelete(id: string): void {
+    this.listTouch(id, { status: "deleted" });
+  }
+
+  /**
+   * One page of the list as the table's index gives it: newest write first, ties by id, and a
+   * cursor that is a place in that order (the last item's key), not a count.
+   */
+  list(limit: number, cursor: string | undefined, from = this.listing): object {
+    const key = (e: ListedFixture) => `${e.updatedAt}|${e.id}`;
+    const ordered = from.slice().sort((a, b) => (key(a) < key(b) ? 1 : -1));
+    const rest = cursor === undefined ? ordered : ordered.filter((e) => key(e) < cursor);
+    const items = rest.slice(0, limit);
+    const last = items.at(-1);
+    return {
+      sessions: items.map((e) => ({
+        ...e,
+        kiroSessionId: null,
+        mode: null,
+        model: null,
+        effort: null,
+        activeTurnId: null,
+        eventSeq: 0,
+        createdAt: e.updatedAt,
+      })),
+      // DynamoDB gives a key whenever the limit was reached, even if nothing is left after it.
+      ...(items.length === limit && last ? { cursor: key(last) } : {}),
+    };
   }
 
   get(id: string): FixtureSession {

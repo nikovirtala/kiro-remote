@@ -1,6 +1,15 @@
 /** Small builders of the page's data, for tests. */
 
-import type { Queued, Said, SessionRecord, Step, Turn, ViewActivity } from "./wire.ts";
+import type {
+  ListedSession,
+  Queued,
+  Said,
+  SessionRecord,
+  SessionsPage,
+  Step,
+  Turn,
+  ViewActivity,
+} from "./wire.ts";
 
 export const activity = (over: Partial<ViewActivity> = {}): ViewActivity => ({
   session: { status: "idle", deleting: false },
@@ -58,4 +67,34 @@ export const record = (over: Partial<SessionRecord> = {}): SessionRecord => ({
   links: [],
   waits: [],
   ...over,
+});
+
+/** A session of the list. Its time is a minute after the start of the world, minus its number, so a higher number is older. */
+export const listed = (id: string, over: Partial<ListedSession> = {}): ListedSession => ({
+  id,
+  title: `Session ${id}`,
+  repos: ["me/tool"],
+  status: "idle",
+  updatedAt: "2026-12-25T10:00:00.000Z",
+  ...over,
+});
+
+/** `count` sessions, newest first, named `${prefix}1`, `${prefix}2`, ... */
+export const sessionsAt = (
+  prefix: string,
+  count: number,
+  over: (n: number) => Partial<ListedSession> = () => ({}),
+  from = 0,
+): ListedSession[] =>
+  Array.from({ length: count }, (_, i) => {
+    const n = from + i;
+    return listed(`${prefix}${n + 1}`, {
+      updatedAt: new Date(Date.parse("2026-12-25T10:00:00.000Z") - n * 60_000).toISOString(),
+      ...over(n),
+    });
+  });
+
+export const page = (sessions: ListedSession[], cursor: string | null = null): SessionsPage => ({
+  sessions,
+  cursor,
 });

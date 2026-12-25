@@ -16,11 +16,16 @@
  * | The session is deleted, not found, or two reads failed   | Nothing, until Refresh                   |
  * | Off screen                                               | Nothing                                  |
  *
+ * The list of sessions has the same rows, with "the list" for "the activity": a round of
+ * pages that continues at once is "has more to read", and a round is started at once by
+ * "Load more" as well (see {@link nextListRead}).
+ *
  * The record of the session (`kiro_get_session`) is read when the page opens, when a
  * turn begins or ends, and when the page is back on screen or refreshed. Two reads of
  * the record are never closer than {@link FAST_MS}.
  */
 
+import type { ListState } from "./list.ts";
 import type { ReadKind, ViewState } from "./state.ts";
 
 /** Between two reads of the same kind while a turn runs or prompts wait (SV-19). */
@@ -127,4 +132,56 @@ export function nextRead(s: ViewState, now: number): Decision {
   return recordAt < activityAt
     ? { read: "record", at: recordAt }
     : { read: "activity", at: activityAt };
+}
+
+/** Why the list reads nothing, if it does not, whatever it is asked to do. */
+export function listStopFor(l: ListState, now: number): StopReason | undefined {
+  if (!l.onScreen) {
+    return { kind: "offscreen" };
+  }
+  if (l.failures >= FAILURES_TO_STOP) {
+    return { kind: "failed" };
+  }
+  // A read that was asked for (opened, back on screen, a touch, Refresh, Load more) ends the quiet.
+  const asked = l.readNow || l.moreNow;
+  if (!asked && now - Math.max(l.lastChangeAt, l.lastTouchAt) >= QUIET_MS) {
+    return { kind: "quiet" };
+  }
+  return undefined;
+}
+
+export type ListDecision =
+  /** Read a page of the list at time `at`. A time in the past or now means at once. */
+  { read: "list"; at: number } | { read: null; why: StopReason | { kind: "reading" } };
+
+/**
+ * What the page does next while it shows the list.
+ *
+ * | State                                               | Reads                                  |
+ * | --------------------------------------------------- | -------------------------------------- |
+ * | Opened, back on screen, Refresh, returned to        | A round at once                        |
+ * | "Load more"                                         | A round from the cursor, at once       |
+ * | A round has a page to read and has not ended        | The next page, at once                 |
+ * | Otherwise                                           | A round, 30 s after the last one ended |
+ * | Nothing changed for 10 minutes                      | The same, every 60 s                   |
+ * | Nothing changed and nobody touched it for an hour   | Nothing, until a touch or back on screen |
+ * | Two calls in a row failed                           | Nothing, until Refresh                 |
+ * | Off screen                                          | Nothing                                |
+ */
+export function nextListRead(l: ListState, now: number): ListDecision {
+  const stop = listStopFor(l, now);
+  if (stop) {
+    return { read: null, why: stop };
+  }
+  if (l.reading) {
+    return { read: null, why: { kind: "reading" } };
+  }
+  if (l.readNow || l.moreNow || l.round !== null) {
+    return { read: "list", at: now };
+  }
+  if (l.lastReadEndAt === null) {
+    return { read: "list", at: now };
+  }
+  const gap = now - l.lastChangeAt >= SLOWER_AFTER_MS ? SLOWER_MS : SLOW_MS;
+  return { read: "list", at: l.lastReadEndAt + gap };
 }

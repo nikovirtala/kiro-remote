@@ -250,6 +250,95 @@ a {
 .btn:hover {
   background: var(--color-background-tertiary, ButtonFace);
 }
+.back {
+  align-self: flex-start;
+  margin-bottom: 6px;
+}
+.title:focus {
+  outline: none;
+}
+.title:focus-visible {
+  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline-offset: 2px;
+}
+
+.sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--border-radius-md, 6px);
+  /* As the log: a long list scrolls inside the card, and "Load more" stays in reach below it. */
+  max-height: 28rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.list:empty {
+  display: none;
+}
+.session {
+  min-width: 0;
+}
+.session + .session {
+  border-top: 1px solid var(--line);
+}
+.srow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.srow:hover {
+  background: var(--color-background-secondary, transparent);
+}
+.stitle {
+  font-weight: var(--font-weight-semibold, 600);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
+}
+.smeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  min-width: 0;
+  color: var(--dim);
+}
+.sstatus {
+  font-weight: var(--font-weight-semibold, 600);
+}
+.srepos {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.more {
+  align-self: flex-start;
+}
+.srow:focus-visible {
+  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline-offset: -2px;
+}
 .log:focus-visible,
 .btn:focus-visible,
 .jump:focus-visible,

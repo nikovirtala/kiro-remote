@@ -35,6 +35,13 @@ export interface Refs {
   fresh: HTMLElement;
   earlier: HTMLElement;
   refresh: HTMLButtonElement;
+  /** The way back from a session to the list. */
+  back: HTMLButtonElement;
+  /** The list of sessions, and what goes with it. */
+  sessions: HTMLElement;
+  list: HTMLElement;
+  listNote: HTMLElement;
+  more: HTMLButtonElement;
   /** The log is at its end, so new rows scroll into view. False once the person scrolls up. */
   stick: boolean;
 }
@@ -67,6 +74,11 @@ export function mount(doc: Document): Refs {
     fresh: need(doc, "fresh"),
     earlier: need(doc, "earlier"),
     refresh: need(doc, "refresh"),
+    back: need(doc, "back"),
+    sessions: need(doc, "sessions"),
+    list: need(doc, "list"),
+    listNote: need(doc, "listnote"),
+    more: need(doc, "more"),
     stick: true,
   };
   refs.log.addEventListener("scroll", () => {
@@ -86,7 +98,7 @@ export function mount(doc: Document): Refs {
 
 const atEnd = (el: HTMLElement): boolean => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
 
-function el<K extends keyof HTMLElementTagNameMap>(
+export function el<K extends keyof HTMLElementTagNameMap>(
   doc: Document,
   tag: K,
   className: string,
@@ -100,13 +112,13 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function setText(node: Element, text: string): void {
+export function setText(node: Element, text: string): void {
   if (node.textContent !== text) {
     node.textContent = text;
   }
 }
 
-function setClass(node: Element, className: string): void {
+export function setClass(node: Element, className: string): void {
   if (node.className !== className) {
     node.className = className;
   }
@@ -116,7 +128,7 @@ function setClass(node: Element, className: string): void {
  * Make `parent`'s children the items, in order. An item that is already there is
  * updated in place and the others are made. What is no longer in the list is removed.
  */
-function sync<T>(
+export function sync<T>(
   parent: Element,
   items: readonly T[],
   key: (item: T) => string,
@@ -128,6 +140,15 @@ function sync<T>(
     const k = (child as HTMLElement).dataset.key;
     if (k !== undefined) {
       have.set(k, child as HTMLElement);
+    }
+  }
+  // What is no longer in the list goes first. Left until the end it would stay in the way: each
+  // item after it would be moved to get past it, and a moved element loses the focus.
+  const wanted = new Set(items.map(key));
+  for (const [k, node] of have) {
+    if (!wanted.has(k)) {
+      node.remove();
+      have.delete(k);
     }
   }
   let at: Element | null = parent.firstElementChild;
@@ -146,9 +167,6 @@ function sync<T>(
     } else {
       parent.insertBefore(node, at);
     }
-  }
-  for (const gone of have.values()) {
-    gone.remove();
   }
 }
 
@@ -457,9 +475,23 @@ export function renderClock(refs: Refs, s: ViewState, now: number): void {
   refs.earlier.hidden = !earlier;
 }
 
+/**
+ * Empty what a session left on the screen, before another one is drawn. The page draws
+ * into the same elements for every session, and keeps what it drew for the one before.
+ */
+export function clearSession(refs: Refs): void {
+  refs.log.replaceChildren();
+  refs.pulls.replaceChildren();
+  refs.stick = true;
+  refs.jump.hidden = true;
+  refs.log.scrollTop = 0;
+}
+
 /** Draw the whole screen of a session. */
 export function renderSession(refs: Refs, s: ViewState, now: number, on: Handlers): void {
   const doc = refs.log.ownerDocument;
+  refs.sessions.hidden = true;
+  refs.refresh.hidden = false;
   const deleted = s.session?.status === "deleted";
   const gone = deleted || s.notFound;
 
@@ -490,7 +522,7 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
   renderClock(refs, s, now);
 }
 
-function statusTone(status: string, deleting: boolean): string {
+export function statusTone(status: string, deleting: boolean): string {
   if (deleting || status === "deleted" || status === "failed") {
     return "bad";
   }
@@ -506,6 +538,8 @@ export function renderMessage(refs: Refs, title: string, message: string): void 
   refs.repos.hidden = true;
   refs.pulls.hidden = true;
   refs.logBox.hidden = true;
+  refs.sessions.hidden = true;
+  refs.back.hidden = true;
   setText(refs.notice, message);
   refs.notice.hidden = message === "";
   refs.notice.classList.remove("bad");
