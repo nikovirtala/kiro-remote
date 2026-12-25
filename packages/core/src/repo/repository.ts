@@ -41,6 +41,7 @@ import {
   CAPS_SK,
   CONFIG_PK,
   clientPk,
+  commandPk,
   EVENT_SK_MAX,
   eventSk,
   GH_BASE_TIP_SK,
@@ -109,6 +110,9 @@ import type {
   WaitSource,
 } from "./types.ts";
 
+/** How often a write that records its effect on a reservation is tried against a conflicting write. */
+const MARK_ATTEMPTS = 4;
+
 const EVENT_TTL_MS = EVENT_TTL_DAYS * 24 * 60 * 60 * 1000;
 
 /** Raised when an optimistic-lock conditional write fails. */
@@ -118,6 +122,43 @@ export interface IdleSessionRef {
   createdBy: string;
   kiroSessionId: string;
   updatedAt: string;
+}
+
+/** The idempotency key a call holds: what a write needs to record its effect on the reservation. */
+export interface IdempotencyHold {
+  sub: string;
+  key: string;
+  /** The random token of the call that holds the key (see {@link Repository.reserveIdempotency}). */
+  owner: string;
+}
+
+/**
+ * What a write records on the call's reservation, in the same transaction as the write: the
+ * answer the call gives. A retry that takes the reservation over reads it back (`effect`), and
+ * knows the write is its own.
+ */
+export interface EffectMark<Made = never> {
+  hold: IdempotencyHold;
+  /** The answer as a record, or built from the row the write makes (its time is only known there). */
+  effect: Record<string, unknown> | ((made: Made) => Record<string, unknown>);
+}
+
+/** A mark whose effect is known, for {@link Repository.transactMarked}. */
+const resolveMark = <Made>(
+  mark: EffectMark<Made> | undefined,
+  made: Made,
+): EffectMark | undefined =>
+  mark && {
+    hold: mark.hold,
+    effect: typeof mark.effect === "function" ? mark.effect(made) : mark.effect,
+  };
+
+/** A call's write found its reservation gone: a retry took the key over. Nothing was written. */
+export class IdempotencyKeyLostError extends Error {
+  constructor() {
+    super("the idempotency key was taken over by a retry; nothing was written");
+    this.name = "IdempotencyKeyLostError";
+  }
 }
 
 export class ConcurrentModificationError extends Error {
@@ -227,6 +268,57 @@ export class Repository {
    */
   private async ownerOf(sessionId: string): Promise<string | null> {
     return (await this.getSession(sessionId))?.createdBy ?? null;
+  }
+
+  /**
+   * {@link FeedWriter.transact} with the call's effect recorded on its reservation in the same
+   * transaction (when it holds a key). The record is conditional on the call's token, so a call
+   * whose key a retry took over writes nothing and gets {@link IdempotencyKeyLostError}. DynamoDB
+   * cancels the transaction when another caller's write to the reservation is in flight (the
+   * retry polling the key); nothing was written then either, so it is tried again.
+   */
+  private async transactMarked(
+    owner: string | null,
+    ops: TransactOp[],
+    drafts: readonly FeedDraft[],
+    markIn: EffectMark | undefined,
+  ): Promise<void> {
+    const mark = markIn as { hold: IdempotencyHold; effect: Record<string, unknown> } | undefined;
+    if (!mark) {
+      await this.feed.transact(owner, ops, drafts);
+      return;
+    }
+    const marked: TransactOp[] = [
+      ...ops,
+      {
+        Update: {
+          TableName: this.table,
+          Key: { PK: idempotencyPk(mark.hold.sub, mark.hold.key), SK: RESERVATION_SK },
+          UpdateExpression: "SET #effect = :effect",
+          ConditionExpression: "#owner = :owner",
+          ExpressionAttributeNames: { "#effect": "effect", "#owner": "owner" },
+          ExpressionAttributeValues: { ":effect": mark.effect, ":owner": mark.hold.owner },
+        },
+      },
+    ];
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.feed.transact(owner, marked, drafts);
+        return;
+      } catch (err) {
+        if (err instanceof FeedConflictError && err.index === ops.length) {
+          throw new IdempotencyKeyLostError();
+        }
+        const reasons =
+          (err as { CancellationReasons?: Array<{ Code?: string } | undefined> })
+            .CancellationReasons ?? [];
+        if (reasons[ops.length]?.Code === "TransactionConflict" && attempt < MARK_ATTEMPTS) {
+          await new Promise((r) => setTimeout(r, 5 * attempt));
+          continue;
+        }
+        throw err;
+      }
+    }
   }
 
   /** The owner's change feed after `after`, oldest first. */
@@ -1029,6 +1121,8 @@ export class Repository {
     baseRef?: string | null;
     /** What caused the link, for the change feed. Defaults to the method (a manual link: rest). */
     source?: FeedSource;
+    /** Recorded on the call's idempotency reservation with the link, in one transaction. */
+    mark?: EffectMark<PrLinkItem>;
   }): Promise<{ created: true; link: PrLinkItem } | { created: false; existing: PrLinkItem }> {
     const pr = `${args.repo}#${args.number}`;
     const linkedAt = this.nowIso();
@@ -1059,7 +1153,7 @@ export class Repository {
       linkedAt,
     };
     try {
-      await this.feed.transact(
+      await this.transactMarked(
         await this.ownerOf(args.sessionId),
         [
           {
@@ -1080,6 +1174,7 @@ export class Repository {
             payload: { method: args.linkedBy, prState: args.prState },
           },
         ],
+        resolveMark(args.mark, link),
       );
       return { created: true, link };
     } catch (err) {
@@ -1136,10 +1231,10 @@ export class Repository {
   async deleteLink(
     key: string,
     sessionId: string,
-    opts: { source?: FeedSource } = {},
+    opts: { source?: FeedSource; mark?: EffectMark } = {},
   ): Promise<boolean> {
     try {
-      await this.feed.transact(
+      await this.transactMarked(
         await this.ownerOf(sessionId),
         [
           {
@@ -1166,6 +1261,7 @@ export class Repository {
             payload: { reason: "unlinked" },
           },
         ],
+        resolveMark(opts.mark, undefined as never),
       );
       return true;
     } catch (err) {
@@ -1290,6 +1386,8 @@ export class Repository {
     sessionId: string;
     pr: string;
     source: WaitSource;
+    /** Recorded on the call's idempotency reservation with the wait, in one transaction. */
+    mark?: EffectMark<PrWaitItem>;
   }): Promise<{ created: true; wait: PrWaitItem } | { created: false; wait: PrWaitItem }> {
     const hash = args.pr.lastIndexOf("#");
     const wait: PrWaitItem = {
@@ -1307,7 +1405,7 @@ export class Repository {
       GSI2SK: sweepWaitSk(args.pr, args.sessionId),
     };
     try {
-      await this.feed.transact(
+      await this.transactMarked(
         await this.ownerOf(args.sessionId),
         [
           {
@@ -1327,6 +1425,7 @@ export class Repository {
             payload: { waitSource: args.source },
           },
         ],
+        resolveMark(args.mark, wait),
       );
       return { created: true, wait };
     } catch (err) {
@@ -1493,10 +1592,12 @@ export class Repository {
     opts: {
       reason?: "stopped" | "registration_failed" | "session_deleted";
       source?: FeedSource;
+      /** Recorded on the call's idempotency reservation with the removal, in one transaction. */
+      mark?: EffectMark;
     } = {},
   ): Promise<boolean> {
     try {
-      await this.feed.transact(
+      await this.transactMarked(
         await this.ownerOf(sessionId),
         [this.waitDelete(sessionId, pr)],
         [
@@ -1508,6 +1609,7 @@ export class Repository {
             payload: { reason: opts.reason ?? "stopped" },
           },
         ],
+        resolveMark(opts.mark, undefined as never),
       );
       return true;
     } catch (err) {
@@ -2080,6 +2182,40 @@ export class Repository {
     return (res.Items as UnmatchedItem[] | undefined) ?? [];
   }
 
+  /* ------------------------- Handled commands --------------------------- */
+
+  /**
+   * Whether the consumer handled a command with this id before. The command queue drops a repeat
+   * for five minutes; after that only this record tells the consumer the command is a repeat, for
+   * the commands that leave no row of their own (a rejected cancel, a steer).
+   */
+  async commandHandled(commandId: string): Promise<boolean> {
+    const res = await this.ddb.send(
+      new GetCommand({
+        TableName: this.table,
+        Key: { PK: commandPk(commandId), SK: SINGLETON_SK },
+        ConsistentRead: true,
+      }),
+    );
+    return res.Item !== undefined;
+  }
+
+  /** Record that a command was handled, for as long as an idempotency key is promised. */
+  async markCommandHandled(commandId: string, sessionId: string): Promise<void> {
+    await this.ddb.send(
+      new PutCommand({
+        TableName: this.table,
+        Item: {
+          PK: commandPk(commandId),
+          SK: SINGLETON_SK,
+          sessionId,
+          handledAt: this.nowIso(),
+          ttl: ttlFromNow(IDEMPOTENCY_TTL_MS, this.now()),
+        },
+      }),
+    );
+  }
+
   /* ----------------------------- Idempotency ----------------------------- */
 
   async putIdempotency(
@@ -2147,7 +2283,7 @@ export class Repository {
     key: string,
     args: { owner: string; fingerprint: string; ids: readonly string[] },
   ): Promise<
-    | { outcome: "reserved"; ids: string[]; recovered: boolean }
+    | { outcome: "reserved"; ids: string[]; recovered: boolean; effect?: Record<string, unknown> }
     | { outcome: "held" | "mismatch" | "vanished" }
   > {
     const now = this.now();
@@ -2186,6 +2322,7 @@ export class Repository {
         outcome: "reserved",
         ids: had && Array.isArray(old?.ids) ? old.ids : [...args.ids],
         recovered: had,
+        ...(had && old?.effect ? { effect: old.effect } : {}),
       };
     } catch (err) {
       const name = (err as { name?: string }).name;
@@ -2208,7 +2345,12 @@ export class Repository {
       // the call that died) from a fresh key (the ones just minted).
       const fresh =
         held.ids.length === args.ids.length && held.ids.every((id, i) => id === args.ids[i]);
-      return { outcome: "reserved", ids: [...held.ids], recovered: !fresh };
+      return {
+        outcome: "reserved",
+        ids: [...held.ids],
+        recovered: !fresh,
+        ...(!fresh && held.effect ? { effect: held.effect } : {}),
+      };
     }
     return { outcome: held.fingerprint === args.fingerprint ? "held" : "mismatch" };
   }

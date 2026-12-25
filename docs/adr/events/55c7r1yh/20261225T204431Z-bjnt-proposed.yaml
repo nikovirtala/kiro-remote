@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAQF5CWXT4DGB1EK7RVMBJNT
+subject: 55c7r1yh
+type: proposed
+at: 2026-12-25T20:44:31Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  title: Record a call's answer on its reservation, in the transaction of its write
+  template: nygard
+  template_version: 1

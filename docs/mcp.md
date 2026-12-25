@@ -243,7 +243,7 @@ Every tool that changes something (`kiro_launch_session`, `kiro_adopt_session`,
 `kiro_wait_for_pull_request`, `kiro_stop_waiting_for_pull_request`, `kiro_cancel_turn`,
 `kiro_delete_session`) takes an optional `idempotencyKey`: 1 to 128 characters
 from `A-Z a-z 0-9 . _ ~ : -`. Send the same key on every retry of one call and
-it runs at most once in 24 hours (after a function died halfway, see below for which calls). A replay returns the first call's result and
+it runs at most once in 24 hours (also after a function died halfway, see below). A replay returns the first call's result and
 enqueues nothing. The key is scoped to your sub, and read-only tools have none.
 
 - **Same key, same input:** the stored result of the first call.
@@ -260,17 +260,31 @@ enqueues nothing. The key is scoped to your sub, and read-only tools have none.
   a few seconds. A different key would run the call a second time.
 - **The first call died** (the function ended halfway): once its hold on the key has
   run out (35 seconds, longer than the API function lives), the retry takes the key
-  over, at any time within the 24 hours, and finishes what the first began under the
-  same session, turn and command ids. For `kiro_launch_session`,
-  `kiro_adopt_session`, `kiro_send_prompt` and `kiro_delete_session` that holds after
-  a death too: one effect, and the retry returns the call's result. For the other
-  calls it holds while the first call runs, not after a death: a retry after a death
-  runs the call again, so `kiro_set_config`, `kiro_cancel_turn` and
-  `kiro_answer_permission` can queue a second command, and
-  `kiro_link_pull_request`, `kiro_unlink_pull_request`,
-  `kiro_wait_for_pull_request` and `kiro_stop_waiting_for_pull_request` can answer
-  "already linked", "not linked" or "not waiting" for a call that worked. Issue
-  `z6v7avz8` tracks it.
+  over, at any time within the 24 hours, and finishes what the first began. That holds
+  for every tool that takes a key: one effect, and the retry returns what the first
+  call would have returned.
+  - `kiro_launch_session`, `kiro_adopt_session`, `kiro_send_prompt`,
+    `kiro_delete_session`, `kiro_set_config`, `kiro_cancel_turn` and
+    `kiro_answer_permission` keep their session, turn and command ids on the key, so
+    the retry sends the same command again and never a second one.
+  - `kiro_link_pull_request`, `kiro_unlink_pull_request`,
+    `kiro_wait_for_pull_request` and `kiro_stop_waiting_for_pull_request` write the
+    row, its change-feed event and a record of the call's answer in one transaction.
+    A retry that finds the record answers as the first call did, however the row
+    changed since (a webhook updated the link's state, someone unlinked the pull
+    request or linked it to another session, the wait fired). It does not write the
+    row or the event again. A retry that finds no record means the first call wrote
+    nothing: it runs, and answers what the call answers now (another caller's change
+    is then what the call meets, such as "not linked").
+  - Two answers cannot be rebuilt. A link or a wait that existed when the first call
+    came (the first call wrote nothing and answered "already there", 200 over REST)
+    is answered by the retry from the row as it is now. A retry after the session was
+    deleted meanwhile is answered "session not found" by `kiro_set_config`,
+    `kiro_cancel_turn` and `kiro_answer_permission`, where the first call answered
+    that the command was accepted.
+  - `kiro_wait_for_pull_request` asks again for the check of the pull request, which
+    the first call may not have got as far as asking for. A check of a wait that is
+    gone does nothing.
 - **Calls that answer with a task** (`kiro_launch_session`, `kiro_send_prompt`, ...):
   two overlapping calls with one key follow the same turn, so their tasks are for
   the same turn.

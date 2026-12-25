@@ -374,6 +374,12 @@ export interface IdempotencyReservationItem {
   expiresAt: number;
   /** Ids the call mints (session, turn, command), kept for whoever takes the key over. */
   ids: string[];
+  /**
+   * What the call's write recorded, in the transaction of the write itself (a link, an unlink, a
+   * wait, a removed wait): the answer the call gives. A retry that takes the key over finds it and
+   * knows the write is its own. A version that does not know the field leaves it alone.
+   */
+  effect?: Record<string, unknown>;
   ttl: number;
 }
 

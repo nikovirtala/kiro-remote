@@ -15,7 +15,7 @@
 import type { Principal } from "../auth/authenticate.ts";
 import { authorize } from "../auth/authorize.ts";
 import { parsePrRef, prKeyOf, repoOf } from "../github/pr-ref.ts";
-import type { WaitSource } from "../repo/types.ts";
+import type { PrWaitItem, WaitSource } from "../repo/types.ts";
 import type { WaitView } from "../schemas/index.ts";
 import { matchesAllowList } from "./allowlist.ts";
 import {
@@ -24,7 +24,13 @@ import {
   RepoNotAllowedError,
   SessionNotFoundError,
 } from "./errors.ts";
-import { loadOwned, type ServiceDeps, toWaitView } from "./index.ts";
+import {
+  effectMark,
+  type IdempotentRun,
+  loadOwned,
+  type ServiceDeps,
+  toWaitView,
+} from "./index.ts";
 
 /**
  * POST /v1/sessions/{id}/waits. The PR's repo must match ALLOWED_REPOS; it may differ from the
@@ -36,8 +42,19 @@ export async function waitForPullRequest(
   sessionId: string,
   input: string,
   source: Extract<WaitSource, "mcp" | "rest">,
+  run?: IdempotentRun,
 ): Promise<{ wait: WaitView; created: boolean }> {
   authorize(principal, "link");
+  // A run that took the key over from one that died after it stored the wait answers what that
+  // call answered. The wait may be gone since (the PR merged and fired it, or the caller stopped
+  // it), which is not this call's doing, and a second wait must not be registered for it. The
+  // check of the PR may not have been asked for, so it is asked again: a check of a wait that is
+  // gone, or asked twice, does nothing.
+  const written = run?.effect?.wait as WaitView | undefined;
+  if (run?.effect?.kind === "wait" && written) {
+    await askForCheck(deps, sessionId, written.pr, source);
+    return { wait: written, created: true };
+  }
   const session = await loadOwned(deps, principal, sessionId);
   authorize(principal, "link", { createdBy: session.createdBy });
   const ref = parsePrRef(input);
@@ -52,18 +69,40 @@ export async function waitForPullRequest(
     throw new GithubNotEnabledError();
   }
   const pr = prKeyOf(ref);
-  const result = await deps.repo.createWait({ sessionId, pr, source });
+  const result = await deps.repo.createWait({
+    sessionId,
+    pr,
+    source,
+    ...(run?.hold
+      ? {
+          mark: {
+            hold: run.hold,
+            effect: (made: PrWaitItem) => ({ kind: "wait", wait: toWaitView(made) }),
+          },
+        }
+      : {}),
+  });
   if (!result.created) {
     return { wait: toWaitView(result.wait), created: false };
   }
+  await askForCheck(deps, sessionId, pr, source);
+  return { wait: toWaitView(result.wait), created: true };
+}
+
+/** Ask the GitHub consumer to read the awaited PR once; without it the wait is removed again. */
+async function askForCheck(
+  deps: ServiceDeps,
+  sessionId: string,
+  pr: string,
+  source: Extract<WaitSource, "mcp" | "rest">,
+): Promise<void> {
   try {
-    await deps.githubQueue.send({ kind: "wait_check", sessionId, pr });
+    await deps.githubQueue?.send({ kind: "wait_check", sessionId, pr });
   } catch (err) {
     // Without the check the wait could miss a PR that already merged: do not leave it half made.
     await deps.repo.deleteWait(sessionId, pr, { reason: "registration_failed", source });
     throw err;
   }
-  return { wait: toWaitView(result.wait), created: true };
 }
 
 /**
@@ -76,8 +115,15 @@ export async function stopWaitingForPullRequest(
   sessionId: string,
   input: string,
   source: "mcp" | "rest" = "rest",
+  run?: IdempotentRun,
 ): Promise<void> {
   authorize(principal, "link");
+  // As for unlinking: the run that died removed the wait and recorded it in one transaction.
+  // Without the record, a wait that is gone fired or was stopped by someone else, and "not
+  // waiting" is the true answer.
+  if (run?.effect?.kind === "stopWait") {
+    return;
+  }
   const session = await deps.repo.getSession(sessionId);
   if (!session || session.createdBy !== principal.sub) {
     throw new SessionNotFoundError(sessionId);
@@ -86,7 +132,11 @@ export async function stopWaitingForPullRequest(
   if (!ref) {
     throw new InvalidStateError("invalid pull request reference");
   }
-  const removed = await deps.repo.deleteWait(sessionId, prKeyOf(ref), { source });
+  const mark = effectMark(run, { kind: "stopWait" });
+  const removed = await deps.repo.deleteWait(sessionId, prKeyOf(ref), {
+    source,
+    ...(mark ? { mark } : {}),
+  });
   if (!removed) {
     throw new InvalidStateError(`this session is not waiting for pull request ${prKeyOf(ref)}`);
   }

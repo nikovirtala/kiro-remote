@@ -386,7 +386,7 @@ describe.skipIf(!ENABLED)("idempotency store against the AWS Emulator", () => {
         withIdempotency(repo, "r", "take-2", "fp", fn),
       ]);
       expect([a.body, b.body]).toEqual(["done-id-a", "done-id-a"]);
-      expect(seen).toEqual([{ ids: ["id-a"], recovered: true }]);
+      expect(seen).toEqual([expect.objectContaining({ ids: ["id-a"], recovered: true })]);
       clock = T0;
     });
 

@@ -109,11 +109,13 @@ first call and returns its result. If the first call is still running after that
 retry fails with `idempotency-key-in-progress` (REST: 409 with that `type` and `reason`;
 over MCP the error text starts with it). That is not a failure of the call: **send the
 same key again**, after a few seconds, until you get a result. Do not use a new key,
-which would run the call a second time. A launch, an adopt, a prompt or a delete whose
-first run died halfway is finished by the retry with the same key, without a second
-effect, once the first run's hold on the key has run out (about half a minute); the
-retry gets the call's result. For the other calls a retry after a death runs the call
-again.
+which would run the call a second time. A call whose first run died halfway is
+finished by the retry with the same key, without a second effect, once the first run's
+hold on the key has run out (about half a minute); the retry gets the result the first
+call would have given. That holds for every tool that takes a key: a link or a wait the
+first run made is still answered as made, an unlink or a stop waiting it carried out is
+still answered as done, and a command it sent is not sent twice, even if someone changed
+the link or the wait in between.
 
 ## Pull requests
 

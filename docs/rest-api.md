@@ -201,10 +201,16 @@ turns exist only when the optional [GitHub wake](./github.md) is deployed.
 - **A call that died.** The API function ends after 29 seconds, so a key taken more
   than 35 seconds ago belongs to a call that is dead. A retry then takes the key
   over and finishes what the first call began under the same session, turn and
-  command ids, so a launch, a prompt or a delete that died after it wrote its rows,
-  or after it sent its command, still has one effect. The other keyed writes (config, cancel, permission answers, links and waits)
-  do not keep ids yet: after a death their retry runs the call again (issue
-  `z6v7avz8`). A call that fails (an error,
+  command ids, so a launch, a prompt, a delete, a config change, a cancel or a
+  permission answer that died after it wrote its rows, or after it sent its command,
+  still has one effect: the command is sent again under the same id, which the
+  command queue drops for five minutes and the bridge drops after that. A link, an
+  unlink, a wait and a stop-waiting write their row, event and a record of the
+  answer in one transaction, so the retry of one that died after the write answers
+  what the first call answered (`201` for a link or wait made, `204` for a removal)
+  and writes nothing more, whatever a webhook, the sweep or another caller did to the
+  row since. A link or wait that existed when the first call came (answered `200`) is
+  answered from the row as it is at the retry. A call that fails (an error,
   or an answer outside 2xx) gives the key up at once, and its retry runs again with
   new ids.
 - Writes enqueue a command and return **202**; reads are served from DynamoDB.
