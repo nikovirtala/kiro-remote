@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAPMXDC78YV7W2EVD32RT81N
+subject: x8b4jp7c
+type: closed
+at: 2026-12-25T13:05:46Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Browser run: packages/mcp/test/browser/session-page.test.ts runs the page in basic-host against fixture answers (running, completed, failed, GitHub-started, deleted, not found, failed read). Screenshots of running, completed, failed, GitHub-started and deleted, wide and phone-sized, light and dark, are attached to the pull request. Schedule: src/view/schedule.test.ts and follower.test.ts run every row of design 5.4 on a fake clock, off screen and the stop after an hour included. Text: a title, steps, texts and reasons with HTML, a link, a script and a 400-letter word show as text in the browser test; src/view/page.test.ts forbids innerHTML and the like in the sources and any request in the built file, and the browser test counts zero requests from the card. Size: 252357 bytes raw, 69764 gzip, in the pull request."
+data:
+  resolution: done

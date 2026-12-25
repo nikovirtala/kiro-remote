@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Kiro session</title>
+<style>
+/*STYLE*/
+</style>
+</head>
+<body>
+<main class="card" aria-label="Kiro session">
+  <header class="head">
+    <h1 id="title" class="title">Kiro session</h1>
+    <p class="meta"><span id="status" class="status" hidden></span><span id="repos" class="repos" hidden></span></p>
+    <ul id="pulls" class="pulls" aria-label="Pull requests" hidden></ul>
+  </header>
+  <p id="notice" class="notice" role="status" hidden></p>
+  <div id="logbox" class="logbox">
+    <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: a log that scrolls must be reachable by keyboard -->
+    <div id="log" class="log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Session activity" tabindex="0"></div>
+    <button id="jump" class="jump" type="button" hidden>New activity below</button>
+  </div>
+  <!-- What a person can do in the session (phase 2: a follow-up, pull requests; phase 3: delete) goes here, between the log and the footer. -->
+  <footer class="foot">
+    <span id="fresh" class="fresh">Opening&hellip;</span>
+    <span id="earlier" class="earlier" hidden></span>
+    <button id="refresh" class="btn" type="button">Refresh</button>
+  </footer>
+</main>
+<script>
+/*SCRIPT*/
+</script>
+</body>
+</html>
