@@ -1,6 +1,6 @@
 # Design document: Session views in the conversation
 
-Status: draft, 2026-12-23. Two questions are open, and both are experiments that come before any building (section 10).
+Status: draft, 2026-12-25. An experiment in Claude's desktop app showed that the view is worth building. Two smaller questions are open (section 10).
 
 ## 1. Context and scope
 
@@ -92,7 +92,22 @@ sequenceDiagram
     H->>M: the sentence, as the person's message
 ```
 
-**The weakest part** is what the host does, because none of it has been observed yet. If Claude does not declare MCP Apps where `tools/list` can see it, nobody gets the view (Q-1). If it asks the person before each call that the view makes, or adds the results to the model's context, following a turn is worse than today, and if it asks at each action, every click is two (Q-2). One throwaway view on a small server of its own answers both, and it comes before anything else is built.
+**The weakest part** is what the host does, because the design cannot decide it. In Claude's desktop app it does what the design needs: it declares MCP Apps on `tools/list`, asks before none of the view's calls, and keeps their results out of the model's context. That was one run of one app on one day. Claude on the web and on the phone were not tried, and an update can change any of it. What would prove the design wrong is a host that asks at each read, and the view then stops being useful there.
+
+**What the experiment showed** (2026-12-25, [#54](https://github.com/nikovirtala/kiro-remote/pull/54)):
+
+| What was tried                                   | Result                                                                                      |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| Reads every 3 seconds, writes, a tool marked destructive | No approval was asked for any of them                                               |
+| Results of the view's reads and writes           | Not reported by the model                                                                   |
+| The result that opened the view                  | The model reported the text block, and neither `structuredContent` nor `_meta`              |
+| Tools marked `["app"]`                           | Not offered to the model                                                                    |
+| A tool that answers with a task if it can        | Answered at once: the view's request did not declare Tasks                                  |
+| The card scrolled out of sight                   | It noticed each time, and no call reached the server meanwhile                              |
+| Leaving the conversation during a call           | The call finished. The view was loaded anew on return and went on from the server's state   |
+| A message sent by the view (**Discuss in chat**) | Asked once for the note and the message, then the model acted by itself                      |
+
+What the model reports is its own account, so "not reported" is strong evidence and no proof. Not tried: the web, the phone, and an approval that comes late.
 
 ## 5. Detailed design
 
@@ -124,7 +139,7 @@ The server declares the extension as well, since a client uses an extension only
 
 The four rows were checked on SDK 2.5.0, and the two over `/mcp` again on 2.6.0. The place to look differs: the request's envelope in the first two, the server's record of `initialize` in the last.
 
-The third row is a real loss: a host that supports MCP Apps but still speaks the old protocol to `/mcp` gets no view. Listing the tools for everyone (A7) or remembering the client in a session id (A8) would reach it. Whether that is needed depends on Q-1.
+The third row is a real loss: a host that supports MCP Apps but still speaks the old protocol to `/mcp` gets no view. Listing the tools for everyone (A7) or remembering the client in a session id (A8) would reach it. Claude does not need it: every `tools/list` it sent in the experiment was 2026-07-28 and declared MCP Apps.
 
 Today both protocol eras return the same tools, and `docs/mcp.md` says so. This design ends that. The page itself is left out of `resources/list`, which the specification allows, so that list stays the same too. The SDK lists every resource registered with it, so the page is answered by a handler of our own in front of the one for the skills' files.
 
@@ -213,7 +228,7 @@ Nothing else goes in it: no title, no text, no PR name. The host adds the messag
 
 **Why three new tools.** `kiro_send_prompt`, `kiro_delete_session` and `kiro_wait_for_pull_request` answer with a task when the client declares Tasks, as Claude does. A task ends when the work does: a turn, a delete, a wait of up to seven days. The host makes the view's calls, so the view would get its answer only then, and the card shows the work anyway. The three view tools run the same code and always answer at once. The other three never answer with a task, so the view calls them as they are.
 
-They take the input of their namesakes, except that `kiro_view_send_prompt` has no `whenBusy` and always queues. They carry the same annotations, so a host that asks before destructive tools asks before a delete. A login without the scope for an action gets a refusal, and the card shows it. So does a wait on a deployment without the GitHub feature. A link is accepted there and wakes nothing, so the view reads `kiro_capabilities` once, when it opens, and hides the pull request fields when the feature is off.
+They take the input of their namesakes, except that `kiro_view_send_prompt` has no `whenBusy` and always queues. They carry the same annotations, so a host can ask before a destructive one. Claude's desktop app did not, so the second click on a delete is the only thing between a slip and a lost session. A login without the scope for an action gets a refusal, and the card shows it. So does a wait on a deployment without the GitHub feature. A link is accepted there and wakes nothing, so the view reads `kiro_capabilities` once, when it opens, and hides the pull request fields when the feature is off.
 
 **A follow-up** runs now on an idle session and after the running turn on a busy one. Accepted does not mean that it will run: the session may be deleted first. The card keeps the full text until its turn starts, and offers it again, with the reason, if the prompt fails in the queue. There is no text box on a session that failed, nor on the card from which it was just deleted.
 
@@ -221,11 +236,11 @@ They take the input of their namesakes, except that `kiro_view_send_prompt` has 
 
 **One click, one effect.** Each click gets an idempotency key of its own, and a retry of that click uses the same one. Today that is not enough: the server stores a key when the call has finished, so a retry that overlaps the first call runs as well (issue `s2e11hq8`). The view's actions wait for that fix. If it answers an overlapping retry with "still running", the card stays at "not confirmed" and does not show a refusal.
 
-**When the answer is lost,** the card says "not confirmed", locks the text and offers **Try again**, with the same key and text, and **Discard**, which says that it may have been sent. The view gives a call 5 minutes, since a host may first ask the person.
+**When the answer is lost,** the card says "not confirmed", locks the text and offers **Try again**, with the same key and text, and **Discard**, which says that it may have been sent. The view gives a call 5 minutes, since a host may first ask the person. Claude's desktop app never did, so how it treats a late approval is not known.
 
-**When the view goes away.** A host may remove a view at any time, and what it held in memory goes with it: typed text, the key of a call under way, the list of actions for the note. An action that has reached the server is not lost. One that the host still held back, for instance to ask the person, may be. When the card opens again it shows queued and recent prompts from the server, so the person sees whether a follow-up arrived. A delete under way shows too. The first note of the new view replaces the last one of the old. The draft specification lets a host keep a view's state. The view uses that where it is offered and does not depend on it.
+**When the view goes away.** A host may remove a view at any time, and what it held in memory goes with it: typed text, the key of a call under way, the list of actions for the note. An action that has reached the server is not lost. One that the host still held back, for instance to ask the person, may be. When the card opens again it shows queued and recent prompts from the server, so the person sees whether a follow-up arrived. A delete under way shows too. The first note of the new view replaces the last one of the old. The draft specification lets a host keep a view's state. The view uses that where it is offered and does not depend on it. Claude's desktop app does not offer it, and it loads the view anew each time the person comes back to the conversation, so this is the ordinary case and not a rare one.
 
-**Telling the model.** After an action the view sends a note with `ui/update-model-context`, which starts no turn. The model gets it with the person's next message:
+**Telling the model.** After an action the view sends a note with `ui/update-model-context`, which starts no turn. By the specification the model gets it with the next message, though in the experiment it did not report it (Q-5):
 
 > In the Kiro sessions view, the person: sent a follow-up to session `<session id>` (turn `<turn id>`); asked to delete session `<session id>`.
 
@@ -372,8 +387,8 @@ It loads nothing from the network and declares no outside address, so the host's
 | A4. A web page on kiro-remote's own host                 | Works with any client and on any screen, and could notify                          | It needs a browser session next to the OAuth facade, and the person leaves the conversation. Worth its own design if G1 matters outside Claude                           |
 | A5. Put a summary in `kiro_get_session` and let the model tell it | Works in every client                                                     | Costs a model turn for every look, which is what G1 is against                                                                                                           |
 | A6. A read-only view                                     | A bug in the view cannot change a session, and three tools fewer                   | It leaves the detour through the model for everything the person wants to say or do. The first draft proposed it, and it was judged too little to be useful               |
-| A7. List the tools for every client                      | Also reaches hosts on the 2025 protocol                                            | Every agent pays for a tool that opens nothing (5.2). The simpler fallback if Q-1 comes out badly                                                                       |
-| A8. Remember a 2025 client in a signed session id        | Reaches those hosts and spares every other client                                  | `/mcp` has no sessions today, and the SDK's stateless handling may not allow one. Untested. The other fallback for Q-1                                                    |
+| A7. List the tools for every client                      | Also reaches hosts on the 2025 protocol                                            | Every agent pays for a tool that opens nothing (5.2). The simpler fallback for such a host                                                                       |
+| A8. Remember a 2025 client in a signed session id        | Reaches those hosts and spares every other client                                  | `/mcp` has no sessions today, and the SDK's stateless handling may not allow one. Untested. The other fallback for such a host                                                    |
 | A9. Let the view use `kiro_send_prompt` and `kiro_delete_session` | No new action tools                                                       | With Tasks they answer when the work is over, so a button hangs for a turn (5.5)                                                                                         |
 
 ## 9. Cross-cutting concerns
@@ -387,12 +402,17 @@ It loads nothing from the network and declares no outside address, so the host's
 
 ## 10. Open questions
 
-- **Q-1.** Does Claude (web, desktop, iOS) declare MCP Apps where `tools/list` over `/mcp` can see it? Recommendation: ask with the experiment of Q-2, whose server logs the protocol era, the client's name and the names of its extensions on `initialize`, `server/discover` and `tools/list`. All three are needed to tell a host without MCP Apps from one that supports it on the 2025 protocol. If only the latter is found, choose between A7, A8 and waiting. Decided by the result, then the owner.
-- **Q-2.** Does Claude ask before the calls a view makes, does it add their results to the model's context, and does the model get the note? What happens when the person takes more than a minute to approve, or the card goes away before they do? Recommendation: a throwaway view on a server that has nothing to do with kiro-remote, run locally and reached through a temporary tunnel, so nothing is deployed and no session is at stake. It calls trivial tools marked `["app"]` (a read, a write and one marked destructive), a read and a write that the model sees too, and one that answers with a task, and it sends a note. A host may treat these differently. It comes before anything else is written. If it asks before reads, or adds what they return to the context, stop: G1 is not reachable. If it asks only before writes and cannot be told to remember the answer, decide again whether the actions are worth two clicks. Decided by the result, then the owner.
+- **Q-5.** Does the note reach the model? In the experiment the host did not refuse it, and the message that the view sent after it did reach the model, but the model did not report the note. A message that the person types may differ. Recommendation: ask in the same conversation, by typing, which marked words the model sees. If the note is not among them, keep sending it, since it costs nothing, and don't count on it: goal G7 then rests on the model reading the session before it acts, which shows queued prompts, links and a deleted session. Decided by the result, then the owner.
+- **Q-6.** Are the three action tools of section 5.5 needed? They exist because a tool that answers with a task would keep a button waiting. In the experiment the view's calls did not declare Tasks, although the model's calls in the same conversation did, so `kiro_send_prompt` would have answered the view at once. Recommendation: drop the three, and let the view call the tools that exist, with `whenBusy: "queue"`. That is A9, with three tools fewer to build and keep alike. The risk is a host that declares Tasks for a view's calls too. There the button would wait, but the card reads the session meanwhile and shows the effect. Decided by the owner.
+
+Answered on 2026-12-25, by the experiment ([#54](https://github.com/nikovirtala/kiro-remote/pull/54)) in Claude's desktop app:
+
+- **Q-1.** Does Claude declare MCP Apps where `tools/list` over `/mcp` can see it? Yes. Every `tools/list` was 2026-07-28 and declared it, under each of the three names that Claude used. A 2025 client that asked only `initialize`, without the declaration, also came from Anthropic and never listed the tools.
+- **Q-2.** Does Claude ask before the calls a view makes, and does it add their results to the model's context? No to both, as section 4 shows.
 
 Answered on 2026-12-23:
 
 - **Q-3.** Is a read-only first version right? No. The view gets the actions of section 5.5.
 - **Q-4.** Is a new tool right, rather than a card on the tools that exist? Yes, `kiro_show_sessions`.
 
-Once the experiments are done, the design's decisions go into ADRs: the new tool and its view, the actions and their own tools, tools listed by what the client declares, and `@modelcontextprotocol/ext-apps` as a dependency.
+When the design is accepted, its decisions go into ADRs: the new tool and its view, the actions, tools listed by what the client declares, and `@modelcontextprotocol/ext-apps` as a dependency.
