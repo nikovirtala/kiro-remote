@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARP9FJPS948QAKJJED6RJCY
+subject: n76qs6m8
+type: commented
+at: 2026-12-26T08:08:19Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "Seen on real sessions on 2026-12-26: on three sessions with 744 to 1,432 events, a wait from `after: 0` with `types` turn.completed and turn.failed answered empty with cursor 0, although each log holds a turn.completed near its end. That is the call the skill kiro-remote-sessions suggests for waiting without reading the text, so an agent without Tasks that waits that way never sees such a turn end."
