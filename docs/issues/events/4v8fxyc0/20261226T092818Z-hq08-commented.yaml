@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARTVYJ6E48EWFB0WZHKHQ08
+subject: 4v8fxyc0
+type: commented
+at: 2026-12-26T09:28:18Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "Open from 2.1 (PR 82): what the bridge's role gets from GetSecretValue for a key secret that does not exist is not settled. The grant is on kiro-remote/kiro-api-key/* and the reader asks by name. If it answers ResourceNotFoundException, the reader says reason no_key and DL-19 applies at once. If it answers AccessDeniedException, the reader says unreadable, as it must for any access denied, and a login that never had a key is retried under DL-20 until the 24 hours are over and the record closes as unconfirmed: the outcome is the same, 24 hours later, with about 100 attempts that ask no Kiro call (no key, no call). 2.2 must not assume that a missing key is no_key at once. Looked for the answer by reading: the bridge's log groups (consumer and catch-up Lambdas since 2026-11-10 and 2026-11-13, and the four older bridge log groups) hold no kiro_key_unavailable log line at all, before or after 2.1, so no login without a key has reached the bridge and nothing can be read. It will show at the first one: the line's cause is ResourceNotFoundException or AccessDeniedException. Scheduled for deletion: the reader matches 'was marked for deletion' in the message of InvalidRequestException. AWS's own metric filter for that case matches the CloudTrail errorMessage of GetSecretValue with '*secret because it was marked for deletion*' (https://docs.aws.amazon.com/secretsmanager/latest/userguide/monitoring_cloudwatch_deleted-secrets.html), so the message is AWS's own wording and the pattern is contained in it. Other sources of the message: the AWS Emulator 1.0.1397, and public reports (hashicorp/terraform-provider-aws#23998, re:Post)."

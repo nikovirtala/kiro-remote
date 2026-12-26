@@ -7,7 +7,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
+import {
+  InvalidRequestException,
+  ResourceNotFoundException,
+  type SecretsManagerClient,
+  SecretsManagerServiceException,
+} from "@aws-sdk/client-secrets-manager";
 import type { Command } from "@nikovirtala/kiro-remote-core";
 import { sessionItem } from "@nikovirtala/kiro-remote-core/testing";
 import { describe, expect, test } from "vitest";
@@ -39,6 +44,36 @@ const GONE = {
   onLoad: { error: { code: -32000, message: `Session '${CLOUD_ID}' not found` } },
 };
 
+const SCHEDULED_MESSAGE =
+  "You can't perform this operation on the secret because it was marked for deletion.";
+
+/**
+ * The error that the SDK throws for `name`: its own class where it has one, and its generic
+ * service exception (what it makes of any other name on the wire) where it has none.
+ */
+function sdkError(name: string): Error {
+  const $metadata = {};
+  switch (name) {
+    case "ResourceNotFoundException":
+      return new ResourceNotFoundException({
+        message: "Secrets Manager can't find the specified secret.",
+        $metadata,
+      });
+    case "InvalidRequestException":
+      return new InvalidRequestException({ message: SCHEDULED_MESSAGE, $metadata });
+    case "TimeoutError":
+      // What the SDK's HTTP handler throws when a request takes too long: a plain Error.
+      return Object.assign(new Error("Connection timed out after 1000 ms"), { name });
+    default:
+      return new SecretsManagerServiceException({
+        name,
+        $fault: "client",
+        message: "no",
+        $metadata,
+      });
+  }
+}
+
 /** Secrets Manager with the keys in `stored`; `fail` makes every read fail with that error. */
 function secretsManager(stored: Record<string, string>) {
   const state = {
@@ -55,7 +90,7 @@ function secretsManager(stored: Record<string, string>) {
       await state.onRead();
       const value = state.stored[id.replace("kiro-remote/kiro-api-key/", "")];
       if (state.fail || value === undefined) {
-        throw Object.assign(new Error("no"), { name: state.fail ?? "ResourceNotFoundException" });
+        throw sdkError(state.fail ?? "ResourceNotFoundException");
       }
       return { SecretString: value };
     },
@@ -144,12 +179,21 @@ describe("every engine of a session has the key of the login that launched it", 
   });
 });
 
+/** The reason that the log line names, which no caller reads yet: 2.2 will. */
+const reasonsLogged = (w: { secrets: { logs: string[] } }) =>
+  w.secrets.logs
+    .map((l) => JSON.parse(l) as { message?: string; reason?: string })
+    .filter((l) => l.message === "kiro_key_unavailable")
+    .map((l) => l.reason);
+
 describe.each([
-  ["there is no key", {}, null],
-  ["the key is empty", { [WORK]: "" }, null],
-  ["the secret was deleted", { [WORK]: "ksk_of_work" }, "InvalidRequestException"],
-  ["Secrets Manager does not answer", { [WORK]: "ksk_of_work" }, "TimeoutError"],
-])("nothing runs when %s", (_what, own, fail) => {
+  ["there is no key", {}, null, "no_key"],
+  ["the key is empty", { [WORK]: "" }, null, "no_key"],
+  ["the secret was deleted", { [WORK]: "ksk_of_work" }, "InvalidRequestException", "no_key"],
+  ["Secrets Manager does not answer", { [WORK]: "ksk_of_work" }, "TimeoutError", "unreadable"],
+  ["Secrets Manager throttles", { [WORK]: "ksk_of_work" }, "ThrottlingException", "unreadable"],
+  ["access is denied", { [WORK]: "ksk_of_work" }, "AccessDeniedException", "unreadable"],
+])("nothing runs when %s", (_what, own, fail, reason) => {
   const without = async (scenarios: unknown[], session: Record<string, unknown>) => {
     const w = await deployed(scenarios, session, { ...own, [HOBBY]: "ksk_of_hobby" });
     w.secrets.fail = fail;
@@ -162,6 +206,7 @@ describe.each([
     expect(w.specs).toEqual([]);
     expect((await w.repo.getSession(SID))?.status).toBe("failed");
     expect(JSON.stringify(await w.events())).toContain(MISSING);
+    expect(reasonsLogged(w)).toEqual([reason]);
   });
 
   test("a follow-up fails its turn, says why, and the session stays", async () => {
@@ -174,6 +219,7 @@ describe.each([
     expect(JSON.stringify(failed)).toContain(MISSING);
     expect((await w.repo.getSession(SID))?.status).toBe("idle");
     expect(w.secrets.reads).not.toContain(`kiro-remote/kiro-api-key/${HOBBY}`);
+    expect(reasonsLogged(w)).toEqual([reason]);
   });
 
   test("a catch-up leaves the turn running for its next round", async () => {
@@ -184,6 +230,7 @@ describe.each([
     const [msg] = w.scheduler.scheduled as [NonNullable<(typeof w.scheduler.scheduled)[0]>];
     expect(await w.consumer.catchUpOnce(msg)).toMatchObject({ state: "load_failed" });
     expect((await w.repo.getSession(SID))?.status).toBe("running");
+    expect(reasonsLogged(w)).toEqual([reason]);
     w.secrets.stored = { [WORK]: "ksk_of_work" };
     w.secrets.fail = null;
     expect(await w.consumer.catchUpOnce(msg)).toMatchObject({ state: "completed" });
@@ -194,6 +241,7 @@ describe.each([
     await w.send(command("reconcile"));
     expect(w.specs).toEqual([]);
     expect((await w.repo.getSession(SID))?.status).toBe("idle");
+    expect(reasonsLogged(w)).toEqual([reason]);
   });
 
   test("a delete closes the record", async () => {
@@ -201,6 +249,7 @@ describe.each([
     await w.send(command("delete"));
     expect(w.specs).toEqual([]);
     expect((await w.repo.getSession(SID))?.status).toBe("deleted");
+    expect(reasonsLogged(w)).toEqual([reason]);
   });
 });
 
