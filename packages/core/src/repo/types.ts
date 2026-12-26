@@ -41,6 +41,15 @@ export interface SessionMetaItem {
    */
   closeAfterQueue?: boolean;
   /**
+   * With `closeAfterQueue`: the turn the owed close was decided after, written in the same write as
+   * the flag by {@link Repository.markCloseOwed} and removed with it by
+   * {@link Repository.takeOwedClose}. The settle that decides again sends it as `sinceTurnId`, so
+   * the harvest takes every turn since that one. A second close put off while one is owed keeps the
+   * first (the earliest, so the widest harvest). Absent on a flag from before this field: the
+   * decision is then asked as it was, for the turn that settled alone.
+   */
+  closeAfterTurnId?: string;
+  /**
    * Why the session is `deleted`, when not because its owner deleted it: `external` means Kiro said
    * the session no longer exists (deleted in the Kiro Web console, for instance) and kiro-remote
    * closed its own record. Absent: deleted by the owner, or not deleted.

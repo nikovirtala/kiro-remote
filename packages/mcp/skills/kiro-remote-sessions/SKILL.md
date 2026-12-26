@@ -164,7 +164,9 @@ session's `not found` after the merge is expected (see
 [pull requests](references/pull-requests.md#what-wakes-the-session)).
 `closesOnMerge` is an expectation, not a promise: the session stays when the
 post-merge turn fails, when prompts are still queued (the close waits for the
-queue), or when a PR is still open after the merge. If `autoCloseOnMerge` is `off`
+queue), when a turn is running (a prompt you send after the merge is never cut off
+by the close: the close waits for that turn and is decided again after it), or when
+a PR is still open after the merge, also one that a later turn opened. If `autoCloseOnMerge` is `off`
 or `server.github.enabled` is `false`, nothing deletes sessions for you.
 
 Delete a session yourself only when:

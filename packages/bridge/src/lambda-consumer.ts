@@ -51,7 +51,7 @@
  * not idle. Every settle drains again, so prompts run one at a time, in order,
  * once. A prompt that cannot run fails visibly (turn.failed on the event log,
  * prompt.failed on the change feed). An automatic close (a `delete` command
- * from the webhook) is refused while prompts are queued and owed (META
+ * from the webhook) is put off while prompts are queued and owed (META
  * `closeAfterQueue`); a delete from the caller first fails each of them.
  *
  * WAKE TURNS (GitHub, and any later producer)
@@ -90,6 +90,15 @@
  * work goes on. A launch whose write of the first turn is refused for the mark (it landed while
  * `session/new` ran) stores the Kiro id alone and leaves that Kiro session to the delete command, or
  * deletes it itself when that write fails too ({@link LambdaConsumer.keepKiroSessionForDelete}).
+ *
+ * AN AUTOMATIC CLOSE (design 5.4, {@link LambdaConsumer.carryOutClose})
+ * A `delete` command with source `webhook` names the turn it was decided after (`afterTurnId`) and
+ * does not end a turn. It writes the mark only when the session is idle, that turn is still the
+ * last one and no prompt is queued (the first two are conditions of the write itself). A turn that
+ * runs or a queued prompt puts it off (`closeAfterQueue`, written while the session is still in
+ * the status that was found, and not over a mark); the settle of that turn decides again. A later
+ * turn that has ended sends the decision to the GitHub consumer again, for the last turn. The
+ * pending wakes are dropped when the close is carried out (`auto_closed`), not before.
  *
  * OUTCOME HANDLING
  *  - An {@link UnsupportedCloudOperationError} is PERMANENT: log a warning,
@@ -171,6 +180,13 @@ export const DETACH_MARGIN_MS = 90_000;
  * succeed (DL-6 asks for 5 seconds).
  */
 export const MARK_POLL_MS = 2_000;
+
+/**
+ * How often an automatic close looks again when the session changed under it (a turn that ended
+ * between the refusal of the mark and the put-off). Each round follows a change that a turn made,
+ * so a few suffice; then the command fails and comes back.
+ */
+const CLOSE_ROUNDS = 5;
 
 /**
  * The timers the race of a turn uses: the detach timer and the read of the mark. A test replaces
@@ -717,10 +733,14 @@ export class LambdaConsumer {
         log.info("set_config_noop_cloud");
         return;
       case "delete": {
-        const marked = await this.markForDelete(command.sessionId, command.source);
-        if (await this.queueAllowsDelete(command.sessionId, command.source, marked)) {
-          await this.markDeleted(command.sessionId, command.source ?? "rest");
+        if (command.source === "webhook") {
+          // An automatic close: carried out only for the turn it was decided after (design 5.4).
+          await this.carryOutClose(command);
+          return;
         }
+        await this.markForDelete(command.sessionId);
+        await this.failQueuedPromptsForDelete(command.sessionId, command.source);
+        await this.markDeleted(command.sessionId, command.source ?? "rest");
         return;
       }
       case "reconcileAll":
@@ -1800,7 +1820,9 @@ export class LambdaConsumer {
     // swallowed: the command is delivered again.
     await this.endInterruptedTurn(rt, await this.repo.getSession(id));
     this.forget(id, kiroSessionId);
-    await this.settler.dropPending(id, reason);
+    // An automatic close drops the wakes with its own reason (`auto_closed`): they are dropped here,
+    // where it is carried out, and not where it was decided (DL-16).
+    await this.settler.dropPending(id, source === "webhook" ? "auto_closed" : reason);
     // No wait outlives its session: each goes with its own wait.removed event (docs/github.md). A
     // failure here must not fail the deletion: the scheduled sweep removes the waits of a deleted
     // session on its next run.
@@ -1942,70 +1964,29 @@ export class LambdaConsumer {
   }
 
   /**
-   * Whether the session is marked as being deleted, for a delete command that has just been taken.
-   * A caller's delete writes the mark when it is missing (once, by the repository: a second delivery
-   * and a deleted session leave it alone), before anything asks Kiro. A write that fails must not
-   * stop the delete, so it is logged and the delete goes on, not known to be marked. An automatic
-   * close (source `webhook`) writes no mark here (task 1.5) and only looks for one.
+   * A caller's delete writes the mark when it is missing (once, by the repository: a second
+   * delivery and a deleted session leave it alone), before anything asks Kiro. A write that fails
+   * must not stop the delete, so it is logged and the delete goes on. (An automatic close is
+   * different: it does not go on without knowing, see {@link carryOutClose}.)
    */
-  private async markForDelete(id: string, source: FeedSource | undefined): Promise<boolean> {
-    if (source === "webhook") {
-      // A failed read counts as "not known to be marked" here too, and is logged. Nothing looks
-      // again, so the put-off in {@link queueAllowsDelete} checks the item it writes over.
-      return (
-        (await this.readMark(id, (err) =>
-          this.logger.warn("mark_read_failed", { sessionId: id, error: String(err) }),
-        )) !== null
-      );
-    }
+  private async markForDelete(id: string): Promise<void> {
     try {
-      return (await this.repo.markDeleteRequested(id)).deleteRequestedAt !== null;
+      await this.repo.markDeleteRequested(id);
     } catch (err) {
       this.logger.warn("delete_mark_write_failed", { sessionId: id, error: String(err) });
-      return false;
     }
   }
 
   /**
-   * Whether a delete may go ahead while prompts are queued. A delete from the caller goes ahead
-   * after it has failed each queued prompt (visibly, reason `session_deleted`), and so does any
-   * delete that finds the mark (`marked`). An automatic close (source `webhook`) without the mark
-   * does not go ahead: the session stays, the close is owed until the queue is empty (META
-   * `closeAfterQueue`), and the queue is drained (task 1.5 changes this rule).
+   * A delete goes ahead while prompts are queued, after it has failed each of them (visibly,
+   * reason `session_deleted`): a caller's delete, an automatic close once its mark is written or
+   * found, and any delete that finds the mark (DL-5). A close that has not written the mark never
+   * gets here with a prompt queued: it is put off first ({@link carryOutClose}).
    */
-  private async queueAllowsDelete(
-    id: string,
-    source: FeedSource | undefined,
-    marked: boolean,
-  ): Promise<boolean> {
+  private async failQueuedPromptsForDelete(id: string, source: FeedSource | undefined) {
     const open = await openQueuedPrompts({ repo: this.repo }, id);
     if (open.length === 0) {
-      return true;
-    }
-    // A delete that finds the mark is never put off, whatever its source (DL-5): the session is
-    // being deleted already, and a close that waited for the queue would leave nothing to end it.
-    //
-    // The look for the mark can miss it: a read that failed counts as "not known to be marked", and
-    // a mark can land after the look. So the put-off itself knows: the write returns the item it
-    // wrote over, and when that carries the mark the delete goes ahead.
-    let deferred = false;
-    if (source === "webhook" && !marked) {
-      const { result, before } = await this.repo.patchSession(id, { closeAfterQueue: true });
-      if (result !== "written") {
-        // Deleted (or gone) since the read: nothing is deferred, and the delete finishes as for a
-        // redelivered one.
-        return true;
-      }
-      if (before?.deleteRequestedAt === undefined) {
-        deferred = true;
-      } else {
-        this.logger.info("auto_close_not_deferred_mark_found", { sessionId: id });
-      }
-    }
-    if (deferred) {
-      this.logger.info("auto_close_deferred_queue", { sessionId: id, queued: open.length });
-      await this.settler.drainQueue(id);
-      return false;
+      return;
     }
     const failed = await failOpenQueuedPrompts(this.queueDeps, id, {
       reason: "session_deleted",
@@ -2013,7 +1994,144 @@ export class LambdaConsumer {
     });
     this.logger.info("queued_prompts_failed_on_delete", { sessionId: id, failed });
     this.metrics.count("QueuedPromptsFailed", failed, { reason: "session_deleted" });
-    return true;
+  }
+
+  /**
+   * An automatic close (a `delete` command with source `webhook`), carried out only for the turn
+   * it was decided after (`afterTurnId`; DL-14, DL-15, design 5.4, ADR tdqj4fjt). In order:
+   *
+   *  1. A session that carries the mark is closed whatever its turn did, and a redelivered close
+   *     that finds it asks none of the questions below. The look can fail or be late: every later
+   *     write of this close tells the mark too (a refusal as `already`, a put-off as `marked`).
+   *  2. A prompt is queued: the close is put off (`closeAfterQueue`), and the settle of the last
+   *     queued turn decides again. A prompt that is queued after this look and before the mark
+   *     fails with `session_deleted` once the mark is written (a few milliseconds; the design's
+   *     5.4 accepts it): the mark is written on the status and the turn alone.
+   *  3. The mark is written with two conditions of the write itself: the session is `idle` and
+   *     `afterTurnId` is still its last turn. Written: the close is a delete like any other.
+   *  4. Refused as `not_idle`: a turn runs, followed or detached. The close is put off with
+   *     `closeAfterQueue`, written only while the session is still in the status found. When the
+   *     turn ended in that moment the write is refused (`moved`) and the close looks again; the
+   *     settle of the turn reads the flag otherwise.
+   *  5. Refused as `later_turn`: another turn ran and ended. The decision is asked for again, for
+   *     the session's last turn, with the message that the end of a post-merge turn sends. What
+   *     ends it: the next decision names the turn that is last when it is made, and is refused only
+   *     when yet another turn has started since, so it goes round once for each turn that a person
+   *     or a wake starts, and not otherwise.
+   *
+   * An error of the mark's write is not "not marked": the write may have landed and nothing else
+   * stands behind a close, so the command fails and comes back.
+   */
+  private async carryOutClose(command: Extract<Command, { kind: "delete" }>): Promise<void> {
+    const id = command.sessionId;
+    const afterTurnId = command.afterTurnId;
+    for (let round = 1; round <= CLOSE_ROUNDS; round++) {
+      const markedAt = await this.readMark(id, (err) =>
+        this.logger.warn("mark_read_failed", { sessionId: id, error: String(err) }),
+      );
+      if (markedAt !== null) {
+        await this.finishClose(command);
+        return;
+      }
+      if ((await openQueuedPrompts({ repo: this.repo }, id)).length > 0) {
+        const owed = await this.repo.markCloseOwed(id, { sinceTurnId: afterTurnId });
+        if (owed === "written") {
+          this.closePutOff(id, "prompt_queued", { turnId: afterTurnId ?? null });
+          await this.settler.drainQueue(id);
+          return;
+        }
+        if (owed === "moved") {
+          continue;
+        }
+        if (owed === "marked") {
+          this.logger.info("auto_close_not_deferred_mark_found", { sessionId: id });
+        }
+        await this.finishClose(command);
+        return;
+      }
+      const mark = await this.repo.markDeleteRequested(id, { afterTurnId });
+      switch (mark.result) {
+        case "written":
+        case "already":
+        case "deleted":
+        case "missing":
+          this.logger.info("auto_close_carried_out", {
+            sessionId: id,
+            afterTurnId: afterTurnId ?? null,
+            mark: mark.result,
+          });
+          await this.finishClose(command);
+          return;
+        case "not_idle": {
+          const owed = await this.repo.markCloseOwed(id, {
+            whileStatus: mark.status ?? "running",
+            sinceTurnId: afterTurnId,
+          });
+          if (owed === "written") {
+            this.closePutOff(id, "turn_running", { status: mark.status ?? null });
+            return;
+          }
+          if (owed === "moved") {
+            continue;
+          }
+          await this.finishClose(command);
+          return;
+        }
+        case "later_turn":
+          await this.askForDecisionAgain(id, mark.lastTurnId ?? afterTurnId ?? null, afterTurnId);
+          return;
+      }
+    }
+    // Not decided: the command comes back, and the session is only closed or kept by a decision.
+    throw new Error(`the close of session ${id} found the session changing ${CLOSE_ROUNDS} times`);
+  }
+
+  /** The log line and the metric of a close that is put off, with why. */
+  private closePutOff(
+    id: string,
+    reason: "turn_running" | "prompt_queued",
+    extra: Record<string, unknown>,
+  ): void {
+    this.metrics.count("AutoCloseDeferred", 1, { reason });
+    this.logger.info(
+      reason === "prompt_queued" ? "auto_close_deferred_queue" : "auto_close_deferred_turn",
+      { sessionId: id, reason, ...extra },
+    );
+  }
+
+  /**
+   * A later turn has run and ended since the close was decided: ask the GitHub consumer for the
+   * decision again, for the session's last turn, with the message that the end of a post-merge
+   * turn sends (a harvest with `autoClose`), which also names the turn the close was decided after
+   * (`sinceTurnId`). Its harvest reads every turn since, so a pull request that any of them opened
+   * is linked before the decision, whether or not that turn's own harvest has run yet. Without a GitHub queue nothing can decide and the session stays.
+   */
+  private async askForDecisionAgain(
+    id: string,
+    turnId: string | null,
+    decidedAfter: string | undefined,
+  ): Promise<void> {
+    this.metrics.count("AutoCloseDecidedAgain", 1, { reason: "later_turn" });
+    this.logger.info("auto_close_decided_again", {
+      sessionId: id,
+      reason: "later_turn",
+      decidedAfter: decidedAfter ?? null,
+      lastTurnId: turnId,
+    });
+    if (turnId === null || !(await this.settler.askForDecision(id, turnId, decidedAfter))) {
+      this.logger.warn("auto_close_not_asked_again", { sessionId: id, lastTurnId: turnId });
+    }
+  }
+
+  /**
+   * The close is carried out: the mark is there (written by this close or found), so it is a
+   * delete like any other. A prompt that slipped in fails with `session_deleted`, the Kiro session
+   * is deleted and the record closed, and the pending wakes are dropped with the reason
+   * `auto_closed` (DL-16: only here, where the close is carried out, and not where it was decided).
+   */
+  private async finishClose(command: Extract<Command, { kind: "delete" }>): Promise<void> {
+    await this.failQueuedPromptsForDelete(command.sessionId, command.source);
+    await this.markDeleted(command.sessionId, "webhook");
   }
 
   /* ------------------------ a late finish after a delete ------------------------ */

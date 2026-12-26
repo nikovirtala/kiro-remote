@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAT36PTHZKGC364JEW59QTXR
+subject: zyttczxc
+type: closed
+at: 2026-12-26T21:13:14Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "1. A close that meets a running turn (followed, detached) or a queued prompt is put off with closeAfterQueue and, in the same write, closeAfterTurnId, the turn it was decided after (Repository.markCloseOwed: conditional on the status found and on no mark; a second close keeps the first turn; the settle's own put-off for a post-merge turn with prompts queued stores its turn too). If the turn ended in that moment the close looks again. The settle that ends the turn takes flag and turn together (Repository.takeOwedClose) and asks for the decision once, with that turn as sinceTurnId: a settle whose clear finds nothing owed asks for nothing, unless its own turn asks for the close. 2. The worked example of design section 7 runs in both forms through the real handleQueueMessage and the real bridge consumer: no delete, the decision is made again, and the session stays because a pull request is open. 3. The close names the turn of the message that asked for the decision; a record without lastTurnId and a close without a turn match; the decision asked for again harvests every turn since the turn the close was decided after, from the first event after it that is not its own, so a record written after a later turn ran, or a chain of decisions, does not hide a turn. 4. Pending wakes are dropped where the close is carried out (auto_closed) and stay when it is put off or decided again; a wake that a drain drops between the mark and the end of the delete has session_deleted (docs/github.md says so). 5. A redelivered close that finds the mark goes on, and a close without a turn id, or a record without lastTurnId, still closes an idle session. The four traps: the put-off carries attribute_not_exists(deleteRequestedAt); the refusals are told as already, deleted, not idle, later turn; an error of the mark's write, a decision that cannot be asked again and five rounds without an answer fail the command; an older or missing lastTurnId costs at most one round (72cacs1w for the unseen turn of an old worker). Follow-ups: zh80rs9r, 72cacs1w, p4tbzmx1, dcpyf82p. Rebased on main with 1.3 (89) and the events fix (90). Run on the AWS Emulator 1.0.1401, nothing skipped."
+data:
+  resolution: done

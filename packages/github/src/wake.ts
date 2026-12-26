@@ -262,10 +262,16 @@ function unionChecks(a: readonly FailedCheck[], b: readonly FailedCheck[]): Fail
  * follow-up PR keeps running. A kept session gets the inbox drain the bridge
  * skipped. A session with queued prompts is never closed: the close is owed
  * (META `closeAfterQueue`) and the settle of the last queued turn asks again.
+ *
+ * What is sent is a request, not the close: the delete command names the turn this decision was
+ * made after (`afterTurnId`, the turn of the harvest message), and the bridge carries it out only for
+ * that turn and only when the session is idle with no prompt queued. Pending wakes are dropped
+ * there, when it is carried out, not here.
  */
 export async function autoCloseIfDone(
   deps: WakeDeps,
   sessionId: string,
+  decidedAfterTurnId?: string,
 ): Promise<"closed" | "kept" | "gone"> {
   const session = await deps.repo.getSession(sessionId);
   if (!session || session.status === "deleted") {
@@ -273,8 +279,9 @@ export async function autoCloseIfDone(
   }
   const queued = await openQueuedPrompts(deps, sessionId);
   if (queued.length > 0) {
-    const { result } = await deps.repo.patchSession(sessionId, { closeAfterQueue: true });
-    if (result !== "written") {
+    // The turn this decision was made after goes with the flag, in the same write.
+    const owed = await deps.repo.markCloseOwed(sessionId, { sinceTurnId: decidedAfterTurnId });
+    if (owed !== "written") {
       return "gone";
     }
     deps.logger.info("auto_close_deferred_queue", { sessionId, queued: queued.length });
@@ -289,24 +296,22 @@ export async function autoCloseIfDone(
     await drainAndCount(deps, sessionId);
     return "kept";
   }
-  const pending = await deps.repo.queryInbox(sessionId, { status: "pending" });
-  if (pending.length > 0) {
-    const dropped = await deps.repo.dropInbox(
-      sessionId,
-      pending.map((i) => i.id),
-      "auto_closed",
-    );
-    deps.metrics.count("WakesDropped", dropped, { reason: "auto_closed" });
-  }
+  // The close names the turn this decision was made after: the turn of the message that asked for
+  // it (the turn that settled, or the last turn of a decision asked for again), and not whatever
+  // turn is last now. A turn that began since is then seen by the bridge as a later turn, and the
+  // decision is made again with its pull requests harvested. The bridge carries the close out only
+  // while that is still the last turn (design 5.4), and drops the pending wakes only then (DL-16).
+  // A caller that names no turn gives a close without one, which counts as matching.
   await deps.queue.enqueue({
     kind: "delete",
     sub: session.createdBy,
     sessionId,
     commandId: deps.newId?.() ?? crypto.randomUUID(),
     source: "webhook",
+    ...(decidedAfterTurnId !== undefined ? { afterTurnId: decidedAfterTurnId } : {}),
   });
   deps.metrics.count("AutoClosed", 1);
-  deps.logger.info("auto_close_on_merge", { sessionId });
+  deps.logger.info("auto_close_on_merge", { sessionId, afterTurnId: decidedAfterTurnId ?? null });
   return "closed";
 }
 

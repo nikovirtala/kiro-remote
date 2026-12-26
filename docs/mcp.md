@@ -395,7 +395,10 @@ rejection.
 session with queued prompts is never deleted or closed automatically: when
 `GITHUB_AUTO_CLOSE_ON_MERGE` is on and a post-merge turn finishes while prompts
 are queued, the close waits and is decided again after the last queued prompt
-has run (it is still skipped if a linked PR is open).
+has run (it is still skipped if a linked PR is open). An automatic close never ends a
+running turn either: it is carried out only for the turn it was decided after, put off while
+a turn runs, and decided again after a later turn has ended
+([how](./github.md#a-close-is-carried-out-for-the-turn-it-was-decided-after)).
 
 **A delete ends the turn that is running, and nothing undoes it.** When a session is deleted
 while a turn is running (a turn that detached and is followed by its catch-up, say), the turn

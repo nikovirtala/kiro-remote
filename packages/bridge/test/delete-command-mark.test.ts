@@ -399,10 +399,12 @@ for (const [name, make, enabled] of backends) {
           sentAs: "queue",
           claimed: true,
         });
-        // The look (the first read) finds no mark; the second read is the put-off's own.
-        let reads = 0;
+        // The look finds no mark; the mark lands just before the put-off's own write, which carries
+        // the condition that there is none and is refused.
         b.client.interleave(
-          (n, input) => metaRead(n, input) && ++reads === 2,
+          (n, input) =>
+            n === "UpdateCommand" &&
+            (input.ExpressionAttributeValues as Record<string, unknown>)[":owed"] === true,
           async () => {
             await b.other.markDeleteRequested(w.id);
           },
@@ -413,6 +415,7 @@ for (const [name, make, enabled] of backends) {
         expect(w.said("auto_close_not_deferred_mark_found")).toHaveLength(1);
         expect(w.said("auto_close_deferred_queue")).toEqual([]);
         expect((await b.repo.getSession(w.id))?.status).toBe("deleted");
+        expect((await b.repo.getSession(w.id))?.closeAfterQueue).not.toBe(true);
         expect(await b.repo.getQueuedPrompt(w.id, "t-queued")).toMatchObject({ status: "failed" });
       });
 
@@ -435,16 +438,15 @@ for (const [name, make, enabled] of backends) {
         expect(w.said("auto_close_deferred_queue")).toHaveLength(1);
       });
 
-      test("a delete with source webhook writes no mark of its own", async () => {
+      test("an automatic close writes the mark itself, on its conditions, before it deletes", async () => {
         const w = await idle();
 
         await w.send(del("webhook"), "m-close");
 
         const s = await b.repo.getSession(w.id);
         expect(s?.status).toBe("deleted");
-        expect(s?.deleteRequestedAt).toBeUndefined();
-        // A session that was deleted without a mark counts nowhere.
-        expect(w.sink.names()).not.toContain("TimeToDeleted");
+        expect(s?.deleteRequestedAt).toBeDefined();
+        expect(w.sink.data.filter((d) => d.name === "TimeToDeleted")).toHaveLength(1);
       });
     });
 

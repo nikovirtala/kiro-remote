@@ -337,9 +337,9 @@ describe("harvestTurn", () => {
       expect(w.commands.commands.filter((c) => c.kind === "prompt")).toHaveLength(1);
     });
 
-    it("deletes the session when no linked PR is still open, dropping what is pending", async () => {
+    it("asks for the close of the turn it was decided after, and drops nothing that is pending", async () => {
       const w = world();
-      w.seedSession(SESSION, { repos: ["octo/repo"] }); // no events: nothing new to harvest
+      w.seedSession(SESSION, { repos: ["octo/repo"], lastTurnId: "T1" }); // no events: nothing new to harvest
       await mergedLink(w, 3);
       await pendingItem(w);
       const { handleQueueMessage } = await import("../src/consumer.ts");
@@ -352,13 +352,246 @@ describe("harvestTurn", () => {
           sessionId: SESSION,
           commandId: expect.any(String),
           source: "webhook",
+          afterTurnId: "T1",
         },
       ]);
-      expect((await w.repo.queryInbox(SESSION))[0]).toMatchObject({
-        status: "dropped",
-        dropReason: "auto_closed",
-      });
+      // The wakes are dropped where the close is carried out (the bridge), not where it is decided.
+      expect((await w.repo.queryInbox(SESSION))[0]).toMatchObject({ status: "pending" });
+      expect(w.metrics.sum("WakesDropped", { reason: "auto_closed" })).toBe(0);
       expect(w.metrics.sum("AutoClosed")).toBe(1);
+    });
+
+    it("names the turn of the message even when the record has no lastTurnId", async () => {
+      const w = world();
+      w.seedSession(SESSION, { repos: ["octo/repo"] });
+      await mergedLink(w, 3);
+      const { handleQueueMessage } = await import("../src/consumer.ts");
+      await handleQueueMessage(w.deps, autoCloseMsg);
+
+      // A turn that starts later writes lastTurnId, and then the close no longer matches.
+      expect(w.commands.commands[0]).toMatchObject({ kind: "delete", afterTurnId: "T1" });
+    });
+
+    it("names the turn of the message, not the session's last turn", async () => {
+      const w = world();
+      // The message is for T1; a person's turn T2 has started since, and its events are not harvested.
+      w.seedSession(SESSION, { repos: ["octo/repo"], lastTurnId: "T2" });
+      await mergedLink(w, 3);
+      const { handleQueueMessage } = await import("../src/consumer.ts");
+      await handleQueueMessage(w.deps, autoCloseMsg);
+
+      expect(w.commands.commands[0]).toMatchObject({ kind: "delete", afterTurnId: "T1" });
+    });
+
+    it("a caller that names no turn gives a close without one", async () => {
+      const w = world();
+      w.seedSession(SESSION, { repos: ["octo/repo"], lastTurnId: "T2" });
+      await mergedLink(w, 3);
+      const { autoCloseIfDone } = await import("../src/wake.ts");
+      await autoCloseIfDone(
+        {
+          repo: w.repo,
+          queue: w.commands,
+          githubQueue: w.githubQueue,
+          metrics: w.metrics,
+          logger: w.deps.logger,
+          now: () => w.clock.now,
+        },
+        SESSION,
+      );
+
+      expect(w.commands.commands[0]).not.toHaveProperty("afterTurnId");
+    });
+
+    it("a decision asked for again takes every turn since the one the close was decided after", async () => {
+      const w = world();
+      w.seedSession(SESSION, { repos: ["octo/repo"], lastTurnId: "T7" });
+      await mergedLink(w, 3);
+      const say = (turnId: string, text: string) =>
+        w.repo.appendEvent(SESSION, {
+          turnId,
+          ts: "2026-02-01T10:00:00.000Z",
+          type: "message.chunk",
+          rawType: "agent_message_chunk",
+          replay: false,
+          payload: { content: { text } },
+        });
+      const end = (turnId: string) =>
+        w.repo.appendEvent(SESSION, {
+          turnId,
+          ts: "2026-02-01T10:00:00.000Z",
+          type: "turn.completed",
+          rawType: "turn_completion",
+          replay: false,
+          payload: {},
+        });
+      // T5 mentions a pull request that does not count, T6 opens PR 8, T7 (the last) opens nothing.
+      await say("T5", "see https://github.com/octo/repo/pull/9");
+      await end("T5");
+      await say("T6", "Opened https://github.com/octo/repo/pull/8");
+      await end("T6");
+      await say("T7", "Done.");
+      await end("T7");
+      w.github.pulls.set("octo/repo#8", pull({ number: 8 }));
+      w.github.pulls.set("octo/repo#9", pull({ number: 9 }));
+      const { handleQueueMessage } = await import("../src/consumer.ts");
+
+      await handleQueueMessage(w.deps, { ...autoCloseMsg, turnId: "T7", sinceTurnId: "T5" });
+
+      expect((await w.repo.getPrLink("octo/repo#8"))?.prState).toBe("open");
+      expect(await w.repo.getPrLink("octo/repo#9")).toBeNull();
+      expect(w.commands.commands.filter((c) => c.kind === "delete")).toEqual([]);
+      expect(w.metrics.sum("AutoCloseSkipped")).toBe(1);
+    });
+
+    /** The log helpers of the tests below: a turn's text, its end, and an info written by a harvest. */
+    const logOf = (w: World) => ({
+      say: (turnId: string, text: string) =>
+        w.repo.appendEvent(SESSION, {
+          turnId,
+          ts: "2026-02-01T10:00:00.000Z",
+          type: "message.chunk",
+          rawType: "agent_message_chunk",
+          replay: false,
+          payload: { content: { text } },
+        }),
+      end: (turnId: string) =>
+        w.repo.appendEvent(SESSION, {
+          turnId,
+          ts: "2026-02-01T10:00:00.000Z",
+          type: "turn.completed",
+          rawType: "turn_completion",
+          replay: false,
+          payload: {},
+        }),
+      info: (turnId: string, kind: string) =>
+        w.repo.appendEvent(SESSION, {
+          turnId,
+          ts: "2026-02-01T10:00:00.000Z",
+          type: "session.info",
+          rawType: kind,
+          replay: false,
+          payload: { kind },
+        }),
+    });
+
+    it("a record that the harvest of an old turn wrote after a later turn ran does not hide that turn", async () => {
+      const w = world();
+      w.seedSession(SESSION, { repos: ["octo/repo"], lastTurnId: "T6" });
+      await mergedLink(w, 3);
+      const log = logOf(w);
+      // 5-8 T5, 9-12 T6, 13 T5 pr_link_rejected: T5's own harvest ran after T6 had ended.
+      await log.say("T5", "see https://github.com/other/repo/pull/1");
+      await log.end("T5");
+      await log.say("T6", "Opened https://github.com/octo/repo/pull/8");
+      await log.end("T6");
+      await log.info("T5", "pr_link_rejected");
+      w.github.pulls.set("octo/repo#8", pull({ number: 8 }));
+      const { handleQueueMessage } = await import("../src/consumer.ts");
+
+      await handleQueueMessage(w.deps, { ...autoCloseMsg, turnId: "T6", sinceTurnId: "T5" });
+
+      expect((await w.repo.getPrLink("octo/repo#8"))?.prState).toBe("open");
+      expect(w.commands.commands.filter((c) => c.kind === "delete")).toEqual([]);
+    });
+
+    it("in a chain of decisions the record of one does not hide a turn from the next", async () => {
+      const w = world();
+      w.seedSession(SESSION, { repos: ["octo/repo"], lastTurnId: "T8" });
+      const log = logOf(w);
+      await log.say("T6", "Opened https://github.com/octo/repo/pull/8");
+      await log.end("T6");
+      await log.say("T7", "Opened https://github.com/octo/repo/pull/9");
+      await log.end("T7");
+      // The late harvest of T6 recorded its link after T7 had ended.
+      await log.info("T6", "pr_linked");
+      await log.say("T8", "Opened https://github.com/octo/repo/pull/10");
+      await log.end("T8");
+      for (const n of [9, 10]) {
+        w.github.pulls.set(`octo/repo#${n}`, pull({ number: n }));
+      }
+
+      await harvestTurn(harvestDeps(w), {
+        sessionId: SESSION,
+        turnId: "T8",
+        afterSeq: 0,
+        sinceTurnId: "T6",
+      });
+
+      expect((await w.repo.getPrLink("octo/repo#9"))?.prState).toBe("open");
+      expect((await w.repo.getPrLink("octo/repo#10"))?.prState).toBe("open");
+    });
+
+    it("a sinceTurnId that is not in the log reads all of it", async () => {
+      const w = world();
+      w.seedSession(SESSION, { repos: ["octo/repo"], lastTurnId: "T7" });
+      const log = logOf(w);
+      await log.say("T6", "Opened https://github.com/octo/repo/pull/8");
+      await log.end("T6");
+      await log.say("T7", "Done.");
+      await log.end("T7");
+      w.github.pulls.set("octo/repo#8", pull({ number: 8 }));
+
+      await harvestTurn(harvestDeps(w), {
+        sessionId: SESSION,
+        turnId: "T7",
+        afterSeq: 0,
+        sinceTurnId: "T-not-there",
+      });
+
+      expect((await w.repo.getPrLink("octo/repo#8"))?.prState).toBe("open");
+    });
+
+    it("a sinceTurnId that is the message's own turn reads that turn alone, as without it", async () => {
+      const w = world();
+      w.seedSession(SESSION, { repos: ["octo/repo"], lastTurnId: "T7" });
+      const log = logOf(w);
+      await log.say("T6", "Opened https://github.com/octo/repo/pull/8");
+      await log.end("T6");
+      await log.say("T7", "Opened https://github.com/octo/repo/pull/9");
+      await log.end("T7");
+      for (const n of [8, 9]) {
+        w.github.pulls.set(`octo/repo#${n}`, pull({ number: n }));
+      }
+
+      await harvestTurn(harvestDeps(w), {
+        sessionId: SESSION,
+        turnId: "T7",
+        afterSeq: 0,
+        sinceTurnId: "T7",
+      });
+
+      expect(await w.repo.getPrLink("octo/repo#8")).toBeNull();
+      expect((await w.repo.getPrLink("octo/repo#9"))?.prState).toBe("open");
+    });
+
+    it("without sinceTurnId only the turn of the message is harvested", async () => {
+      const w = world();
+      w.seedSession(SESSION, { repos: ["octo/repo"], lastTurnId: "T7" });
+      await w.repo.appendEvent(SESSION, {
+        turnId: "T6",
+        ts: "2026-02-01T10:00:00.000Z",
+        type: "message.chunk",
+        rawType: "agent_message_chunk",
+        replay: false,
+        payload: { content: { text: "Opened https://github.com/octo/repo/pull/8" } },
+      });
+      w.github.pulls.set("octo/repo#8", pull({ number: 8 }));
+      await harvestTurn(harvestDeps(w), { sessionId: SESSION, turnId: "T7", afterSeq: 0 });
+
+      expect(await w.repo.getPrLink("octo/repo#8")).toBeNull();
+    });
+
+    it("a session that is kept keeps its pending wakes", async () => {
+      const w = await setup();
+      await mergedLink(w, 3);
+      w.github.pulls.set("octo/repo#7", pull());
+      await pendingItem(w);
+      const { handleQueueMessage } = await import("../src/consumer.ts");
+      await handleQueueMessage(w.deps, autoCloseMsg);
+      // The open PR keeps the session, and the drain the bridge skipped delivers the wake.
+      expect(w.metrics.sum("WakesDropped", { reason: "auto_closed" })).toBe(0);
+      expect((await w.repo.queryInbox(SESSION))[0]?.status).not.toBe("dropped");
     });
 
     it("a link of unknown state (a manual link not yet seen by a webhook) also keeps the session", async () => {
@@ -389,6 +622,8 @@ describe("harvestTurn", () => {
 
       expect(w.commands.commands.filter((c) => c.kind === "delete")).toEqual([]);
       expect((await w.repo.getSession(SESSION))?.closeAfterQueue).toBe(true);
+      // The turn the decision was made after goes with the flag.
+      expect((await w.repo.getSession(SESSION))?.closeAfterTurnId).toBe("T1");
       expect((await w.repo.queryInbox(SESSION))[0]).toMatchObject({ status: "pending" });
       expect((await w.repo.getQueuedPrompt(SESSION, "Q1"))?.status).toBe("queued");
       expect(w.metrics.sum("AutoClosed")).toBe(0);

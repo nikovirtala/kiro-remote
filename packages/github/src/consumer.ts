@@ -751,7 +751,7 @@ export async function handleQueueMessage(
         message,
       );
       if (message.autoClose === true) {
-        await autoCloseIfDone(wakeDeps(deps), message.sessionId);
+        await autoCloseIfDone(wakeDeps(deps), message.sessionId, message.turnId);
       }
       return;
     case "drain":

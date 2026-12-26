@@ -34,7 +34,12 @@ import {
   PERMISSION_TIMEOUT_MS,
   QUEUED_PROMPT_TTL_MS,
 } from "../config.ts";
-import { isLockedStatus, lockedAgainst, OPEN_TURN_STATUSES } from "../domain.ts";
+import {
+  isLockedStatus,
+  lockedAgainst,
+  OPEN_TURN_STATUSES,
+  type SessionStatus,
+} from "../domain.ts";
 import type { FeedPage, FeedSource, PromptFailReason, WakeCause } from "../schemas/feed.ts";
 import { FeedConflictError, type FeedDraft, FeedWriter, type TransactOp } from "./feed.ts";
 import {
@@ -185,21 +190,60 @@ export class ConcurrentModificationError extends Error {
 export type SessionWrite = "written" | "missing" | "deleted" | "deleting";
 
 /**
- * What {@link Repository.markDeleteRequested} did.
+ * What {@link Repository.markDeleteRequested} did. A refusal is told in this order (the first that
+ * holds is the answer), so that a marked session is closed whatever its turn did:
  *
  *  - `written`: this call wrote the mark.
- *  - `already`: the mark was there, and the first time stands.
- *  - `deleted`: the session is deleted (status locked), so nothing was written.
  *  - `missing`: there is no such session.
+ *  - `already`: the mark was there, and the first time stands. Also a deleted session that carries it.
+ *  - `deleted`: the session is deleted (status locked), so nothing was written.
+ *  - `not_idle`: the call asked for an idle session ({@link CloseConditions}) and the session is not:
+ *    a turn runs or starts. The answer carries the status that was found.
+ *  - `later_turn`: the call named the turn it was decided after and the session's last turn is
+ *    another one. A record without `lastTurnId` matches.
  */
-export type DeleteMarkResult = "written" | "already" | "deleted" | "missing";
+export type DeleteMarkResult =
+  "written" | "already" | "deleted" | "missing" | "not_idle" | "later_turn";
+
+/**
+ * The extra conditions of a mark that an automatic close writes (task 1.5, design 5.4): they are
+ * conditions of the write itself, so that no turn can start between the look and the mark.
+ */
+export interface CloseConditions {
+  /**
+   * The turn the close was decided after (the turn of the message that asked for the decision). The
+   * mark is written only while it is still the session's last turn, or the record names none (a
+   * record without `lastTurnId` matches). Absent: any turn matches, as for a close that was on its
+   * way before the field existed.
+   */
+  afterTurnId?: string | undefined;
+}
+
+/** The statuses in which no turn runs and none is about to: the session may be closed. */
+export const CLOSABLE_STATUSES: readonly SessionStatus[] = ["idle", "failed"];
 
 /** The answer of {@link Repository.markDeleteRequested}: what it did, and the time that is stored. */
 export interface DeleteMark {
   result: DeleteMarkResult;
   /** The stored `deleteRequestedAt`: the time this call wrote, or the one found. Null when there is none. */
   deleteRequestedAt: string | null;
+  /** With `not_idle`: the session's status as it was found. */
+  status?: SessionStatus;
+  /** With `later_turn`: the session's last turn as it was found; absent when it records none. */
+  lastTurnId?: string;
 }
+
+/**
+ * What {@link Repository.markCloseOwed} did.
+ *
+ *  - `written`: `closeAfterQueue` is set, and the session was unmarked and (when asked) still in the
+ *    status the caller saw.
+ *  - `marked`: the session carries the mark, so nothing was written: the close goes on as a delete.
+ *  - `deleted`, `missing`: nothing to put off.
+ *  - `moved`: the session is no longer in the status the caller saw (the turn it waited for has
+ *    ended): the caller looks again.
+ */
+export type CloseOwedResult = "written" | "marked" | "deleted" | "missing" | "moved";
 
 /**
  * The fields of a session's META a patch may set. `deleteRequestedAt` and `lastTurnId` are not
@@ -207,11 +251,17 @@ export interface DeleteMark {
  * write that gives `activeTurnId` a value), and a patch that carries one is refused when it runs.
  */
 export type SessionPatchFields = Partial<
-  Omit<SessionMetaItem, "PK" | "SK" | "id" | "version" | "deleteRequestedAt" | "lastTurnId">
+  Omit<
+    SessionMetaItem,
+    "PK" | "SK" | "id" | "version" | "deleteRequestedAt" | "lastTurnId" | "closeAfterTurnId"
+  >
 >;
 
+/** How often a refused mark is written again when the reason for the refusal is gone when it is looked for. */
+const CLOSE_MARK_ATTEMPTS = 3;
+
 /** The fields only the repository writes. */
-const REPOSITORY_ONLY_FIELDS = ["deleteRequestedAt", "lastTurnId"] as const;
+const REPOSITORY_ONLY_FIELDS = ["deleteRequestedAt", "lastTurnId", "closeAfterTurnId"] as const;
 
 /** Refuse (loudly: it is a programming error) a patch or an item that carries a field of {@link REPOSITORY_ONLY_FIELDS}. */
 function assertNoRepositoryOnlyFields(what: string, fields: object): void {
@@ -437,7 +487,9 @@ export class Repository {
    * carries `deleteRequestedAt` or `lastTurnId` is refused; one that is created with an
    * `activeTurnId` gets it as its `lastTurnId` too, as every write that gives the field a value does.
    */
-  async putSession(item: Omit<SessionMetaItem, "deleteRequestedAt" | "lastTurnId">): Promise<void> {
+  async putSession(
+    item: Omit<SessionMetaItem, "deleteRequestedAt" | "lastTurnId" | "closeAfterTurnId">,
+  ): Promise<void> {
     assertNoRepositoryOnlyFields("a new session", item);
     await this.ddb.send(
       new PutCommand({
@@ -567,50 +619,209 @@ export class Repository {
    * it was: the mark is not a change of the session's own state, and the bridge's readers of it
    * (the worker that follows a turn, and the delete command) look at the item, not at the time.
    *
-   * Extension point (task 1.5, not built): an automatic close adds conditions here (the status is
-   * `idle`, `lastTurnId` is the turn it was decided after) beside the ones below, in `conditions`,
-   * and tells a refusal for them from the three answers above.
+   * An automatic close passes `close` (task 1.5, design 5.4): the mark is then also conditional on
+   * the status being one in which no turn runs ({@link CLOSABLE_STATUSES}) and on `lastTurnId`
+   * being the turn the close was decided after. Both are conditions of this write, so a turn that
+   * starts a moment before it (its own write gives `activeTurnId`, and `lastTurnId`, to a session
+   * that has no mark yet) is seen by it, and one that starts after it is refused as `deleting`.
+   * A refusal is told in the order of {@link DeleteMarkResult}: marked, deleted, not idle, later
+   * turn. A refusal whose reason is gone by the time it is looked for (the turn ended in that
+   * moment) is written again, a few times; an error is not a refusal and is thrown.
    */
-  async markDeleteRequested(id: string): Promise<DeleteMark> {
-    const at = this.nowIso();
-    const names: Record<string, string> = { "#deleteRequestedAt": "deleteRequestedAt" };
-    const values: Record<string, unknown> = { ":at": at };
+  async markDeleteRequested(id: string, close?: CloseConditions): Promise<DeleteMark> {
+    for (let attempt = 0; attempt < CLOSE_MARK_ATTEMPTS; attempt++) {
+      const at = this.nowIso();
+      const names: Record<string, string> = { "#deleteRequestedAt": "deleteRequestedAt" };
+      const values: Record<string, unknown> = { ":at": at };
+      const conditions = ["attribute_exists(PK)", "attribute_not_exists(#deleteRequestedAt)"];
+      lockedAgainst(undefined).forEach((locked, i) => {
+        names["#status"] = "status";
+        values[`:locked${i}`] = locked;
+        conditions.push(`#status <> :locked${i}`);
+      });
+      if (close) {
+        names["#status"] = "status";
+        CLOSABLE_STATUSES.forEach((ok, i) => {
+          values[`:closable${i}`] = ok;
+        });
+        conditions.push(
+          `#status IN (${CLOSABLE_STATUSES.map((_, i) => `:closable${i}`).join(", ")})`,
+        );
+        if (close.afterTurnId !== undefined) {
+          // A record without `lastTurnId` matches (design 5.4): it has not recorded a turn that
+          // began since. A turn that starts later writes it, and then it must be this one.
+          names["#lastTurnId"] = "lastTurnId";
+          values[":afterTurnId"] = close.afterTurnId;
+          conditions.push("(attribute_not_exists(#lastTurnId) OR #lastTurnId = :afterTurnId)");
+        }
+      }
+      try {
+        await this.ddb.send(
+          new UpdateCommand({
+            TableName: this.table,
+            Key: { PK: sessionPk(id), SK: META_SK },
+            UpdateExpression: "SET #deleteRequestedAt = :at",
+            ConditionExpression: conditions.join(" AND "),
+            ExpressionAttributeNames: names,
+            ExpressionAttributeValues: values,
+          }),
+        );
+        return { result: "written", deleteRequestedAt: at };
+      } catch (err) {
+        if ((err as { name?: string }).name !== "ConditionalCheckFailedException") {
+          throw err;
+        }
+      }
+      // Refused: say why. A deleted session is never left and the mark is never cleared, so
+      // reading them now is as good as having seen them at the write. A status or a last turn may
+      // have moved since: then no reason holds, and the write goes again.
+      const now = await this.getSession(id);
+      if (!now) {
+        return { result: "missing", deleteRequestedAt: null };
+      }
+      if (now.deleteRequestedAt !== undefined) {
+        return { result: "already", deleteRequestedAt: now.deleteRequestedAt };
+      }
+      if (isLockedStatus(now.status)) {
+        return { result: "deleted", deleteRequestedAt: null };
+      }
+      if (close) {
+        if (!CLOSABLE_STATUSES.includes(now.status)) {
+          return { result: "not_idle", deleteRequestedAt: null, status: now.status };
+        }
+        if (
+          close.afterTurnId !== undefined &&
+          now.lastTurnId !== undefined &&
+          now.lastTurnId !== close.afterTurnId
+        ) {
+          return {
+            result: "later_turn",
+            deleteRequestedAt: null,
+            ...(now.lastTurnId !== undefined ? { lastTurnId: now.lastTurnId } : {}),
+          };
+        }
+      }
+    }
+    throw new Error(`the mark of session ${id} was refused for a reason the session does not show`);
+  }
+
+  /**
+   * Record that an automatic close is owed (`closeAfterQueue`), for a close that was not carried
+   * out because a turn runs or a prompt is queued, and say what happened ({@link CloseOwedResult}).
+   *
+   * One conditional UpdateItem on the item, not a read and a version check, because the mark does
+   * not change `version`: it is refused when the session carries the mark (`marked`: the close
+   * goes on as a delete, and no flag that nothing reads is left behind), when it is deleted, and
+   * when `whileStatus` is given and the session is no longer in it (`moved`: the turn that was
+   * waited for has ended, and the caller looks again). A write that is accepted while the session
+   * is still in `whileStatus` is therefore before the status write that ends the turn, so the
+   * settle that follows it reads the flag.
+   */
+  async markCloseOwed(
+    id: string,
+    opts: { whileStatus?: SessionStatus; sinceTurnId?: string | undefined } = {},
+  ): Promise<CloseOwedResult> {
+    const names: Record<string, string> = {
+      "#closeAfterQueue": "closeAfterQueue",
+      "#deleteRequestedAt": "deleteRequestedAt",
+    };
+    const values: Record<string, unknown> = { ":owed": true };
+    if (opts.sinceTurnId !== undefined) {
+      names["#closeAfterTurnId"] = "closeAfterTurnId";
+      values[":since"] = opts.sinceTurnId;
+    }
     const conditions = ["attribute_exists(PK)", "attribute_not_exists(#deleteRequestedAt)"];
     lockedAgainst(undefined).forEach((locked, i) => {
       names["#status"] = "status";
       values[`:locked${i}`] = locked;
       conditions.push(`#status <> :locked${i}`);
     });
+    if (opts.whileStatus !== undefined) {
+      names["#status"] = "status";
+      values[":while"] = opts.whileStatus;
+      conditions.push("#status = :while");
+    }
     try {
       await this.ddb.send(
         new UpdateCommand({
           TableName: this.table,
           Key: { PK: sessionPk(id), SK: META_SK },
-          UpdateExpression: "SET #deleteRequestedAt = :at",
+          UpdateExpression:
+            opts.sinceTurnId !== undefined
+              ? "SET #closeAfterQueue = :owed, #closeAfterTurnId = if_not_exists(#closeAfterTurnId, :since)"
+              : "SET #closeAfterQueue = :owed",
           ConditionExpression: conditions.join(" AND "),
           ExpressionAttributeNames: names,
           ExpressionAttributeValues: values,
         }),
       );
-      return { result: "written", deleteRequestedAt: at };
+      return "written";
     } catch (err) {
       if ((err as { name?: string }).name !== "ConditionalCheckFailedException") {
         throw err;
       }
     }
-    // Refused: say why. A deleted session is never left and the mark is never cleared, so reading
-    // them now is as good as having seen them at the write.
     const now = await this.getSession(id);
     if (!now) {
-      return { result: "missing", deleteRequestedAt: null };
-    }
-    if (isLockedStatus(now.status)) {
-      return { result: "deleted", deleteRequestedAt: now.deleteRequestedAt ?? null };
+      return "missing";
     }
     if (now.deleteRequestedAt !== undefined) {
-      return { result: "already", deleteRequestedAt: now.deleteRequestedAt };
+      return "marked";
     }
-    throw new Error(`the mark of session ${id} was refused for a reason the session does not show`);
+    if (isLockedStatus(now.status)) {
+      return "deleted";
+    }
+    return "moved";
+  }
+
+  /**
+   * Clear an owed close (`closeAfterQueue`) because it is due, and say what it held: `written` with
+   * the turn it was decided after (`sinceTurnId`, absent on a flag from before the field) and
+   * whether the flag was set, or `deleted` / `missing`. One conditional UpdateItem that returns the
+   * item it wrote over (`ALL_OLD`), so the turn that is read is the one that is cleared, also when
+   * a second close is put off in between. The flag and the turn go together.
+   */
+  async takeOwedClose(id: string): Promise<{
+    result: "written" | "deleted" | "missing";
+    wasOwed: boolean;
+    sinceTurnId?: string;
+  }> {
+    const names: Record<string, string> = {
+      "#closeAfterQueue": "closeAfterQueue",
+      "#closeAfterTurnId": "closeAfterTurnId",
+    };
+    const values: Record<string, unknown> = { ":no": false };
+    const conditions = ["attribute_exists(PK)"];
+    lockedAgainst(undefined).forEach((locked, i) => {
+      names["#status"] = "status";
+      values[`:locked${i}`] = locked;
+      conditions.push(`#status <> :locked${i}`);
+    });
+    try {
+      const res = await this.ddb.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { PK: sessionPk(id), SK: META_SK },
+          UpdateExpression: "SET #closeAfterQueue = :no REMOVE #closeAfterTurnId",
+          ConditionExpression: conditions.join(" AND "),
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+          ReturnValues: "ALL_OLD",
+        }),
+      );
+      const old = res.Attributes as SessionMetaItem | undefined;
+      return {
+        result: "written",
+        wasOwed: old?.closeAfterQueue === true,
+        ...(old?.closeAfterTurnId !== undefined ? { sinceTurnId: old.closeAfterTurnId } : {}),
+      };
+    } catch (err) {
+      if ((err as { name?: string }).name !== "ConditionalCheckFailedException") {
+        throw err;
+      }
+    }
+    const now = await this.getSession(id);
+    return { result: now ? "deleted" : "missing", wasOwed: false };
   }
 
   /**
