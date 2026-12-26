@@ -402,11 +402,30 @@ while the missing event may still arrive:
   that is there is old, so the 20 seconds have passed.
 - `types` does not change this: the gap is looked for in all events of the session, so an event
   of another type that is still missing holds back a later one that matches. `nextCursor` is the
-  last matching event given, and an answer with none leaves it where it was, as before.
+  last matching event given.
+- A read with `types` looks at the log one page (at most 1 MB) at a time. When a page has no
+  matching event and more events are stored behind it, the poll reads the next page, and stops at
+  the first page that has a match, at the end of the log, or at a gap that still waits. It gives
+  the matches of that page only: when the first page and the second each hold one, this answer has
+  the first, and the next poll (with its `nextCursor`) the second. A read without `types` is one
+  page and gives what is in it.
+- Every Query of a poll counts toward a bound of 16, the quiet ones once a second as well as the
+  pages of a long read. From its 16th Query on, the poll answers at the first page that has no match
+  and has more stored behind it, at once, with `events: []` and a `nextCursor` that is **ahead of
+  `after`**: the last event it looked at that may be passed. A poll that has waited a while has
+  therefore used its Queries, and a burst of pages with no match that arrives late is read on by
+  the next poll, which starts with all 16. Poll again with it; the next poll goes on from there. This is
+  the only answer without events whose cursor moves. Every other empty answer, at the deadline or
+  behind a gap, leaves it where it was.
 
 A client that already treats an empty answer as "poll again" needs no change. A client that stops
 at an answer with `turnStatus: "idle"` should stop only after it has seen the turn's
 `turn.completed` or `turn.failed` event; behind a gap that event may come one poll later.
+
+The rule for gaps is [vgp6nbv4](./adr/decisions/vgp6nbv4-hold-a-readers-cursor-before-a-gap-in-a-sessions-event.md);
+the paging of a read with `types` and its bound are
+[kyhhmrsv](./adr/decisions/kyhhmrsv-page-a-filtered-events-poll-through-the-log-up-to-a-bound.md)
+and issue [n76qs6m8](./issues/items/n76qs6m8-a-filtered-events-poll-stops-at-the-first-1-mb-of-events.md).
 
 Keep real secrets out of commands and notes: use placeholders like `owner/repo`
 and `ksk_xxxxxxxx`.

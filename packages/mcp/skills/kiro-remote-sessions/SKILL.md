@@ -47,7 +47,10 @@ read `idle` until the bridge has picked the prompt up. A `turn.failed` event who
 
 To wait without reading the agent's text, filter:
 `kiro_wait_for_events { sessionId, after, types: ["turn.completed", "turn.failed"] }`.
-The cursor then jumps to the last matching event, which is what you want.
+The cursor then jumps to the last matching event, which is what you want. The wait finds a
+matching event however long the log is. A wait that has looked through a very long log without
+finding one answers at once with no events and a `nextCursor` ahead of `after`: pass it on and
+call again.
 
 ### Limits of one wait
 

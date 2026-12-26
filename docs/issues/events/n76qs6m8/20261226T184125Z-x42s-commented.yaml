@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MASTGQ386ZH35D84KB8YX42S
+subject: n76qs6m8
+type: commented
+at: 2026-12-26T18:41:25Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: "Fixed by reading the next page inside the poll (decision kyhhmrsv, proposed): up to 16 pages per poll, the first page that holds a match is given, and when the bound is reached the poll answers at once with no events and nextCursor at the last event it looked at. The note above said the cursor of a filtered answer has to stay where it was when nothing matches; that still holds at the deadline and behind a gap, and moves only at the bound."

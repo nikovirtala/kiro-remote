@@ -21,7 +21,7 @@ import type {
   TokenVerifier,
 } from "@nikovirtala/kiro-remote-core";
 import { Repository as CoreRepository } from "@nikovirtala/kiro-remote-core";
-import { MemoryDdb, touchesIdempotency } from "@nikovirtala/kiro-remote-core/testing";
+import { MemoryDdb, queryPage, touchesIdempotency } from "@nikovirtala/kiro-remote-core/testing";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import type { ApiContext, FacadeDeps } from "../src/context.ts";
 import { NoopObservability } from "../src/observability.ts";
@@ -165,10 +165,8 @@ export class FakeDdb {
       rows = rows.filter((i) => i.SK.startsWith(values[":permPrefix"] as string));
     }
     rows = rows.sort((a, b) => a.SK.localeCompare(b.SK));
-    if (typeof input.Limit === "number") {
-      rows = rows.slice(0, input.Limit);
-    }
-    return { Items: rows };
+    // A page of at most Limit items and 1 MB, with LastEvaluatedKey, as DynamoDB gives it.
+    return queryPage(rows, input.Limit);
   }
 }
 

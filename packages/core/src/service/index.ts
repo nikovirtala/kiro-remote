@@ -15,7 +15,12 @@
 import { ulid } from "ulid";
 import type { Principal } from "../auth/authenticate.ts";
 import { authorize } from "../auth/authorize.ts";
-import { EVENTS_MAX_WAIT_SECONDS, EVENTS_POLL_INTERVAL_MS, MAX_CLOUD_SESSIONS } from "../config.ts";
+import {
+  EVENTS_MAX_PAGES_PER_POLL,
+  EVENTS_MAX_WAIT_SECONDS,
+  EVENTS_POLL_INTERVAL_MS,
+  MAX_CLOUD_SESSIONS,
+} from "../config.ts";
 import type { TurnStatus } from "../domain.ts";
 import {
   type AutoCloseOnMerge,
@@ -33,6 +38,7 @@ import {
   type Repository,
 } from "../repo/repository.ts";
 import type {
+  EventItem,
   PrWaitItem,
   QueuedPromptItem,
   QueuedPromptStatus,
@@ -962,12 +968,32 @@ const defaultSleep = (ms: number): Promise<void> =>
  *
  * An event can be stored after a later one (two writers take their numbers
  * and write afterwards), so a page stops before a gap in the numbers until
- * the event after the gap is EVENT_GAP_WAIT_MS old ({@link untilGap},
- * the rule the session view's read uses): the cursor moves past an event only
- * when it is stored or will not come. Events behind a gap are not given yet,
- * and the poll treats them as nothing new: it keeps waiting at its usual pace,
- * and answers at its deadline with what it may give. The gap is looked for in
- * every event of the range, before `types` is applied.
+ * the event after the gap is EVENT_GAP_WAIT_MS old ({@link untilGap}, the rule
+ * the session view's read uses): the cursor moves past an event only when it is
+ * stored or will not come. Events behind a gap are not given yet, and the poll
+ * treats them as nothing new: it keeps waiting at its usual pace, and answers
+ * at its deadline with what it may give. The gap is looked for in every event
+ * of the range, before `types` is applied.
+ *
+ * A read without `types` is one Query: its first page (at most 1 MB) is what
+ * it gives. A read with `types` looks at the range page by page, because a page
+ * of 1 MB may hold none of the types: it reads the next page when the one in
+ * hand has no match and more is stored behind it, and stops at the first page
+ * with a match (only that page's matches are given; the next poll gives the
+ * rest), at the end of the log, at a gap that still waits (nothing behind it is
+ * read), or after {@link EVENTS_MAX_PAGES_PER_POLL} pages in all. Each page is
+ * dropped before the next is read. The first number of a page must follow the
+ * last of the page before, which {@link untilGap} decides across the pages.
+ *
+ * Within one poll the place the looks have reached is remembered: every event up
+ * to it was looked at, had no match, and the gap rule let it pass, so the next
+ * look starts there and a log of many pages is not read again every second. A
+ * number behind that place cannot appear later, by the same rule that moved the
+ * cursor past it. When the page bound is reached without a match the poll answers
+ * at once, with no events and `nextCursor` at that place: the cursor then moves
+ * only because the events up to it were looked at and may be passed, and the next
+ * poll goes on from there. At the deadline without a bound, `nextCursor` stays at
+ * `after`.
  *
  * The session row is re-read on every iteration, so `turnStatus` is current
  * and a session deleted mid-wait surfaces as {@link SessionNotFoundError}.
@@ -988,15 +1014,42 @@ export async function readEvents(
   // Bound the iterations too, so a clock that does not advance cannot spin forever.
   const maxSleeps = Math.ceil(waitMs / EVENTS_POLL_INTERVAL_MS);
   const types = args.types && args.types.length > 0 ? new Set(args.types) : null;
+  // Every event up to `place` was looked at and passed; the next look starts after it.
+  let place = args.after;
+  let pagesRead = 0;
 
   for (let sleeps = 0; ; sleeps++) {
     const session = await loadOwned(deps, principal, sessionId);
-    // One Query of the whole range, whatever the types: the gap is looked for before they filter.
-    const { items: stored } = await deps.repo.queryEventsPage(sessionId, args.after);
-    const { items: settled, waiting } = untilGap(stored, args.after + 1, now());
-    const items = types ? settled.filter((e) => types.has(e.type)) : settled;
+    let items: EventItem[] = [];
+    let waiting = false;
+    let bounded = false;
+    for (;;) {
+      // One Query of the whole range, whatever the types: the gap is looked for before they filter.
+      const { items: stored, more } = await deps.repo.queryEventsPage(sessionId, place);
+      pagesRead++;
+      const settled = untilGap(stored, place + 1, now());
+      waiting = settled.waiting;
+      const matching = types ? settled.items.filter((e) => types.has(e.type)) : settled.items;
+      if (matching.length > 0) {
+        items = matching;
+        break;
+      }
+      const last = settled.items[settled.items.length - 1];
+      if (last) {
+        place = last.seq;
+      }
+      // A gap that still waits or the end of the log stops here. (An unfiltered read never gets
+      // this far with events in hand: its first page is its answer, and it is one Query.)
+      if (waiting || !more || !last) {
+        break;
+      }
+      if (pagesRead >= EVENTS_MAX_PAGES_PER_POLL) {
+        bounded = true;
+        break;
+      }
+    }
     const remaining = deadline - now();
-    if (items.length > 0 || remaining <= 0 || sleeps >= maxSleeps) {
+    if (items.length > 0 || bounded || remaining <= 0 || sleeps >= maxSleeps) {
       // Only what is given is read from S3.
       const events: EventView[] = await Promise.all(
         items.map(async (e) => ({
@@ -1010,7 +1063,8 @@ export async function readEvents(
           payload: await deps.repo.resolveEventPayload(e.payload),
         })),
       );
-      const nextCursor = events.length > 0 ? events[events.length - 1].seq : args.after;
+      const nextCursor =
+        events.length > 0 ? events[events.length - 1].seq : bounded ? place : args.after;
       return {
         events,
         nextCursor,
