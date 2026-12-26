@@ -464,21 +464,24 @@ for (const [name, make, enabled] of backends) {
     /* ------------------------ the end of a turn, not refused ------------------------ */
 
     describe("a turn that was running when the mark landed", () => {
-      test("ends as it would: the write that clears activeTurnId passes", async () => {
-        const w = await world([LAUNCH_NEVER_ENDS, DETACHED_DONE]);
-        await w.consumer.handleEvent(ev(w.cmd(launch())), { remainingTimeMs: () => 300 });
-        const msg = scheduler.scheduled.findLast((m) => m.sessionId === w.id);
-        if (!msg) {
-          throw new Error("the launch turn did not detach");
-        }
-        await b.repo.markDeleteRequested(w.id);
+      test("ends as it would when it ends by itself: the write that clears activeTurnId passes", async () => {
+        const w = await world([LAUNCH]);
+        // The mark lands just before the worker writes `idle`. Since task 1.2 a worker that looks for
+        // the mark every 2 seconds, and a catch-up round, stop for it: the turn that ends by itself
+        // before they look is the one that is left to end.
+        b.client.interleave(metaStatusWrite("idle"), async () => {
+          await b.repo.markDeleteRequested(w.id);
+        });
 
-        const result = await w.consumer.catchUpOnce(msg);
+        await w.send(launch());
 
-        expect(result.state).toBe("completed");
         const s = await b.repo.getSession(w.id);
-        expect(s).toMatchObject({ status: "idle", activeTurnId: null, lastTurnId: msg.turnId });
+        expect(s).toMatchObject({ status: "idle", activeTurnId: null });
+        expect(s?.lastTurnId).toBeTruthy();
         expect(s?.deleteRequestedAt).toBeDefined();
+        expect(await b.repo.getTurn(w.id, s?.lastTurnId as string)).toMatchObject({
+          status: "completed",
+        });
       });
     });
   });

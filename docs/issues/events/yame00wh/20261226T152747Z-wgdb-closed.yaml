@@ -1,0 +1,23 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MASFE5H5QE65VS1EJ5BHWGDB
+subject: yame00wh
+type: closed
+at: 2026-12-26T15:27:47Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: |-
+  Each condition, with the test that shows it (packages/bridge/test, on the in-memory fake and on the AWS Emulator 1.0.1399):
+  - A mark during a followed turn: the worker returns within 5 seconds, writes what it held, settles, harvests and drains nothing. follow-mark.test.ts 'a mark during a followed turn': the mark lands 2 seconds after a read, the worker returns when the next read is due (2 s later, markAgeMs 2000); the held chunk 'Hello wo' is written, no turn event, no command, harvest or catch-up sent, the session stays running with its turn. The read is the third contender of the race of runTurn (MARK_POLL_MS = 2 s), one at a time, none after the race, no timer left, and 405 reads for a turn of 13.5 minutes.
+  - A followed turn and a detached one end the same way: delete-command-mark.test.ts 'a followed turn and a detached one end the same way' (one turn.failed session_deleted each, no turn.completed) and the worked example 'a delete two minutes into a turn, from the mark on'.
+  - The turn that ends by itself in the same second stays completed: follow-mark.test.ts 'both contenders are ready' in both orders (the answer wins a tie), and delete-command-mark.test.ts 'the turn ends by itself in the same second'.
+  - A delete command that finds the mark is never put off, whatever its source: queueAllowsDelete no longer puts off a webhook delete that finds the mark; delete-command-mark.test.ts 'a marked session, a refused queued prompt, then a delete with source webhook' is the order of the review of 1.1. A caller's delete writes a missing mark before it asks Kiro, and a second delivery writes none.
+  - A failed read of the mark, and an event that can't be written after it, do not stop the delete: a failed read counts as no mark, is logged once for the turn, and the race goes on ('a read that fails counts as no mark'); an event written after the mark is logged and dropped ('an event that cannot be written after the mark'); a mark that cannot be written does not stop the delete ('is not stopped by a mark that cannot be written').
+  Also: the catch-up stops at the mark (at its start and after its load), a turn with a stored start and no row gets one turn.failed, Kiro saying that a marked session is gone is session_deleted and not external (turn, catch-up, reconcile), and the metric TimeToDeleted. Follow-up: q9q48kas (the same double event without the mark).
+data:
+  resolution: done

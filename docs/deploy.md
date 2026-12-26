@@ -355,7 +355,9 @@ The consumer talks ACP over the engine's stdio:
 - **Follow-up:** `session/load` with `_meta.kiro.sessionSource = "remote"` (the
   replayed history is not recorded again), then `session/prompt`.
 - **Delete:** `session/delete` with `_meta.kiro.sessionSource = "remote"`
-  (best-effort), then the session row is marked deleted.
+  (best-effort), then the session row is marked deleted. A caller's delete first
+  writes `deleteRequestedAt` on the session when it is missing (see
+  [deleting while a turn runs](#deleting-a-session-while-a-turn-runs)).
 
 Each command, and each catch-up run, starts its own engine process and stops
 it before the invocation returns, because Lambda freezes child processes
@@ -448,6 +450,36 @@ fields are an internal, unversioned kiro-cli interface. They were verified
 against kiro-cli 3.8.0; bumping `KIRO_CLI_VERSION` needs the engine smoke in
 [testing.md](testing.md#building-the-bridge-image-and-the-engine-smoke) to
 pass again.
+
+#### Deleting a session while a turn runs
+
+A delete is a command on the session's queue, so while the consumer follows a
+turn (up to about 13.5 minutes) it waits behind it. The session therefore
+carries a mark, `deleteRequestedAt`, that says a delete was accepted. The
+worker that follows a turn reads the session every 2 seconds (about 405 reads
+of one item for a turn of 13.5 minutes). When the mark is there it writes the
+events it holds, stops its engine and returns, with no settle, harvest, drain or
+catch-up. It logs `worker_stopped_for_delete_mark` with the session, the turn and
+the age of the mark in milliseconds (`markAgeMs`). The session stays `running`
+with its `activeTurnId`, and the delete command behind it on the queue ends the
+turn (`turn.failed` with `session_deleted`) and the session. A turn that ends by
+itself before the worker looks stays `completed`. A catch-up round that finds
+the mark stops the same way (the same log line, with `stoppedIn: "catch_up"`),
+and a marked session is never handed to a catch-up. A read that fails counts as "no mark" and is logged once for the turn
+(`mark_read_failed`).
+
+The bridge writes the mark itself when it takes a caller's delete and the mark
+is missing, before it calls Kiro. A delete that finds the mark is never put off,
+whatever its source, and a delete delivered twice writes no second mark. When
+Kiro says that a marked session is gone, the session is closed as deleted by
+kiro-remote (`deletedReason` is not `external`).
+
+Its metric is `TimeToDeleted`, in milliseconds: the time from the mark to the
+write that made the session `deleted`. A session that was deleted without a mark
+counts nowhere.
+
+[The design](./design/delete-during-a-turn.md) has the reasons and the other
+cases, and [ADR tdqj4fjt](./adr/decisions/tdqj4fjt-mark-an-accepted-delete-beside-the-status-and-send-its.md) the decision.
 
 ## Observability
 
