@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARSKAJZRV7BHBGD2S797M4Z
+subject: abdr4kze
+type: closed
+at: 2026-12-26T09:06:07Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Test for each cause, named by it, with the error the SDK builds from a Secrets Manager answer (packages/bridge/test/kiro-key-reason.test.ts, through the real client against a local server): missing, no current value, scheduled for deletion, empty, binary-only, throttled, access denied, KMS failure, server error, network error, timeout, and an unknown error; a login id that is absent, empty or not a user id is not readable. KiroKeyUnavailableError keeps its message and name and has a typed reason, no_key or unreadable, from one exported rule, judgeKeyRead. The callers answer as before: the existing per-caller tests (launch, follow-up, catch-up, reconcile, delete) now run for both reasons and for throttling and access denied, with the SDK's real error classes, and also assert the logged reason."
+data:
+  resolution: done

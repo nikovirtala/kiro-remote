@@ -801,7 +801,7 @@ The stack does not create it and does not list it.
 Manager does not answer, no engine starts and no other key is used. A launch fails
 the session and a prompt fails its turn; both say "no Kiro key could be read for this
 login" in the event log. The bridge logs `kiro_key_unavailable` with the user id and the
-reason. A session whose login has no key can still be deleted, but it may remain in
+reason (`no_key` or `unreadable`, with the error's name in `cause`). A session whose login has no key can still be deleted, but it may remain in
 Kiro: delete it in the Kiro Web console.
 
 **To replace a key,** connect the assistant again and enter the new one. It applies to
