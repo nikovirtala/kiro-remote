@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARTKP7299YNRKF1384TZCX3
+subject: z3gtkdsy
+type: closed
+at: 2026-12-26T09:23:48Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "1) A second mark leaves the first time, and a deleted session refuses it: Repository.markDeleteRequested writes deleteRequestedAt with attribute_exists(PK), attribute_not_exists(deleteRequestedAt) and status <> deleted in one UpdateItem, and answers written, already (with the stored time), deleted or missing; no status was added and LOCKED_SESSION_STATUSES is unchanged. Tests: core/test/delete-mark.test.ts (mark once and twice, deleted, missing, a patch that carries the mark throws by type and at run time). 2) A write with an activeTurnId on a marked session answers deleting and writes nothing, also when the mark lands between the read and the write; one that clears the field passes: updateSession adds attribute_not_exists(deleteRequestedAt) to the same UpdateItem when the patch gives activeTurnId a value, patchSession checks it on its read and gets the answer of the write when the mark lands after; tests for both, the landing between read and write, a clear, the Kiro id alone, and the mark and a status write in both orders. The bridge stops as for deleted where a turn is about to start (launch, prompt, wake): bridge/test/mark-turns.test.ts. 3) lastTurnId is there after a launch's, a prompt's and a wake's turn began, and stays when the turn ends: the repository writes it in the same UpdateItem as activeTurnId; bridge/test/mark-turns.test.ts runs a launch, a prompt, a wake and a detached turn and its catch-up. 4) The same cases pass on the emulator: core/test/delete-mark.test.ts and bridge/test/mark-turns.test.ts run each case on the in-memory fake and on AWS Emulator 1.0.1397 (2026.12.26); every emulator test of core, api, github and bridge passed on it. Neither field shows in any REST or MCP answer (api and mcp mark-hidden.test.ts). Each new condition was broken once and a test noticed (listed in the pull request)."
+data:
+  resolution: done

@@ -170,17 +170,57 @@ export class ConcurrentModificationError extends Error {
 }
 
 /**
- * What a write of a session's META did. A write that is refused because the session is `deleted` is
- * not a conflict: nothing was written, retrying cannot help, and it throws nothing.
+ * What a write of a session's META did. A write that is refused because the session is `deleted`
+ * or being deleted is not a conflict: nothing was written, retrying cannot help, and it throws
+ * nothing.
  *
  *  - `written`: the patch is stored.
  *  - `missing`: there is no such session.
  *  - `deleted`: the session's status is locked (see `LOCKED_SESSION_STATUSES`), so nothing was written.
+ *  - `deleting`: the patch gives `activeTurnId` a value and the session carries `deleteRequestedAt`:
+ *    no turn starts after an accepted delete, so nothing was written. Only such a patch is refused
+ *    for the mark; a write that clears `activeTurnId` and any other write pass. A caller that is
+ *    about to start a turn must not read this as `written`.
  */
-export type SessionWrite = "written" | "missing" | "deleted";
+export type SessionWrite = "written" | "missing" | "deleted" | "deleting";
 
-/** The fields of a session's META a patch may set. */
-export type SessionPatchFields = Partial<Omit<SessionMetaItem, "PK" | "SK" | "id" | "version">>;
+/**
+ * What {@link Repository.markDeleteRequested} did.
+ *
+ *  - `written`: this call wrote the mark.
+ *  - `already`: the mark was there, and the first time stands.
+ *  - `deleted`: the session is deleted (status locked), so nothing was written.
+ *  - `missing`: there is no such session.
+ */
+export type DeleteMarkResult = "written" | "already" | "deleted" | "missing";
+
+/** The answer of {@link Repository.markDeleteRequested}: what it did, and the time that is stored. */
+export interface DeleteMark {
+  result: DeleteMarkResult;
+  /** The stored `deleteRequestedAt`: the time this call wrote, or the one found. Null when there is none. */
+  deleteRequestedAt: string | null;
+}
+
+/**
+ * The fields of a session's META a patch may set. `deleteRequestedAt` and `lastTurnId` are not
+ * among them: the repository writes each itself ({@link Repository.markDeleteRequested}, and the
+ * write that gives `activeTurnId` a value), and a patch that carries one is refused when it runs.
+ */
+export type SessionPatchFields = Partial<
+  Omit<SessionMetaItem, "PK" | "SK" | "id" | "version" | "deleteRequestedAt" | "lastTurnId">
+>;
+
+/** The fields only the repository writes. */
+const REPOSITORY_ONLY_FIELDS = ["deleteRequestedAt", "lastTurnId"] as const;
+
+/** Refuse (loudly: it is a programming error) a patch or an item that carries a field of {@link REPOSITORY_ONLY_FIELDS}. */
+function assertNoRepositoryOnlyFields(what: string, fields: object): void {
+  for (const name of REPOSITORY_ONLY_FIELDS) {
+    if (Object.hasOwn(fields, name)) {
+      throw new Error(`${what} may not carry ${name}: the repository writes it itself`);
+    }
+  }
+}
 
 /** The outcome of {@link Repository.patchSession}, with the item the patch was based on. */
 export interface SessionPatch {
@@ -392,11 +432,17 @@ export class Repository {
 
   /* ------------------------------ Sessions ------------------------------- */
 
-  async putSession(item: SessionMetaItem): Promise<void> {
+  /**
+   * Create a session's META. A new session is never marked and has no earlier turn, so an item that
+   * carries `deleteRequestedAt` or `lastTurnId` is refused; one that is created with an
+   * `activeTurnId` gets it as its `lastTurnId` too, as every write that gives the field a value does.
+   */
+  async putSession(item: Omit<SessionMetaItem, "deleteRequestedAt" | "lastTurnId">): Promise<void> {
+    assertNoRepositoryOnlyFields("a new session", item);
     await this.ddb.send(
       new PutCommand({
         TableName: this.table,
-        Item: item,
+        Item: item.activeTurnId ? { ...item, lastTurnId: item.activeTurnId } : item,
         ConditionExpression: "attribute_not_exists(PK)",
       }),
     );
@@ -427,12 +473,19 @@ export class Repository {
    * for a caller that read the session before the delete as well as for one that read it after,
    * and no caller can forget it. A write that is refused for that is not a conflict: it returns
    * `deleted` and throws nothing. A version that moved throws {@link ConcurrentModificationError}.
+   *
+   * A patch that gives `activeTurnId` a value starts a turn. It is written with the condition that
+   * the session carries no `deleteRequestedAt`, in the same UpdateItem, and with `lastTurnId` set
+   * to that turn; refused for the mark it returns `deleting` and throws nothing. A patch that
+   * clears `activeTurnId`, and any other patch, is not refused for the mark. The patch cannot carry
+   * `deleteRequestedAt` or `lastTurnId` (see {@link SessionPatchFields}): it throws when it does.
    */
   async updateSession(
     id: string,
     expectedVersion: number,
-    patch: Partial<Omit<SessionMetaItem, "PK" | "SK" | "id" | "version">>,
+    patch: SessionPatchFields,
   ): Promise<SessionWrite> {
+    assertNoRepositoryOnlyFields("a session patch", patch);
     const updatedAt = this.nowIso();
     const sets: string[] = [
       "#version = #version + :one",
@@ -456,6 +509,17 @@ export class Repository {
       values[`:locked${i}`] = locked;
       conditions.push(`#status <> :locked${i}`);
     });
+    const startsTurn = typeof patch.activeTurnId === "string";
+    if (startsTurn) {
+      // The turn that starts is the session's last, in the same write; and none starts in a marked
+      // session. A missing attribute satisfies attribute_not_exists, so a record from before the
+      // mark takes the write.
+      names["#lastTurnId"] = "lastTurnId";
+      names["#deleteRequestedAt"] = "deleteRequestedAt";
+      values[":lastTurnId"] = patch.activeTurnId;
+      sets.push("#lastTurnId = :lastTurnId");
+      conditions.push("attribute_not_exists(#deleteRequestedAt)");
+    }
     try {
       await this.ddb.send(
         new UpdateCommand({
@@ -473,8 +537,10 @@ export class Repository {
         throw err;
       }
     }
-    // Refused: tell a version that moved from a session that is gone or locked. A locked status is
-    // never left, so reading it now is as good as having seen it at the write.
+    // Refused: tell a version that moved from a session that is gone, locked or marked. A locked
+    // status is never left and the mark is never cleared, so reading them now is as good as having
+    // seen them at the write. A turn that starts in a session that is marked now is refused
+    // whichever condition failed first: the version it holds would not have saved it.
     const now = await this.getSession(id);
     if (!now) {
       return "missing";
@@ -482,14 +548,75 @@ export class Repository {
     if (isLockedStatus(now.status)) {
       return "deleted";
     }
+    if (startsTurn && now.deleteRequestedAt !== undefined) {
+      return "deleting";
+    }
     throw new ConcurrentModificationError();
+  }
+
+  /**
+   * Mark a session as being deleted: write `deleteRequestedAt` (now) unless it is there, and say
+   * what happened ({@link DeleteMark}), with the time that is stored. Written once: a second call
+   * leaves the first time and answers `already` with it; a deleted session refuses it (`deleted`),
+   * and a session that is not there answers `missing` and is not created.
+   *
+   * The write is conditional on the item and on the mark alone, not on `version`, and it does not
+   * touch `version`: it cannot lose to a writer of another field, and no writer that holds a
+   * version loses to it. A worker that read the session before the mark and starts a turn is
+   * stopped by the condition on its own write (`deleting`), not by a version. Nothing reads the
+   * mark yet, so `updatedAt` stays as it was.
+   *
+   * Extension point (task 1.5, not built): an automatic close adds conditions here (the status is
+   * `idle`, `lastTurnId` is the turn it was decided after) beside the ones below, in `conditions`,
+   * and tells a refusal for them from the three answers above.
+   */
+  async markDeleteRequested(id: string): Promise<DeleteMark> {
+    const at = this.nowIso();
+    const names: Record<string, string> = { "#deleteRequestedAt": "deleteRequestedAt" };
+    const values: Record<string, unknown> = { ":at": at };
+    const conditions = ["attribute_exists(PK)", "attribute_not_exists(#deleteRequestedAt)"];
+    lockedAgainst(undefined).forEach((locked, i) => {
+      names["#status"] = "status";
+      values[`:locked${i}`] = locked;
+      conditions.push(`#status <> :locked${i}`);
+    });
+    try {
+      await this.ddb.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { PK: sessionPk(id), SK: META_SK },
+          UpdateExpression: "SET #deleteRequestedAt = :at",
+          ConditionExpression: conditions.join(" AND "),
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+        }),
+      );
+      return { result: "written", deleteRequestedAt: at };
+    } catch (err) {
+      if ((err as { name?: string }).name !== "ConditionalCheckFailedException") {
+        throw err;
+      }
+    }
+    // Refused: say why. A deleted session is never left and the mark is never cleared, so reading
+    // them now is as good as having seen them at the write.
+    const now = await this.getSession(id);
+    if (!now) {
+      return { result: "missing", deleteRequestedAt: null };
+    }
+    if (isLockedStatus(now.status)) {
+      return { result: "deleted", deleteRequestedAt: now.deleteRequestedAt ?? null };
+    }
+    if (now.deleteRequestedAt !== undefined) {
+      return { result: "already", deleteRequestedAt: now.deleteRequestedAt };
+    }
+    throw new Error(`the mark of session ${id} was refused for a reason the session does not show`);
   }
 
   /**
    * Read-modify-write a session META, retrying when another writer bumps the
    * version in between (a manual prompt or a wake drain touches it too).
-   * Says whether the patch was written, the session is missing, or it is deleted (and so was left as
-   * it is); see {@link SessionWrite}.
+   * Says whether the patch was written, the session is missing, it is deleted, or it is being
+   * deleted and the patch starts a turn (and so was left as it is); see {@link SessionWrite}.
    */
   async patchSession(
     id: string,
@@ -505,6 +632,11 @@ export class Repository {
       const patch = typeof patchOrFn === "function" ? patchOrFn(item) : patchOrFn;
       if (lockedAgainst(patch.status).includes(item.status)) {
         return { result: "deleted", before: item };
+      }
+      if (typeof patch.activeTurnId === "string" && item.deleteRequestedAt !== undefined) {
+        // Marked before the read: no turn starts. A mark that lands after it is caught by the
+        // condition of the write itself (`updateSession`).
+        return { result: "deleting", before: item };
       }
       try {
         return { result: await this.updateSession(id, item.version, patch), before: item };
