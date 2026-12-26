@@ -1,6 +1,6 @@
 # Design document: Deleting a session while a turn runs
 
-Status: draft, a mini design. It answers issue [`jntc4zjb`](../issues/items/jntc4zjb-say-what-a-delete-does-to-a-long-turn-or-make-it-wait.md) and is task 3.2 of the [session views plan](../plan/session-views.md).
+Status: accepted on 2026-12-26, a mini design, not built yet. Its decisions are recorded in ADRs `tdqj4fjt` and `25z69sk5`, and no question is open (section 10). It answers issue [`jntc4zjb`](../issues/items/jntc4zjb-say-what-a-delete-does-to-a-long-turn-or-make-it-wait.md) and is task 3.2 of the [session views plan](../plan/session-views.md).
 
 ## 1. Context and scope
 
@@ -119,7 +119,7 @@ Otherwise the command is tried again. The session shows as being deleted and kee
 
 **When it is tried again.** The next attempt comes after as long as the delete has waited already, at least 30 seconds and at most 15 minutes. The waits therefore double: about 30 seconds, 1, 2, 4 and 8 minutes, then every 15 minutes. A short fault is over within a minute or two when Kiro fails fast, and a long one costs about 100 attempts in 24 hours. The wait comes from the mark's age, so no counter is stored. A command that the reconcile sent again gets one attempt, and the record is closed if that fails. A delete that fails before its mark is known, because the session can't be read for instance, has no age to use and comes back after the queue's 15 minutes.
 
-The longest wait stays at 15 minutes and does not grow to hours. An attempt takes seconds when Kiro fails fast. When Kiro hangs it takes up to 3 minutes, for three calls of up to 60 seconds each, and holds one of the ten workers for that time. That is a fair price every 15 minutes, while a longer wait would keep a slot taken for that much longer after Kiro is back.
+The longest wait stays at 15 minutes and does not grow to hours. An attempt takes seconds when Kiro fails fast. When Kiro hangs it takes up to 3 minutes, for three calls of up to 60 seconds each, and holds one of the bridge's workers (30 by default) for that time. That is a fair price every 15 minutes, while a longer wait would keep a slot taken for that much longer after Kiro is back.
 
 SQS delivers a failed command again when its visibility timeout ends, which is 15 minutes for this queue. So the bridge sets the timeout of that one message to the wait before it reports the failure. If that call fails, the command comes back after 15 minutes, as every failed command does today. That the Lambda event source keeps the shorter timeout is checked first when this is built.
 
@@ -204,7 +204,7 @@ Expected: one `turn.failed` for `T1`, one `prompt.failed` for `P2`, and no `turn
 - **Observability.** A metric for the time from the mark to `deleted`, one for each call that Kiro did not confirm, one for a session closed as `unconfirmed` and one for a delete that the reconcile sent again, with ids in the log. The last two should stay at zero.
 - **Agents.** An agent that deletes a session no longer has to wait for a turn, and the skill says so. An agent that works in a session is stopped in the middle of a command. The skill, the tool's description and the docs say that a delete ends the running turn.
 - **Tests.** Each requirement can be shown with the fake engine and the emulator, except that Kiro stops the sandbox, which was measured. The live harness gets a delete during a followed turn.
-- **Decisions.** Once accepted, two are recorded as ADRs: the mark beside the status with the command sent first, which relates to `sfnv3ncg`, and when a delete counts as done, with `unconfirmed`.
+- **Decisions.** Two are recorded as ADRs: `tdqj4fjt`, the mark beside the status with the command sent first, which relates to `sfnv3ncg`, and `25z69sk5`, when a delete counts as done, with `unconfirmed`.
 
 ## 10. Open questions
 

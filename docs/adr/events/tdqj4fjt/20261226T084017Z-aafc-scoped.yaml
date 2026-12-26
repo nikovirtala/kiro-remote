@@ -1,0 +1,32 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARR40M3MQHNZNS5GE90AAFC
+subject: tdqj4fjt
+type: scoped
+at: 2026-12-26T08:40:17Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  set:
+    - packages/api/src/mcp-seam.ts
+    - packages/bridge/src/cloud-session.ts
+    - packages/bridge/src/lambda-consumer.ts
+    - packages/bridge/src/settle.ts
+    - packages/core/src/domain.ts
+    - packages/core/src/repo/repository.ts
+    - packages/core/src/repo/types.ts
+    - packages/core/src/schemas/index.ts
+    - packages/core/src/service/activity.ts
+    - packages/core/src/service/commands.ts
+    - packages/core/src/service/inbox.ts
+    - packages/core/src/service/index.ts
+    - packages/core/src/service/links.ts
+    - packages/core/src/service/queue.ts
+    - packages/core/src/service/waits.ts
+    - packages/github/src/consumer.ts
+    - packages/github/src/wake.ts

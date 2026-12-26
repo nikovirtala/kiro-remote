@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARQYSY98JD56Y160BS91Z11
+subject: 25z69sk5
+type: proposed
+at: 2026-12-26T08:37:26Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Close a session's record only when Kiro has confirmed the delete, or as unconfirmed
+  template: nygard
+  template_version: 1
