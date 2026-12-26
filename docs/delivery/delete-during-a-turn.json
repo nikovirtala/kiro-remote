@@ -6,10 +6,10 @@
  "issue": "34n25jpp",
  "source": {
   "repo": "nikovirtala/kiro-remote",
-  "commit": "322a9e2",
-  "builtAt": "2026-12-26T09:27:48.619Z",
-  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/",
-  "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/design/delete-during-a-turn.md"
+  "commit": "79ddb31",
+  "builtAt": "2026-12-26T09:36:06.765Z",
+  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/",
+  "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/design/delete-during-a-turn.md"
  },
  "openPrs": [
   {
@@ -56,7 +56,7 @@
      "statusNote": null,
      "date": null,
      "issue": "z3gtkdsy",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/issues/items/z3gtkdsy-1-1-store-the-mark-and-refuse-a-turn-in-a-marked-session.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/issues/items/z3gtkdsy-1-1-store-the-mark-and-refuse-a-turn-in-a-marked-session.md",
      "prs": [
       {
        "number": 85,
@@ -81,7 +81,7 @@
      "statusNote": null,
      "date": null,
      "issue": "yame00wh",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/issues/items/yame00wh-1-2-stop-following-a-turn-when-the-session-is-marked.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/issues/items/yame00wh-1-2-stop-following-a-turn-when-the-session-is-marked.md",
      "prs": [],
      "reqs": [
       "DL-3",
@@ -101,7 +101,7 @@
      "statusNote": null,
      "date": null,
      "issue": "qwdgfdf4",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/issues/items/qwdgfdf4-1-3-start-nothing-in-a-marked-session.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/issues/items/qwdgfdf4-1-3-start-nothing-in-a-marked-session.md",
      "prs": [],
      "reqs": [
       "DL-7",
@@ -118,7 +118,7 @@
      "statusNote": null,
      "date": null,
      "issue": "9gb0zaa7",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/issues/items/9gb0zaa7-1-4-accept-a-delete-at-once-and-show-it-everywhere.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/issues/items/9gb0zaa7-1-4-accept-a-delete-at-once-and-show-it-everywhere.md",
      "prs": [],
      "reqs": [
       "DL-1",
@@ -138,7 +138,7 @@
      "statusNote": null,
      "date": null,
      "issue": "zyttczxc",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/issues/items/zyttczxc-1-5-never-end-a-running-turn-with-an-automatic-close.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/issues/items/zyttczxc-1-5-never-end-a-running-turn-with-an-automatic-close.md",
      "prs": [],
      "reqs": [
       "DL-14",
@@ -155,7 +155,7 @@
      "statusNote": null,
      "date": null,
      "issue": "5wjjcxb0",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/issues/items/5wjjcxb0-1-6-say-what-became-of-a-turn-whose-session-was-deleted.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/issues/items/5wjjcxb0-1-6-say-what-became-of-a-turn-whose-session-was-deleted.md",
      "prs": [
       {
        "number": 83,
@@ -178,7 +178,7 @@
      "statusNote": null,
      "date": null,
      "issue": "hy8ej22d",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/issues/items/hy8ej22d-1-7-delete-a-session-during-a-followed-turn-in-the-live.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/issues/items/hy8ej22d-1-7-delete-a-session-during-a-followed-turn-in-the-live.md",
      "prs": [],
      "reqs": [
       "DL-9",
@@ -212,7 +212,7 @@
      "statusNote": null,
      "date": null,
      "issue": "abdr4kze",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/issues/items/abdr4kze-2-1-tell-a-missing-kiro-key-from-one-that-cant-be-read.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/issues/items/abdr4kze-2-1-tell-a-missing-kiro-key-from-one-that-cant-be-read.md",
      "prs": [
       {
        "number": 82,
@@ -237,7 +237,7 @@
      "statusNote": null,
      "date": null,
      "issue": "4v8fxyc0",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/issues/items/4v8fxyc0-2-2-try-a-delete-again-until-kiro-confirms-it.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/issues/items/4v8fxyc0-2-2-try-a-delete-again-until-kiro-confirms-it.md",
      "prs": [],
      "reqs": [
       "DL-17",
@@ -257,7 +257,7 @@
      "statusNote": null,
      "date": null,
      "issue": "bjqrpym6",
-     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/issues/items/bjqrpym6-2-3-send-a-lost-delete-again-from-the-reconcile.md",
+     "issueUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/issues/items/bjqrpym6-2-3-send-a-lost-delete-again-from-the-reconcile.md",
      "prs": [],
      "reqs": [
       "DL-21",

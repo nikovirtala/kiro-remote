@@ -2,9 +2,9 @@
  "title": "kiro-remote delivery",
  "source": {
   "repo": "nikovirtala/kiro-remote",
-  "commit": "322a9e2",
-  "builtAt": "2026-12-26T09:27:48.619Z",
-  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/"
+  "commit": "79ddb31",
+  "builtAt": "2026-12-26T09:36:06.765Z",
+  "docsBase": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/"
  },
  "plans": [
   {
@@ -13,7 +13,7 @@
    "state": "active",
    "finishedAt": null,
    "intro": "A delete answers at once, every reader sees it, and the backend ends the running turn and deletes the session, however long the turn has run.",
-   "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/design/delete-during-a-turn.md",
+   "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/design/delete-during-a-turn.md",
    "tasks": 10,
    "done": 0,
    "gates": 2,
@@ -30,7 +30,7 @@
    "state": "active",
    "finishedAt": null,
    "intro": "A person can follow and act on Kiro sessions in a view inside the conversation, with no model turn spent on it.",
-   "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/322a9e2/docs/design/session-views.md",
+   "designUrl": "https://github.com/nikovirtala/kiro-remote/blob/79ddb31/docs/design/session-views.md",
    "tasks": 13,
    "done": 8,
    "gates": 3,
