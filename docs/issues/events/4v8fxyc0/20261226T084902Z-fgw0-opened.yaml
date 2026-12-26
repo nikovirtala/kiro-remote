@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARRM16GPN5ZEZX9DBZ1FGW0
+subject: 4v8fxyc0
+type: opened
+at: 2026-12-26T08:49:02Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 2.2 Try a delete again until Kiro confirms it
+  template: task
+  template_version: 1
+  parent: q4tn3v44

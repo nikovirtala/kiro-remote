@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARRKNM1NBWX7NPGNNWS3RJJ
+subject: q4tn3v44
+type: labeled
+at: 2026-12-26T08:48:50Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  set:
+    - parallel

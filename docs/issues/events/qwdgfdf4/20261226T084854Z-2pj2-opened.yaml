@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARRKSEXH8Y4EJQT4ZZF2PJ2
+subject: qwdgfdf4
+type: opened
+at: 2026-12-26T08:48:54Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 1.3 Start nothing in a marked session
+  template: task
+  template_version: 1
+  parent: ywtyxsg0

@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARRKMHAKBR0ZEB0X9YKXGR1
+subject: 34n25jpp
+type: opened
+at: 2026-12-26T08:48:49Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: "Plan: delete-during-a-turn — A delete that ends a running turn"
+  template: task
+  template_version: 1

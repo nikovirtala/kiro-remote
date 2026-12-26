@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARRKV2Z090WJGR4X552SBF3
+subject: 9gb0zaa7
+type: opened
+at: 2026-12-26T08:48:55Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 1.4 Accept a delete at once and show it everywhere
+  template: task
+  template_version: 1
+  parent: ywtyxsg0

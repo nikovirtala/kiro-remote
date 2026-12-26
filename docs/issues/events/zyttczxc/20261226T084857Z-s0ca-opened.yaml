@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARRKWHG57SPY9K4JTT1S0CA
+subject: zyttczxc
+type: opened
+at: 2026-12-26T08:48:57Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 1.5 Never end a running turn with an automatic close
+  template: task
+  template_version: 1
+  parent: ywtyxsg0

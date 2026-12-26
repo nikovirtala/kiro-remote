@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARRKYYHV13HPBCN0K201J68
+subject: hy8ej22d
+type: opened
+at: 2026-12-26T08:48:59Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: 1.7 Delete a session during a followed turn in the live harness
+  template: task
+  template_version: 1
+  parent: ywtyxsg0
