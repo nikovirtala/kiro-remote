@@ -128,3 +128,27 @@ export async function open(
   await page.getByRole("button", { name: /call tool/i }).click();
   return viewOf(page);
 }
+
+/**
+ * Wait until basic-host has grown its frame to the card's height and the card's document is not
+ * scrolled. basic-host animates the frame's height after the card opens and after it grows; while
+ * the frame is shorter than the card, Playwright scrolls the card's document to reach an element,
+ * and the scroll snaps back when the frame has grown, so that a click can land on what was there
+ * before. A person sees the card grow; a test waits for it.
+ */
+export async function settled(page: Page, view: FrameLocator): Promise<void> {
+  const frame = page.locator("iframe").first();
+  let last = -1;
+  for (let i = 0; i < 100; i++) {
+    const outer = Math.round((await frame.boundingBox())?.height ?? 0);
+    const [inner, scrolled] = await view
+      .locator("body")
+      .evaluate(() => [document.documentElement.scrollHeight, scrollY]);
+    if (outer === last && Math.abs(outer - (inner ?? 0)) < 60 && scrolled === 0) {
+      return;
+    }
+    last = outer;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error("basic-host's frame did not settle");
+}

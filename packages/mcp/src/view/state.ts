@@ -9,6 +9,15 @@
  * Times are milliseconds from one clock, as `Date.now()` gives them.
  */
 
+import {
+  type ActionsState,
+  type ClickWords,
+  createState,
+  followUpWords,
+  offered,
+  isBusy as sendIsBusy,
+} from "./actions/index.ts";
+import { reasonWords } from "./format.ts";
 import { stopFor } from "./schedule.ts";
 import type {
   Queued,
@@ -99,10 +108,21 @@ export interface ViewState {
   kept: Queued[];
   /** In the last answer, prompts that came as turns and not as queue items: they are not in `queue.omitted`'s count of what is left out. */
   shownAsTurns: number;
+  /**
+   * What the person has done in this session and what became of it: follow-ups that were sent
+   * (`actions/`). The runner of the actions holds it and the follower copies it here after each
+   * change, so that one value says everything the screen draws.
+   */
+  actions: ActionsState;
 }
 
 /** The state of a page that has just opened on a session. */
-export function opened(sessionId: string, title: string | null, now: number): ViewState {
+export function opened(
+  sessionId: string,
+  title: string | null,
+  now: number,
+  actions: ActionsState = createState(sessionId),
+): ViewState {
   return {
     sessionId,
     openedTitle: title,
@@ -136,6 +156,7 @@ export function opened(sessionId: string, title: string | null, now: number): Vi
     readSince: null,
     kept: [],
     shownAsTurns: 0,
+    actions,
   };
 }
 
@@ -157,6 +178,23 @@ export function runningIds(s: ViewState): string[] {
     .filter((t) => t.status === "running")
     .map((t) => t.id)
     .slice(0, 50);
+}
+
+/** How many turn ids a read may ask for: the server takes 50 and keeps a place for one that the events name. */
+export const ASKED_LIMIT = 49;
+
+/**
+ * The turns a read asks for by id: those of follow-ups that were accepted and whose turn has not
+ * been seen to start, so that a turn that began and ended while the card was away, or long ago,
+ * still says how it went; then the turns shown as running. At most {@link ASKED_LIMIT}.
+ */
+export function askedIds(s: ViewState): string[] {
+  const waiting = s.actions.clicks.flatMap((c) =>
+    c.action === "send" && c.stage === "accepted" && c.followUp === "waiting" && c.turnId !== null
+      ? [c.turnId]
+      : [],
+  );
+  return [...new Set([...waiting, ...runningIds(s)])].slice(0, ASKED_LIMIT);
 }
 
 function mergeRows(rows: Row[], incoming: Row[]): Row[] {
@@ -367,6 +405,23 @@ export function touched(s: ViewState, now: number): ViewState {
   return { ...s, lastTouchAt: now, ...(resumes ? { readNow: true } : {}) };
 }
 
+/**
+ * The person sent something, or it was accepted: read the activity and the record at once
+ * (SV-45). It counts as Refresh does: the failures are forgotten, so that a card that stopped
+ * after two failed reads reads again. Failed reads are the ordinary company of a lost answer.
+ */
+export function acted(s: ViewState, now: number): ViewState {
+  return {
+    ...s,
+    readNow: true,
+    recordNow: true,
+    recordWanted: true,
+    failures: 0,
+    error: null,
+    lastTouchAt: now,
+  };
+}
+
 /** The person chose Refresh: read both at once, and forget the failures. */
 export function refreshed(s: ViewState, now: number): ViewState {
   return {
@@ -404,6 +459,24 @@ export interface Entry {
   /** When the prompt was queued, if the card has seen it in the queue. */
   queuedAt: string | null;
   rows: Row[];
+  /**
+   * The follow-up that this entry is, when the person sent it from this card and its turn has
+   * not started: its full text, how it stands and what is offered. It is the entry of the turn
+   * once a read shows the turn, and one entry of its own before.
+   */
+  follow: Follow | null;
+  /** A follow-up that no read shows yet: the entry is the card's own and the queue knows nothing of it. */
+  local?: true;
+}
+
+/** A follow-up on the card, as the log shows it (SV-34, SV-46). */
+export interface Follow {
+  clickId: string;
+  /** The text exactly as it was typed. */
+  text: string;
+  words: ClickWords;
+  /** It failed in the queue: its words say so, and replace the entry's own ending. */
+  failed: boolean;
 }
 
 /**
@@ -449,6 +522,7 @@ function fromRecord(t: Turn, q: Queued | undefined, rows: Row[]): Entry {
     endedAt: t.endedAt,
     queuedAt: q?.queuedAt ?? null,
     rows,
+    follow: null,
   };
 }
 
@@ -466,6 +540,7 @@ function fromQueue(q: Queued, t: Turn | undefined, rows: Row[]): Entry {
     endedAt: failed ? (t?.endedAt ?? null) : null,
     queuedAt: q.queuedAt || null,
     rows,
+    follow: null,
   };
 }
 
@@ -485,6 +560,7 @@ function fromQueueTurn(t: Turn, rows: Row[]): Entry {
     endedAt: t.endedAt,
     queuedAt: null,
     rows,
+    follow: null,
   };
 }
 
@@ -584,9 +660,52 @@ export function cardOf(s: ViewState): Card {
   }
   return {
     orphans,
-    entries: placed(entries),
+    entries: withFollowUps(s, placed(entries)),
     omitted: Math.max(0, s.queue.omitted - s.shownAsTurns),
   };
+}
+
+/**
+ * The follow-ups that the person sent from this card and whose turns have not started. One that a
+ * read shows is that turn's entry and gets its text and words (so a prompt is never there twice);
+ * one that no read shows yet is an entry of its own, after the rest, where a prompt that waits goes.
+ */
+function withFollowUps(s: ViewState, entries: Entry[]): Entry[] {
+  const canSend = offered(s.actions).followUp;
+  // Another follow-up that is still out holds Send again: it would be refused, and the text lost.
+  const otherOut = sendIsBusy(s.actions, "send");
+  const own: Entry[] = [];
+  for (const c of s.actions.clicks) {
+    if (c.action !== "send" || c.text === null) {
+      continue;
+    }
+    const failed = c.stage === "accepted" && c.followUp === "failed";
+    const words = followUpWords(c, failed ? reasonWords(c.reason) : undefined, canSend, otherOut);
+    if (words === null) {
+      continue;
+    }
+    const follow: Follow = { clickId: c.id, text: c.text, words, failed };
+    const shown = c.turnId === null ? undefined : entries.find((e) => e.id === c.turnId);
+    if (shown) {
+      shown.follow = follow;
+      continue;
+    }
+    own.push({
+      id: `click:${c.id}`,
+      status: "queued",
+      source: "queue",
+      startedBy: "person",
+      asked: c.text,
+      reason: null,
+      startedAt: null,
+      endedAt: null,
+      queuedAt: null,
+      rows: [],
+      follow,
+      local: true,
+    });
+  }
+  return [...entries, ...own];
 }
 
 /** The title to show: the record's, or for a deleted session the one kept. */

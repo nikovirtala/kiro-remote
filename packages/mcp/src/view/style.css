@@ -369,3 +369,177 @@ a:focus-visible {
   outline: 2px solid var(--color-ring-primary, Highlight);
   outline-offset: 2px;
 }
+
+/* The follow-up box, below the log. */
+.compose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.compose-label {
+  font-weight: var(--font-weight-semibold, 600);
+}
+.compose-text {
+  display: block;
+  width: 100%;
+  min-height: 2.6em;
+  max-height: 12rem;
+  margin: 0;
+  padding: 8px 10px;
+  /* 16px at least: a phone's browser zooms in on a field that is smaller when it takes the focus. */
+  font: inherit;
+  font-size: max(16px, 1em);
+  color: inherit;
+  background: var(--color-background-primary, Field);
+  border: 1px solid var(--color-border-primary, ButtonBorder);
+  border-radius: var(--border-radius-md, 6px);
+  resize: none;
+  overflow-y: auto;
+}
+.compose-text[readonly] {
+  background: var(--color-background-secondary, transparent);
+}
+.compose-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 12px;
+}
+.compose-hint {
+  /* A row of its own, so that a longer label on the button does not move the button. */
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--dim);
+}
+.compose-note {
+  margin: 0;
+  color: var(--dim);
+}
+.btn.primary {
+  color: var(--color-text-inverse, Canvas);
+  background: var(--color-background-inverse, CanvasText);
+  border-color: transparent;
+}
+.btn.primary:hover {
+  background: var(--color-background-inverse, CanvasText);
+  opacity: 0.9;
+}
+.btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .compose .btn,
+  .fu-buttons .btn {
+    min-height: 44px;
+    padding: 8px 16px;
+  }
+}
+
+/* A follow-up that the person sent and whose turn has not started: its text is kept here. */
+.follow {
+  margin: 4px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--color-background-secondary, transparent);
+}
+.fu-words {
+  margin: 0;
+  font-weight: var(--font-weight-semibold, 600);
+}
+.fu-text {
+  max-height: 10rem;
+  margin: 4px 0;
+  overflow: auto;
+  font: inherit;
+  white-space: pre-wrap;
+}
+.fu-note,
+.fu-detail {
+  margin: 2px 0;
+  color: var(--dim);
+}
+.fu-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.fu-text:focus-visible,
+.compose-text:focus-visible {
+  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline-offset: 2px;
+}
+
+/*
+ * The page that offers the follow-up box. Everything on it that can come, go or change its size
+ * after the first paint is either of a fixed size or below the last button, so that nothing
+ * moves under a person's hand: the log has one height, the title, the status line and the footer
+ * have one line or two, and the notice, the pull requests and the note on the box come under the
+ * footer.
+ */
+.card.boxed .log {
+  /* 24rem: about 18 rows of steps at 900 pixels and 10 wrapped ones at 390, and the whole card
+     (title, log, box, footer) still fits a phone's screen. Rows scroll inside; a short log has
+     empty space under its last row. No viewport unit: the frame is as high as its content. */
+  height: 24rem;
+  max-height: none;
+}
+.card.boxed .title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  /* Two lines of the title's own line height, whatever the host sets it to and whatever the title
+     says: a height and not a minimum, so that it cannot differ by a pixel. */
+  height: 2lh;
+}
+.card.boxed .meta {
+  flex-wrap: nowrap;
+  height: 1lh;
+  overflow: hidden;
+}
+/* The status is the word that matters: it never shrinks and never breaks; the repositories give way. */
+.card.boxed .status {
+  flex: none;
+  white-space: nowrap;
+}
+.card.boxed .repos {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card.boxed .notice {
+  order: 9;
+}
+.card.boxed .foot {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.card.boxed .fresh {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.compose.pending {
+  visibility: hidden;
+}
+/* As wide as its longest label, so that a label that changes does not move the button. */
+.card.boxed #compose-send,
+.card.boxed #compose-copy {
+  /* Large text on a narrow card: the button stays inside, and its label wraps. A min-width wins
+     over a max-width, so the limit is in the min-width itself. */
+  min-width: min(17em, 100%);
+  max-width: 100%;
+}
+.compose-hint:empty::before {
+  content: "\a0";
+}
+/* "Refresh" and "Refreshing..." take the same room. */
+.card.boxed #refresh {
+  min-width: 8.5em;
+}

@@ -10,9 +10,11 @@
  * call a tool, and a function for each screen that draws a state.
  */
 
+import type { ActionsState, Click } from "./actions/index.ts";
 import { type CallTool, type Clock, Follower } from "./follower.ts";
 import type { ListState } from "./list.ts";
 import { ListFollower } from "./list-follower.ts";
+import { ActionRunner, type RunnerOptions } from "./runner.ts";
 import type { ViewState } from "./state.ts";
 
 export type Screen = "none" | "list" | "session";
@@ -22,6 +24,12 @@ export interface ViewsOptions {
   callTool: CallTool;
   onList: (state: ListState) => void;
   onSession: (state: ViewState) => void;
+  /** Make a call for an action of the person's, giving the host this long to answer. Reads' `callTool` by default. */
+  callAction?: RunnerOptions["call"];
+  /** At least 16 random bytes. The page's own source (`crypto`) by default. */
+  randomBytes?: RunnerOptions["randomBytes"];
+  /** An action was accepted: the one place where that is known. See {@link RunnerOptions.onAccepted}. */
+  onAccepted?: (click: Click, state: ActionsState) => void;
 }
 
 export class Views {
@@ -32,6 +40,12 @@ export class Views {
   /** Whether the session on screen was opened from the list, and so has a way back. */
   private fromList = false;
   private readonly opts: ViewsOptions;
+  /**
+   * What takes the person's actions, for each session they have acted in, for as long as the page
+   * lives. A call that is under way when they leave the session is then still known when they
+   * come back to it, and a second one cannot be made for the same click.
+   */
+  private readonly runners = new Map<string, ActionRunner>();
 
   constructor(opts: ViewsOptions) {
     this.opts = opts;
@@ -99,10 +113,10 @@ export class Views {
   /**
    * Go back from a session to the list.
    *
-   * This is the one place where a session's screen is left. What must be done when a person
-   * leaves a session (an action that is under way, a follow-up that is typed and not sent)
-   * is done here, before the follower is closed: the closing drops every answer that is
-   * still on its way, so what depended on one has to be taken in hand first.
+   * This is the one place where a session's screen is left. The closing drops every read that
+   * is still on its way. A call for an action of the person's is not dropped: its runner stays
+   * with the page, takes the answer, and shows it when the session is opened again. What was typed
+   * and not sent is lost, as the design accepts (section 5.5, "When the view goes away").
    */
   leave(): void {
     if (!this.canLeave) {
@@ -151,9 +165,30 @@ export class Views {
     }
   }
 
+  /** The follower of the session on screen, which takes the person's actions in it. */
+  get follower(): Follower | undefined {
+    return this.screenNow === "session" ? this.session : undefined;
+  }
+
+  private runnerFor(sessionId: string): ActionRunner {
+    let runner = this.runners.get(sessionId);
+    if (!runner) {
+      runner = new ActionRunner({
+        sessionId,
+        clock: this.opts.clock,
+        call: this.opts.callAction ?? ((tool, args) => this.opts.callTool(tool, args)),
+        randomBytes: this.opts.randomBytes ?? (() => crypto.getRandomValues(new Uint8Array(16))),
+        ...(this.opts.onAccepted ? { onAccepted: this.opts.onAccepted } : {}),
+      });
+      this.runners.set(sessionId, runner);
+    }
+    return runner;
+  }
+
   private follow(sessionId: string, title: string | null): void {
     const session = new Follower({
       sessionId,
+      runner: this.runnerFor(sessionId),
       title,
       clock: this.opts.clock,
       callTool: this.opts.callTool,

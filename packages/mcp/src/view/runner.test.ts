@@ -1,0 +1,333 @@
+import { describe, expect, it } from "vitest";
+import { CALL_TIMEOUT_MS, type Click } from "./actions/index.ts";
+import { FakeClock, settle } from "./fake-clock.ts";
+import { ActionRunner, type RunnerLinks } from "./runner.ts";
+import type { ToolOutcome } from "./wire.ts";
+
+const S1 = "01MAPK8SH6V2AHZ7HHZQ9EWZ01";
+const T2 = "01MAPK8SH6V2AHZ7HHZQ9EWZ03";
+
+interface Pending {
+  tool: string;
+  args: Record<string, unknown>;
+  timeoutMs: number;
+  answer(outcome: ToolOutcome): void;
+  reject(thrown: unknown): void;
+}
+
+function build() {
+  const clock = new FakeClock();
+  const calls: Pending[] = [];
+  const accepted: Click[] = [];
+  const woken: string[] = [];
+  const changes: number[] = [];
+  let n = 0;
+  const runner = new ActionRunner({
+    sessionId: S1,
+    clock,
+    call: (tool, args, timeoutMs) =>
+      new Promise<ToolOutcome>((resolve, reject) => {
+        calls.push({ tool, args, timeoutMs, answer: resolve, reject });
+      }),
+    randomBytes: () => {
+      n += 1;
+      return Array.from({ length: 16 }, (_, i) => (n * 16 + i) & 0xff);
+    },
+    onAccepted: (click) => accepted.push(click),
+  });
+  const links: RunnerLinks = {
+    changed: () => changes.push(clock.now()),
+    wake: (why) => woken.push(why),
+  };
+  runner.attach(links);
+  return { clock, calls, accepted, woken, changes, runner, links };
+}
+
+/** The first read: an idle session that takes a follow-up. */
+function opened(t: ReturnType<typeof build>, status = "idle"): void {
+  t.runner.read({
+    startedAt: t.clock.now(),
+    activity: { session: { status, deleting: false }, turns: [], queue: { items: [] } },
+  });
+  t.clock.t += 10;
+}
+
+const ok = (payload: unknown): ToolOutcome => ({ isError: false, payload, text: "" });
+const error = (text: string): ToolOutcome => ({ isError: true, payload: undefined, text });
+
+describe("a follow-up that is sent", () => {
+  it("makes one call, with its own key, the text as typed, and whenBusy queue (SV-32, SV-33, SV-36)", async () => {
+    const t = build();
+    opened(t);
+    const text = '  line one "quoted" \u{1F600}\nline two\t \n';
+    expect(t.runner.send(text)).toBeNull();
+    expect(t.calls).toHaveLength(1);
+    const [call] = t.calls;
+    expect(call?.tool).toBe("kiro_send_prompt");
+    expect(call?.args).toEqual({
+      sessionId: S1,
+      idempotencyKey: expect.stringMatching(/^view\.[0-9a-f]{32}$/),
+      prompt: text,
+      whenBusy: "queue",
+    });
+    expect(call?.timeoutMs).toBe(CALL_TIMEOUT_MS);
+    expect(t.runner.state.clicks[0]).toMatchObject({ stage: "sending", text });
+    // A read of the session is asked for at once (SV-45).
+    expect(t.woken).toEqual(["sent"]);
+  });
+
+  it("sends nothing for an empty text or one of white space, and nothing before the first read (SV-29)", () => {
+    const t = build();
+    expect(t.runner.send("hello")).toBe("not-offered");
+    opened(t);
+    expect(t.runner.send("")).toBe("empty-text");
+    expect(t.runner.send(" \n\t ")).toBe("empty-text");
+    expect(t.calls).toHaveLength(0);
+    expect(t.woken).toEqual([]);
+  });
+
+  it("makes one call for a double click: the same button does nothing until the click ends (SV-47)", async () => {
+    const t = build();
+    opened(t);
+    expect(t.runner.send("hello")).toBeNull();
+    expect(t.runner.send("hello")).toBe("busy");
+    expect(t.runner.send("something else")).toBe("busy");
+    expect(t.calls).toHaveLength(1);
+    t.calls[0]?.answer(ok({ turn: { id: T2 } }));
+    await settle();
+    // Accepted: the next click is a new click with a key of its own.
+    expect(t.runner.send("something else")).toBeNull();
+    expect(t.calls).toHaveLength(2);
+    const keys = t.calls.map((c) => c.args.idempotencyKey);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it("is accepted when the call answers, and says so once, in one place (SV-55)", async () => {
+    const t = build();
+    opened(t);
+    t.runner.send("hello");
+    t.calls[0]?.answer(ok({ turn: { id: T2, status: "queued" } }));
+    await settle();
+    expect(t.runner.state.clicks[0]).toMatchObject({ stage: "accepted", by: "answer", turnId: T2 });
+    expect(t.accepted.map((c) => c.id)).toEqual([t.runner.state.clicks[0]?.id]);
+    expect(t.woken).toEqual(["sent", "accepted"]);
+    t.runner.read({
+      startedAt: t.clock.now(),
+      activity: { session: { status: "idle", deleting: false }, turns: [], queue: { items: [] } },
+    });
+    expect(t.accepted).toHaveLength(1);
+  });
+
+  it("counts a raw task handle as an answer, and the turn then comes from a read", async () => {
+    const t = build();
+    opened(t);
+    t.runner.send("hello");
+    t.calls[0]?.answer(ok({ task: { taskId: "abc", status: "working" } }));
+    await settle();
+    expect(t.runner.state.clicks[0]).toMatchObject({ stage: "accepted", turnId: null });
+    t.clock.t += 3000;
+    t.runner.read({
+      startedAt: t.clock.now(),
+      activity: {
+        session: { status: "running", deleting: false },
+        turns: [
+          {
+            id: T2,
+            status: "running",
+            startedBy: "person",
+            asked: "hello",
+            reason: null,
+            startedAt: "2026-12-25T12:00:00.000Z",
+          },
+        ],
+        queue: { items: [] },
+      },
+    });
+    expect(t.runner.state.clicks[0]?.turnId).toBe(T2);
+  });
+
+  it("is accepted when a read shows its effect, with the call unanswered, and a later error does not undo it (SV-55, SV-57)", async () => {
+    const t = build();
+    opened(t, "running");
+    t.runner.send("also the changelog");
+    t.clock.t += 3000;
+    t.runner.read({
+      startedAt: t.clock.now(),
+      activity: {
+        session: { status: "running", deleting: false },
+        turns: [],
+        queue: {
+          items: [
+            {
+              turnId: T2,
+              status: "queued",
+              asked: "also the changelog",
+              reason: null,
+              queuedAt: "2026-12-25T12:00:01.000Z",
+            },
+          ],
+        },
+      },
+    });
+    expect(t.runner.state.clicks[0]).toMatchObject({ stage: "accepted", by: "read", turnId: T2 });
+    expect(t.accepted).toHaveLength(1);
+    t.calls[0]?.reject(new Error("The connection closed"));
+    await settle();
+    expect(t.runner.state.clicks[0]?.stage).toBe("accepted");
+    expect(t.accepted).toHaveLength(1);
+  });
+});
+
+describe("a follow-up that did not get through", () => {
+  it("is refused when the server's error says it was not carried out, and may be sent again with a new key", async () => {
+    const t = build();
+    opened(t);
+    t.runner.send("hello");
+    t.calls[0]?.answer(error("forbidden"));
+    await settle();
+    expect(t.runner.state.clicks[0]).toMatchObject({ stage: "refused", reason: "forbidden" });
+    expect(t.accepted).toHaveLength(0);
+    expect(t.runner.send("hello")).toBeNull();
+    expect(t.calls[1]?.args.idempotencyKey).not.toBe(t.calls[0]?.args.idempotencyKey);
+  });
+
+  it("is refused for a scope that the login lacks, which arrives as a rejection with a code", async () => {
+    const t = build();
+    opened(t);
+    t.runner.send("hello");
+    t.calls[0]?.reject(Object.assign(new Error("insufficient_scope"), { code: -32003 }));
+    await settle();
+    expect(t.runner.state.clicks[0]).toMatchObject({
+      stage: "refused",
+      reason: "insufficient-scope",
+    });
+  });
+
+  it("is not confirmed when the connection is lost, and Try again makes the same call once more (SV-36)", async () => {
+    const t = build();
+    opened(t);
+    t.runner.send("hello");
+    t.calls[0]?.reject(new Error("closed"));
+    await settle();
+    expect(t.runner.state.clicks[0]).toMatchObject({
+      stage: "unconfirmed",
+      reason: "connection-lost",
+    });
+    // The button does nothing while the click is not confirmed, and the text is locked.
+    expect(t.runner.send("hello")).toBe("busy");
+    expect(t.runner.retry(t.runner.state.clicks[0]?.id as string)).toBeNull();
+    expect(t.calls).toHaveLength(2);
+    expect(t.calls[1]?.args).toEqual(t.calls[0]?.args);
+    expect(t.woken).toEqual(["sent", "sent"]);
+  });
+
+  it("ignores the end of an attempt that Try again replaced", async () => {
+    const t = build();
+    opened(t);
+    t.runner.send("hello");
+    // Nothing answers for 5 minutes: not confirmed, and the first call is still out.
+    await t.clock.advance(CALL_TIMEOUT_MS);
+    expect(t.runner.state.clicks[0]?.stage).toBe("unconfirmed");
+    t.runner.retry(t.runner.state.clicks[0]?.id as string);
+    expect(t.calls).toHaveLength(2);
+    // The first attempt's own timeout comes, after the retry: it says nothing of the second.
+    t.calls[0]?.reject(new Error("Request timed out"));
+    await settle();
+    expect(t.runner.state.clicks[0]).toMatchObject({ stage: "sending", attempts: 2 });
+    t.calls[1]?.answer(ok({ turn: { id: T2 } }));
+    await settle();
+    expect(t.runner.state.clicks[0]?.stage).toBe("accepted");
+  });
+
+  it("is not confirmed when nothing answers for 5 minutes, also with no one looking at it", async () => {
+    const t = build();
+    opened(t);
+    t.runner.send("hello");
+    t.runner.detach(t.links);
+    await t.clock.advance(CALL_TIMEOUT_MS - 1);
+    expect(t.runner.state.clicks[0]?.stage).toBe("sending");
+    await t.clock.advance(1);
+    expect(t.runner.state.clicks[0]).toMatchObject({ stage: "unconfirmed", reason: "timeout" });
+  });
+
+  it("keeps the answer of a call under way when the follower that sent it has gone", async () => {
+    const t = build();
+    opened(t);
+    t.runner.send("hello");
+    t.runner.detach(t.links);
+    const before = t.changes.length;
+    t.calls[0]?.answer(ok({ turn: { id: T2 } }));
+    await settle();
+    expect(t.runner.state.clicks[0]).toMatchObject({ stage: "accepted", turnId: T2 });
+    // Nobody hears of it, and nobody is woken, until a follower is attached again.
+    expect(t.changes.length).toBe(before);
+    expect(t.woken).toEqual(["sent"]);
+    expect(t.accepted).toHaveLength(1);
+  });
+
+  it("forgets a discarded click, and says nothing was sent after that", async () => {
+    const t = build();
+    opened(t);
+    t.runner.send("hello");
+    t.calls[0]?.reject(new Error("closed"));
+    await settle();
+    expect(t.runner.discard(t.runner.state.clicks[0]?.id as string)).toBeNull();
+    expect(t.runner.state.clicks).toHaveLength(0);
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it("dismisses a refused click and nothing else", async () => {
+    const t = build();
+    opened(t);
+    t.runner.send("hello");
+    const id = t.runner.state.clicks[0]?.id as string;
+    expect(t.runner.dismiss(id)).toBe("not-dismissable");
+    t.calls[0]?.answer(error("forbidden"));
+    await settle();
+    expect(t.runner.dismiss(id)).toBeNull();
+    expect(t.runner.state.clicks).toHaveLength(0);
+  });
+});
+
+describe("what a runner never does", () => {
+  it("makes a call for a read, an answer or the passing of time only if a click or a retry asked", async () => {
+    const t = build();
+    opened(t);
+    t.runner.read({ startedAt: t.clock.now(), notFound: false });
+    await t.clock.advance(10 * 60_000);
+    expect(t.calls).toHaveLength(0);
+  });
+
+  it("makes no call for an action the rules do not offer: a failed session has no follow-up (SV-51)", () => {
+    const t = build();
+    opened(t, "failed");
+    expect(t.runner.send("hello")).toBe("not-offered");
+    expect(t.calls).toHaveLength(0);
+  });
+
+  it("makes no call for a session that is deleted, being deleted or not found (SV-48)", () => {
+    for (const parts of [
+      {
+        activity: {
+          session: { status: "deleted", deleting: false },
+          turns: [],
+          queue: { items: [] },
+        },
+      },
+      {
+        activity: {
+          session: { status: "running", deleting: true },
+          turns: [],
+          queue: { items: [] },
+        },
+      },
+      { notFound: true },
+    ]) {
+      const t = build();
+      t.runner.read({ startedAt: t.clock.now(), ...parts });
+      t.clock.t += 10;
+      expect(t.runner.send("hello"), JSON.stringify(parts)).toBe("not-offered");
+      expect(t.calls).toHaveLength(0);
+    }
+  });
+});

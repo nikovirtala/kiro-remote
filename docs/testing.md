@@ -690,7 +690,9 @@ The view (the two tools of [`docs/mcp.md`](mcp.md#the-session-view-two-more-tool
 | `packages/mcp/test/browser/session-view.test.ts`                                | basic-host against the real server (the stdio factory behind a stateful HTTP front, since basic-host speaks the 2025 protocol): the list of sessions, opening one and going back, a turn that runs and ends, a session that is not found       |
 | `e2e/src/view-client.test.ts`, and the step `mcp-view` in `e2e/src/run.test.ts` | The live harness's step: 21 tools for a 2026-07-28 client with MCP Apps, 19 for one without and for a 2025-era one, the page read and not listed. The step itself only runs against a deployment                                               |
 
-The browser tests (`session-page.test.ts` and `session-view.test.ts`) share basic-host's ports,
+`follow-up.test.ts` is the follow-up box in basic-host against the fixture server: each worked example of design section 7 about a follow-up, one call for a double click, Return pressed twice and a click while the call is out, text that arrives byte for byte, the keys on a desktop and on a phone, typing slowly through reads with a half-composed character, and, with `KIRO_REMOTE_SCREENSHOTS`, the screenshots of eleven states at 390 and 900 pixels in both colour schemes. `session-view.test.ts` sends a follow-up to the real server too.
+
+The browser tests (`session-page.test.ts`, `follow-up.test.ts` and `session-view.test.ts`) share basic-host's ports,
 so vitest runs the files of `test/browser` one after the other. They are run as above:
 
 ```bash

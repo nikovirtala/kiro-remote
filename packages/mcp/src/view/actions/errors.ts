@@ -12,7 +12,7 @@
  * message is `insufficient_scope`.
  */
 
-import type { CallFailure } from "./types.ts";
+import type { ActionEvent, CallFailure, CallOutcome } from "./types.ts";
 
 export type Verdict =
   | { readonly kind: "refused"; readonly code: string }
@@ -101,3 +101,37 @@ export const TIMED_OUT: Verdict = { kind: "unconfirmed", code: "timeout" };
 
 /** How long a call may go unanswered: a host may first ask the person. */
 export const CALL_TIMEOUT_MS = 5 * 60 * 1000;
+
+/**
+ * What a call that was rejected, and not answered, means. A JSON-RPC error has a number as its
+ * code and a message, and the message says what the server refused (`insufficient_scope`). Every
+ * other rejection is the connection, the host or the clock: the call may have been carried out.
+ */
+export function failureOf(thrown: unknown): CallFailure {
+  if (typeof thrown === "object" && thrown !== null) {
+    const { code, message } = thrown as { code?: unknown; message?: unknown };
+    if (typeof code === "number" && typeof message === "string") {
+      return { kind: "protocol-error", message };
+    }
+  }
+  return { kind: "lost" };
+}
+
+/** The id of the turn that `kiro_send_prompt` answered with: `{ turn: { id } }`. Null when it has none. */
+function turnIdOf(payload: unknown): string | null {
+  const turn = (payload as { turn?: unknown } | null | undefined)?.turn;
+  const id = (turn as { id?: unknown } | null | undefined)?.id;
+  return typeof id === "string" && id !== "" ? id : null;
+}
+
+/**
+ * The event for a call that was answered. An error result is a failure. Any other result is an
+ * answer (SV-55): a raw task handle, which a host that declares Tasks gives for a tool that
+ * answers with a task, is one too, and has no turn in it. The turn then comes from a read.
+ */
+export function outcomeEvent(clickId: string, outcome: CallOutcome): ActionEvent {
+  if (outcome.isError) {
+    return { type: "failed", clickId, failure: { kind: "tool-error", text: outcome.text } };
+  }
+  return { type: "answered", clickId, turnId: turnIdOf(outcome.payload) };
+}

@@ -33,10 +33,23 @@ export interface FixtureServer {
   url: string;
   world: World;
   calls: CallRecord[];
+  /** The calls whose connection was cut, with the arguments they carried. */
+  dropped: CallRecord[];
   /** Make the next `count` calls of `tool` fail the way a broken server does. */
   failNext(tool: string, count: number, sessionId?: string): void;
   /** The next call of `tool` that matches answers after `ms` milliseconds. */
   delayNext(tool: string, ms: number, when?: (args: Record<string, unknown>) => boolean): void;
+  /** The next call of `tool` is carried out at once and answered after `ms` milliseconds, as a host that asks first. */
+  holdNext(tool: string, ms: number): void;
+  /**
+   * The connection is cut during the next call of `tool`, so that no answer arrives: before the
+   * server has carried it out (the default), or after.
+   */
+  dropNext(tool: string, afterCarryingOut?: boolean, times?: number): void;
+  /** Answer calls of `tool` again: the cuts of `dropNext` that are left are forgotten. */
+  stopDropping(tool: string): void;
+  /** The next call of `tool` is answered with a tool error that says `text`, and carries nothing out. */
+  refuseNext(tool: string, text: string): void;
   /** The page the server serves, built from the sources. */
   page: string;
   close(): Promise<void>;
@@ -76,6 +89,21 @@ const TOOLS = [
     inputSchema: { ...idSchema, required: ["sessionId"] },
     annotations: { readOnlyHint: true },
     _meta: { ui: { visibility: ["app"] } },
+  },
+  {
+    name: "kiro_send_prompt",
+    description: "Send a prompt to a session.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        prompt: { type: "string" },
+        whenBusy: { type: "string" },
+        idempotencyKey: { type: "string" },
+      },
+      required: ["sessionId", "prompt"],
+    },
+    annotations: { readOnlyHint: false },
   },
   {
     name: "kiro_view_activity",
@@ -128,6 +156,7 @@ const CORS = {
 
 export async function startFixtureServer(world = new World()): Promise<FixtureServer> {
   const calls: CallRecord[] = [];
+  const dropped: CallRecord[] = [];
   const failures = new Map<string, number>();
   const delays: Array<{
     tool: string;
@@ -135,6 +164,9 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
     when: (args: Record<string, unknown>) => boolean;
   }> = [];
   const key = (tool: string, sessionId?: string) => `${tool}:${sessionId ?? ""}`;
+  const holds = new Map<string, number[]>();
+  const drops = new Map<string, { after: boolean; left: number }>();
+  const refusals = new Map<string, string[]>();
   const page = buildSessionsPage();
 
   const asText = (value: unknown) => ({
@@ -143,7 +175,10 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
   });
 
   function call(name: string, args: Record<string, unknown>) {
-    calls.push({ tool: name, args, at: Date.now() });
+    const refusal = refusals.get(name)?.shift();
+    if (refusal !== undefined) {
+      return { isError: true, content: [{ type: "text", text: refusal }] };
+    }
     const k = key(name, String(args.sessionId ?? ""));
     const left = failures.get(k) ?? 0;
     if (left > 0) {
@@ -174,6 +209,8 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
           const after = typeof args.after === "number" ? args.after : undefined;
           return asText(world.activity(id, after, asked));
         }
+        case "kiro_send_prompt":
+          return asText(world.send(id, String(args.prompt), String(args.idempotencyKey ?? "")));
         default:
           throw new ProtocolError(ProtocolErrorCode.MethodNotFound, `unknown tool: ${name}`);
       }
@@ -196,12 +233,19 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
     mcp.server.setRequestHandler("tools/list", async () => ({ tools: TOOLS }) as never);
     mcp.server.setRequestHandler("tools/call", async (req) => {
       const args = (req.params.arguments ?? {}) as Record<string, unknown>;
+      // A call counts when it arrives, not when the server gets to it.
+      calls.push({ tool: req.params.name, args, at: Date.now() });
       const at = delays.findIndex((d) => d.tool === req.params.name && d.when(args));
       if (at >= 0) {
         const [delay] = delays.splice(at, 1);
         await new Promise((r) => setTimeout(r, delay?.ms ?? 0));
       }
-      return call(req.params.name, args) as never;
+      const answer = call(req.params.name, args) as never;
+      const hold = holds.get(req.params.name)?.shift();
+      if (hold !== undefined) {
+        await new Promise((r) => setTimeout(r, hold));
+      }
+      return answer;
     });
     // The page is not in resources/list (SV-3): a host reads it by the address the tool names.
     mcp.server.setRequestHandler("resources/list", async () => ({ resources: [] }));
@@ -234,9 +278,34 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
       chunks.push(chunk);
     }
     try {
-      const response = await handler.fetch(
-        toWebRequest(req, Buffer.concat(chunks).toString("utf8")),
-      );
+      const text = Buffer.concat(chunks).toString("utf8");
+      const named = /"method"\s*:\s*"tools\/call"[\s\S]*?"name"\s*:\s*"([^"]+)"/.exec(text)?.[1];
+      const drop = named === undefined ? undefined : drops.get(named);
+      const cut = drop === undefined ? undefined : drop.after;
+      if (named !== undefined && drop !== undefined) {
+        drop.left -= 1;
+        if (drop.left <= 0) {
+          drops.delete(named);
+        }
+      }
+      if (named !== undefined && cut !== undefined) {
+        try {
+          const rpc = JSON.parse(text) as { params?: { arguments?: Record<string, unknown> } };
+          dropped.push({ tool: named, args: rpc.params?.arguments ?? {}, at: Date.now() });
+        } catch {
+          // Not JSON: nothing to record.
+        }
+      }
+      if (cut === false) {
+        // Cut before anything was carried out.
+        req.socket.destroy();
+        return;
+      }
+      const response = await handler.fetch(toWebRequest(req, text));
+      if (cut === true) {
+        req.socket.destroy();
+        return;
+      }
       let body = await response.text();
       let type = response.headers.get("content-type") ?? "application/json";
       if (type.startsWith("text/event-stream")) {
@@ -258,11 +327,17 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
     url: `http://127.0.0.1:${port}/mcp`,
     world,
     calls,
+    dropped,
     page,
     failNext: (tool, count, sessionId) => failures.set(key(tool, sessionId), count),
     delayNext: (tool, ms, when = () => true) => {
       delays.push({ tool, ms, when });
     },
+    holdNext: (tool, ms) => holds.set(tool, [...(holds.get(tool) ?? []), ms]),
+    dropNext: (tool, afterCarryingOut = false, times = 1) =>
+      void drops.set(tool, { after: afterCarryingOut, left: times }),
+    stopDropping: (tool) => void drops.delete(tool),
+    refuseNext: (tool, text) => refusals.set(tool, [...(refusals.get(tool) ?? []), text]),
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

@@ -17,7 +17,7 @@ import { expect as pw } from "@playwright/test";
 import { type Browser, type BrowserContext, chromium } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { chunk, toolCall, toolUpdate } from "../view-world.ts";
-import { open, type RunningHost, startBasicHost, whyNotHere } from "./basic-host.ts";
+import { open, type RunningHost, settled, startBasicHost, whyNotHere } from "./basic-host.ts";
 import { type RealServer, startRealServer } from "./real-server.ts";
 
 const reason = await whyNotHere();
@@ -42,7 +42,8 @@ const reads = (id: string, tool = "kiro_view_activity") =>
 
 describe.skipIf(reason !== undefined)("the view in basic-host, against the real server", () => {
   beforeAll(async () => {
-    server = await startRealServer();
+    // The login may read and write: a follow-up needs `sessions:write` (a login that may only read is refused, below).
+    server = await startRealServer({ scopes: ["sessions:read", "sessions:write"] });
     host = await startBasicHost(server.url);
     browser = await chromium.launch();
   }, 60_000);
@@ -171,6 +172,54 @@ describe.skipIf(reason !== undefined)("the view in basic-host, against the real 
     await view.locator("#back").click();
     await pw(view.locator("#sessions")).toBeVisible();
     await pw(view.locator("#title")).toHaveText("Kiro sessions");
+    await context.close();
+  }, 60_000);
+
+  it("sends a follow-up from the card to the real server: the text arrives byte for byte, and the card shows it once", async () => {
+    const w = server.world;
+    w.session("fu-real", { title: "Answer here", status: "running", activeTurnId: "T1" });
+    await w.turn("fu-real", "T1", "running", { prompt: "Fix the parser" });
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, { sessionId: "fu-real" });
+    await pw(view.locator("#compose-send")).toHaveText("Send after the running turn", {
+      timeout: 15_000,
+    });
+    await settled(page, view);
+    const text = `   He said "stop" and 'go' \u{1F600}  \n<b>second</b> line   `;
+    await view.locator("#compose-text").fill(text);
+    await view.locator("#compose-send").click();
+    await pw(view.locator(".follow .fu-words")).toHaveText(
+      "Sent. The text is kept here until its turn starts.",
+      { timeout: 10_000 },
+    );
+    const sent = server.calls.filter((c) => c.tool === "kiro_send_prompt");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.args).toMatchObject({ sessionId: "fu-real", prompt: text, whenBusy: "queue" });
+    const stored = await w.repo.listQueuedPrompts("fu-real");
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.prompt).toBe(text);
+    // The card lists the running turn and the follow-up, which is the queue's entry and not a second one.
+    await pw(view.locator(".turn")).toHaveCount(2);
+    await pw(view.locator(".turn").nth(1).locator(".ending")).toHaveText("Waiting in the queue");
+    await context.close();
+  }, 60_000);
+
+  it("a session that is deleted before the follow-up runs shows it as not run, with its text", async () => {
+    const w = server.world;
+    w.session("fu-gone", { title: "Gone soon", status: "running", activeTurnId: "T1" });
+    await w.turn("fu-gone", "T1", "running", { prompt: "Work" });
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, { sessionId: "fu-gone" });
+    await pw(view.locator("#compose")).toBeVisible({ timeout: 15_000 });
+    await settled(page, view);
+    await view.locator("#compose-text").fill("one more thing");
+    await view.locator("#compose-send").click();
+    await pw(view.locator(".follow .fu-words")).toContainText("Sent.", { timeout: 10_000 });
+    w.patch("fu-gone", { status: "deleted" });
+    await pw(view.locator(".follow .fu-words")).toHaveText("Did not run: the session was deleted", {
+      timeout: 10_000,
+    });
+    await pw(view.locator(".follow .fu-text")).toHaveText("one more thing");
     await context.close();
   }, 60_000);
 });

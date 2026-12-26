@@ -10,6 +10,8 @@
  * | Opened, back on screen, Refresh                          | At once (`readNow`, `recordNow`)         |
  * | The last answer said there is more                       | Activity again, at once                  |
  * | The session starts or runs, is being deleted, or has a prompt queued or starting | Activity, 3 s after the last answer |
+ * | An action was sent and its call is unanswered, for 2 minutes | Activity and the record, 3 s after the last of each |
+ * | The same, after 2 minutes                                | The record after each read of the activity |
  * | Anything else                                            | Activity, 30 s after the last answer     |
  * | Nothing changed for 10 minutes                           | The same, every 60 s                     |
  * | Nothing changed and nobody touched it for an hour        | Nothing, until a touch or back on screen |
@@ -35,6 +37,8 @@ export const SLOW_MS = 30_000;
 /** Between two reads when nothing has changed for {@link SLOWER_AFTER_MS}. */
 export const SLOWER_MS = 60_000;
 export const SLOWER_AFTER_MS = 10 * 60_000;
+/** How long after a call is sent the activity and the record are read every 3 seconds, if its effect has not shown. */
+export const ACTION_FAST_MS = 2 * 60_000;
 /** Without a change or a touch for this long, the page stops reading (SV-58). */
 export const QUIET_MS = 60 * 60_000;
 /** Two reads of the activity in a row that failed stop the page. */
@@ -94,6 +98,20 @@ export function isBusy(s: ViewState): boolean {
   );
 }
 
+/**
+ * When the oldest call that no read has shown the effect of, and that has not been answered, was
+ * sent. Null when there is none. A call that is not confirmed is unanswered too.
+ */
+export function actingSince(s: ViewState): number | null {
+  let since: number | null = null;
+  for (const c of s.actions.clicks) {
+    if (c.stage === "sending" || c.stage === "unconfirmed") {
+      since = since === null ? c.attemptAt : Math.min(since, c.attemptAt);
+    }
+  }
+  return since;
+}
+
 /** How long after the last answer the activity is read again. */
 export function activityInterval(s: ViewState, now: number): number {
   if (s.session === null || isBusy(s)) {
@@ -122,19 +140,42 @@ export function nextRead(s: ViewState, now: number): Decision {
     return { read: "activity", at: now };
   }
 
-  // Phase 2 puts its row here, before the two paces below: while an action is under way the
-  // page reads the activity and the record every 3 seconds until the effect shows or two
-  // minutes pass (design section 5.4, the row for an action that was sent).
-
+  // While a call is unanswered the activity and the record are read every 3 seconds for 2
+  // minutes, then the record with each read of the activity (design section 5.4).
+  const acting = actingSince(s);
+  const fast = acting !== null && now - acting < ACTION_FAST_MS;
   const activityAt =
-    s.lastActivityEndAt === null ? now : s.lastActivityEndAt + activityInterval(s, now);
-  if (!s.recordWanted) {
+    s.lastActivityEndAt === null
+      ? now
+      : s.lastActivityEndAt + (fast ? FAST_MS : activityInterval(s, now));
+  if (!s.recordWanted && acting === null) {
     return { read: "activity", at: activityAt };
   }
-  const recordAt = s.lastRecordAt === null ? now : s.lastRecordAt + s.recordGap;
+  const recordAt = recordDueAt(s, now, acting, fast);
   return recordAt < activityAt
     ? { read: "record", at: recordAt }
     : { read: "activity", at: activityAt };
+}
+
+/**
+ * When the record is next read, or infinity when it is not due before the next read of the
+ * activity. Two reads of it are never closer than {@link FAST_MS}, or than `recordGap` after one
+ * that failed.
+ */
+function recordDueAt(s: ViewState, now: number, acting: number | null, fast: boolean): number {
+  if (s.lastRecordAt === null) {
+    return now;
+  }
+  if (s.recordWanted) {
+    return s.lastRecordAt + s.recordGap;
+  }
+  if (fast) {
+    return s.lastRecordAt + FAST_MS;
+  }
+  // Slow, with a call unanswered: once after each read of the activity.
+  const afterActivity =
+    acting !== null && s.lastActivityEndAt !== null && s.lastRecordAt < s.lastActivityEndAt;
+  return afterActivity ? s.lastRecordAt + FAST_MS : Number.POSITIVE_INFINITY;
 }
 
 /** Why the list reads nothing, if it does not, whatever it is asked to do. */

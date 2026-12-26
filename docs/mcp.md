@@ -566,6 +566,11 @@ more requests are answered to such a client now, as below: `tools/call` of `kiro
 (or `kiro_show_sessions`) by name, and `resources/read` of the page.
 The design is [`docs/design/session-views.md`](design/session-views.md).
 
+The card can send a follow-up. A text box below the log of a session calls `kiro_send_prompt` with
+`whenBusy: "queue"`, the text exactly as typed and an `idempotencyKey` of its own for each click.
+It needs the `sessions:write` scope, and the card shows a refusal in words. The card does not offer
+a follow-up on a session that failed, is deleted, is being deleted or is not found.
+
 | Tool                 | Scope           | Annotation | Who calls it | What it answers                                                                                                                                                                         |
 | -------------------- | --------------- | ---------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kiro_show_sessions` | `sessions:read` | RO         | the model    | Opens the page in the conversation. `{ sessionId? }`; the result is what `kiro_get_session` (with an id) or the first page of `kiro_list_sessions` (without) returns. Names the page.   |
