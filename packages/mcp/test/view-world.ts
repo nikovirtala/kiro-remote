@@ -70,8 +70,9 @@ export const toolUpdate = (turnId: string | null, id: string, status: string) =>
 export type World = ReturnType<typeof buildWorld>;
 
 /** A real service over memory, owned by `user-1`, with helpers to write a session's history. */
-export function buildWorld() {
-  const base = Date.now() - AGO_MS;
+export function buildWorld(opts: { now?: () => number } = {}) {
+  const clock = opts.now ?? Date.now;
+  const base = clock() - AGO_MS;
   const ddb = new MemoryDdb();
   const s3 = new MemoryS3();
   const repo = new Repository({
@@ -79,7 +80,7 @@ export function buildWorld() {
     s3: s3 as never,
     tableName: "t",
     bucketName: "b",
-    now: () => Date.now(),
+    now: clock,
   });
   const service = {
     repo,
@@ -169,7 +170,15 @@ export async function keychainFor(who: Principal): Promise<MemoryKeychain> {
  * The REST API the stdio command calls, in process: the API's own router over this world, with a
  * token for `who`. An {@link HttpClient} on it answers what `kiro-remote mcp` gets from a deployment.
  */
-export function restClientFor(w: World, who: Principal): HttpClient {
+export function restClientFor(
+  w: World,
+  who: Principal,
+  /** Change what the API answers, to play a server that answers differently (an older one). */
+  answer: (
+    path: string,
+    res: { status: number; body: string },
+  ) => { status: number; body: string } = (_path, res) => res,
+): HttpClient {
   const ctx: ApiContext = { ...buildHarness().ctx, service: w.service, repo: w.repo };
   const token = mintToken({ sub: who.sub, scopes: who.scopes, clientId: who.clientId });
   const fetch: FetchLike = async (url, init) => {
@@ -187,7 +196,8 @@ export function restClientFor(w: World, who: Principal): HttpClient {
       params: {},
       host: "kiro.example.com",
     });
-    return { status: res.status, headers: new Headers(), text: async () => res.body };
+    const out = answer(u.pathname, { status: res.status, body: res.body });
+    return { status: out.status, headers: new Headers(), text: async () => out.body };
   };
   return new HttpClient({
     baseUrl: "https://kiro.example.com",

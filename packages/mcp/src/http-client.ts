@@ -317,7 +317,8 @@ export class HttpClient implements KiroRemoteClient {
         `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}`,
       )) as ClientTurn;
     } catch (err) {
-      // 404: not the caller's session (or deleted, which the REST API hides) or no such turn.
+      // 404: not the caller's session (a server that predates the answer for a deleted session
+      // hides it too) or no such turn.
       if (err instanceof HttpClientError && err.status === 404) {
         return null;
       }

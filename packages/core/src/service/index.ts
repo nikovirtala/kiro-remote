@@ -32,7 +32,12 @@ import {
   type IdempotencyHold,
   type Repository,
 } from "../repo/repository.ts";
-import type { PrWaitItem, QueuedPromptItem, SessionMetaItem } from "../repo/types.ts";
+import type {
+  PrWaitItem,
+  QueuedPromptItem,
+  QueuedPromptStatus,
+  SessionMetaItem,
+} from "../repo/types.ts";
 import type { FeedSource } from "../schemas/feed.ts";
 import type {
   EventView,
@@ -770,15 +775,61 @@ export const KEPT_WHEN_DELETED: ReadonlySet<TurnStatus> = new Set([
 ]);
 
 /**
+ * What a deleted session says of a turn, from the record the turn was read from. A turn that
+ * had not ended (queued, running) or that completed is reported `failed` with `session_deleted`,
+ * because its answer (the event log) is no longer readable; one that had failed, been refused or
+ * been cancelled keeps what it says. `endedBeforeDelete` tells the reported turns apart:
+ *
+ * - `from: "turn"`, the turn has its own record: `true` when it had completed, `false` when it was
+ *   still queued or running and the delete ended it. A turn row that the delete ended is `failed`
+ *   with `session_deleted` already and counts as one that ran (`false`), whichever of the two
+ *   endings came first: the first ending stands, so the stored status says which one it was. A
+ *   failure for another reason, and `session_deleted_externally`, keep their words and get no field.
+ * - `from: "queue"`, a prompt with a queue row and no turn record: it never ran, and has no field.
+ *   A `started` row says its turn exists, so it ran (`false`); no such row has been seen without
+ *   its turn record, because the row is marked started after the record is written.
+ *
+ * A session that reads live while its turn record already says `session_deleted` (the two reads
+ * straddle the delete) gets `false` too: only the delete writes that reason.
+ *
+ * A turn record has no expiry. A queue row expires after `QUEUED_PROMPT_TTL_MS`, and is read
+ * only while there is no turn record, so a prompt that never ran and has expired is not found.
+ */
+export function turnOfDeletedSession<
+  T extends { status: TurnStatus; stopReason: string | null; endedBeforeDelete?: boolean },
+>(view: T, from: "turn" | "queue", queueStatus?: QueuedPromptStatus, sessionDeleted = true): T {
+  const failed = view.status === "failed" && view.stopReason === "session_deleted";
+  if (!sessionDeleted) {
+    // The session was read just before the delete landed and the turn just after: a turn record
+    // that says session_deleted was ended by the delete, so it ran, whatever the session reads.
+    return from === "turn" && failed ? { ...view, endedBeforeDelete: false } : view;
+  }
+  const reported = !KEPT_WHEN_DELETED.has(view.status);
+  if (!reported && !failed) {
+    return view;
+  }
+  const ran = from === "turn" || queueStatus === "started";
+  if (!ran) {
+    return reported ? { ...view, status: "failed", stopReason: "session_deleted" } : view;
+  }
+  return {
+    ...view,
+    status: "failed",
+    stopReason: "session_deleted",
+    endedBeforeDelete: view.status === "completed",
+  };
+}
+
+/**
  * Where one turn stands, for a poller that holds a turn id (an MCP task). Reads the turn row, or
  * the prompt still on the session's queue when the turn has not started (or failed there, its
  * `stopReason` then one of session_deleted, session_failed, not_sent). `null` when the session is
  * not the caller's or the turn does not exist, the same answer for both, so existence never leaks.
  *
- * Unlike {@link getSession} this still answers for a deleted session the caller owned. A turn that
- * was still queued or running is reported `failed` with `stopReason` "session_deleted", and so is a
- * completed one, because its answer (the event log) is no longer readable. One that had failed, been
- * refused or been cancelled keeps what it says.
+ * Unlike {@link getSession} this still answers for a deleted session the caller owned. What it
+ * says of a turn then is {@link turnOfDeletedSession}: the status is `failed` with `stopReason`
+ * "session_deleted" for a turn that was queued, running or completed, and `endedBeforeDelete` says
+ * which of them it was. One that had failed, been refused or been cancelled keeps what it says.
  */
 export async function getTurnState(
   deps: ServiceDeps,
@@ -793,6 +844,7 @@ export async function getTurnState(
   }
   const turn = await deps.repo.getTurn(sessionId, turnId);
   let state: TurnView | null = null;
+  let queueStatus: QueuedPromptStatus | undefined;
   if (turn) {
     state = {
       id: turn.id,
@@ -808,6 +860,7 @@ export async function getTurnState(
   } else {
     const queued = await deps.repo.getQueuedPrompt(sessionId, turnId);
     if (queued) {
+      queueStatus = queued.status;
       state = {
         id: queued.id,
         sessionId: queued.sessionId,
@@ -820,10 +873,14 @@ export async function getTurnState(
       };
     }
   }
-  if (state && session.status === "deleted" && !KEPT_WHEN_DELETED.has(state.status)) {
-    return { ...state, status: "failed", stopReason: "session_deleted" };
-  }
-  return state;
+  return state
+    ? turnOfDeletedSession(
+        state,
+        turn ? "turn" : "queue",
+        queueStatus,
+        session.status === "deleted",
+      )
+    : null;
 }
 
 /**

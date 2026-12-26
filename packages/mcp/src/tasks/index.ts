@@ -29,6 +29,8 @@ export {
 } from "./tasks-extension.ts";
 export {
   completedResult,
+  deletedSessionWords,
+  SESSION_DELETED_WORDS,
   TurnTaskStore,
   type TurnTaskStoreDeps,
   taskForTurn,

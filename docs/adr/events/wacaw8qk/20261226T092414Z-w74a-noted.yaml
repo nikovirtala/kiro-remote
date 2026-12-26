@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARTMGB4GJTNQF1SPZM1W74A
+subject: wacaw8qk
+type: noted
+at: 2026-12-26T09:24:14Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: "The Consequences line about the stdio server no longer holds since task 1.6 of delete-during-a-turn (issue 5wjjcxb0, pull request 83): GET /v1/sessions/{id}/turns/{turnId} answers for the owner's deleted session, so the stdio server's task of a deleted session is failed with session_deleted, as on /mcp, and no longer Task not found. A stdio client from before that change reads the answer with its old words."

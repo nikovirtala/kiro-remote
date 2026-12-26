@@ -35,7 +35,7 @@ delete needs `sessions:delete`. A session is visible only to its creator's sub.
 | GET    | `/v1/sessions/{id}`                                       | Fetch one session, with `links`, `waits`, its prompt `queue` and `closesOnMerge` (expect the server to delete it after a merge; see below).                                                                                                                                                                                                                                                      |
 | DELETE | `/v1/sessions/{id}`                                       | Delete a session (needs `sessions:delete`).                                                                                                                                                                                                                                                                                                                                                      |
 | POST   | `/v1/sessions/{id}/turns`                                 | Send a prompt. Returns **202**.                                                                                                                                                                                                                                                                                                                                                                  |
-| GET    | `/v1/sessions/{id}/turns/{turnId}`                        | Fetch a turn.                                                                                                                                                                                                                                                                                                                                                                                    |
+| GET    | `/v1/sessions/{id}/turns/{turnId}`                        | Fetch a turn. Also of your own deleted session: [see below](#a-deleted-sessions-turns).                                                                                                                                                                                                                                                                                                          |
 | GET    | `/v1/sessions/{id}/state`                                 | The session's `{ id, status, updatedAt }`, a deleted session included: what a delete task reads. **404** for a missing session and for another user's alike.                                                                                                                                                                                                                                     |
 | GET    | `/v1/sessions/{id}/waits/{owner}/{repo}/{n}/state?since=` | Where the session's wait for the PR stands, a deleted session included: `{ sessionId, pr, sessionStatus, waiting, wake }`, the wake created at or after `since` (ISO-8601, the wait's `createdAt`). What a wait task reads. **404** for a missing session and for another user's alike.                                                                                                          |
 | GET    | `/v1/sessions/{id}/events`                                | Long-poll the event log. Query: `after=<seq>`, `wait=<0..20s>`, `types`. Returns `{ events, nextCursor, turnStatus }`, and `held: true` when later events are stored but held back (see [the events log and gaps](#the-events-log-and-gaps)).                                                                                                                                                    |
@@ -117,6 +117,35 @@ id, `rawType: "queued_prompt_failed"`, payload `{ source, whenBusy, reason }`, o
 `{ source, launch: true, reason }` for a session's first turn) and a
 `prompt.failed` annotation on [the change feed](./github.md#the-change-feed). None
 of them carries the prompt's text. Records are kept for 7 days.
+
+#### A deleted session's turns
+
+`GET /v1/sessions/{id}/turns/{turnId}` answers for **your own deleted session**, as `/state` and
+`/activity` do (a missing session and another user's are the same **404**, and so is a turn that
+does not exist). It was **404** for a deleted session before. A turn that was queued, running or
+completed reads `status: "failed"`, `stopReason: "session_deleted"`, because its answer is gone with
+the session. One that had failed, been refused or been cancelled keeps what it says.
+
+`endedBeforeDelete` (boolean, optional) tells the reported turns apart. It is sent only with
+`status: "failed"` and `stopReason: "session_deleted"` on a turn that has its own record:
+
+| `endedBeforeDelete` | Meaning                                                                                                                                                                                            |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `true`              | The turn had completed before the session was deleted.                                                                                                                                             |
+| `false`             | The delete ended the turn: it was queued or running. A turn recorded after the delete, whose prompt never reached Kiro, counts as this.                                                            |
+| absent              | A prompt that failed on the queue, which never ran (`sentAs` is set), a turn that itself ended with `session_deleted_externally` (a session that Kiro says is gone), or a server that predates it. |
+
+A turn that had completed before its session was found gone in Kiro is `true` as well. A turn
+record that says `session_deleted` is `false` even when the session still reads live: the delete
+landed between the two reads, and only the delete writes that reason.
+
+`prompt` is left out of the answer for a deleted session. The route answers so that a task can say
+what became of the turn, and the prompt of a session that is gone is not part of that.
+
+Which ending came first is read from the record: a turn ends once, and the first ending stands,
+so a delete and the turn's own end in the same second leave `completed` (`true`) or `failed`
+(`false`) as the first of them wrote it. Design:
+[section 5.6](./design/delete-during-a-turn.md#56-what-the-records-say).
 
 `DELETE /v1/sessions/{id}` first fails each queued prompt (`session_deleted`),
 then queues the delete. A session with queued prompts is never deleted or
@@ -287,7 +316,7 @@ counted as an MCP result sends it (as `structuredContent` and again as JSON text
 the first event that does not fit, and says `more`. A single text over the limit by itself is cut
 and marked `cut: true`.
 
-Unlike the other session routes, this one answers for **your own deleted session**: `status` is
+Like `/state`, the wait state and [the turn route](#a-deleted-sessions-turns), this one answers for **your own deleted session**: `status` is
 `deleted`, `rows` is empty and the turns asked for say how the deletion left them, so the view
 can tell you the session was deleted. A missing session and another user's, deleted or not, are
 the same **404**.

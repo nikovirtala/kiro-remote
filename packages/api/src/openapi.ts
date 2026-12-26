@@ -308,7 +308,8 @@ export function buildOpenApiDocument(config: FacadeConfig): Record<string, unkno
     "/sessions/{id}/turns/{turnId}": {
       get: {
         operationId: "getTurn",
-        summary: "Fetch one turn.",
+        summary:
+          "Fetch one turn, also of the caller's own deleted session (404 for a missing or another user's session).",
         security: securityFor(ri, "read"),
         parameters: [pathParam("id"), pathParam("turnId")],
         responses: { "200": jsonResponseSpec("Turn", turnSchema), ...errorResponses },

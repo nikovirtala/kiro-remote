@@ -178,6 +178,31 @@ describe("kiro_wait_for_pull_request over /mcp", () => {
     await session.close();
   });
 
+  it.each([
+    ["completed", "The session was deleted after the turn had ended."],
+    ["running", "The session was deleted while the turn ran."],
+  ] as const)(
+    "a wake turn that was %s when its session was deleted says which it was",
+    async (status, words) => {
+      const h = harness();
+      const { session, execution } = await openOverMcp(h);
+      fire(h);
+      setWake(h, { status: "delivered", deliveredTurnId: WAKE_TURN });
+      await putTurn(h, status);
+      const meta = h.ddb.items.get(key("META"));
+      if (!meta) throw new Error("no session");
+      h.ddb.put({ ...meta, status: "deleted", activeTurnId: null });
+      const { outcome } = await execution.settle();
+      // The status is what it was before the words: failed, with the reason session_deleted.
+      expect(outcome.status).toBe("failed");
+      if (outcome.status === "failed") {
+        expect(outcome.error.message).toBe(`${PR} merged. ${words}`);
+        expect(outcome.error.data).toMatchObject({ reason: "session_deleted", turnId: WAKE_TURN });
+      }
+      await session.close();
+    },
+  );
+
   it("a dropped wake fails the task with the drop reason", async () => {
     const h = harness();
     const { session, execution } = await openOverMcp(h);
