@@ -589,6 +589,12 @@ is listed the 19. The server declares the extension in `initialize` and `server/
 client that declared it, and to no other. A tool is also callable by name by a client that was not
 listed it, with the same scope and the same answers.
 
+**When no card is shown.** Claude's desktop app keeps the list of tools it has read. After a deploy
+that adds the view, it can call `kiro_show_sessions` by its new name and still show only a row with
+the raw result. Quit the app completely (⌘Q on macOS), open it and start a new chat. The page was
+not read in the chats where this was seen, on 2026-12-26 with version 20.5529.0; the same server
+showed the card on iOS.
+
 Where the page comes from: the API's bundle holds the finished page as a string (built when the
 bundle is built, with no esbuild in it); `kiro-remote mcp` builds it from `packages/mcp/src/view`
 with esbuild the first time `resources/read` asks for it, about 150 ms once per process.
