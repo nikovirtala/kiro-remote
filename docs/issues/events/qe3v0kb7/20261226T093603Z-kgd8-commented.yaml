@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARVA4D2MDBN7FMER845KGD8
+subject: qe3v0kb7
+type: commented
+at: 2026-12-26T09:36:03Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: Two more, seen in Claude's desktop app on 2026-12-26. 6. What a turn was asked is cut after 200 characters in the middle of a word, with nothing that says that there is more ("each in a new ch"). 7. The mark and the word "Running" beside a turn touch each other.

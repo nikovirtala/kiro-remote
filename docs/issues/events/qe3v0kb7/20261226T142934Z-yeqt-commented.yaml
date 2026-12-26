@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MASC3JZSGHRD938RFXJHYEQT
+subject: qe3v0kb7
+type: commented
+at: 2026-12-26T14:29:34Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "8. Claude's guidelines for apps advise against a scrolling area inside a card, and both the log and the list have one (28 rem). In a chat the wheel or the finger is then caught by the card. Weigh it against a card that grows without end: the host's fullscreen mode may be the better place for a long log. A decision for the design (section 5.4 or 5.6), so ask before building it."

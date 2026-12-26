@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARVA3QAFY5XN4XWCJCDYEJ0
+subject: ej5p2jg4
+type: opened
+at: 2026-12-26T09:36:02Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Show an agent's text formatted in the session view
+  template: task
+  template_version: 1
