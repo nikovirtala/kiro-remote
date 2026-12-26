@@ -138,6 +138,20 @@ without `types`, and a 20 second poll behind a gap making the same 21 queries as
 nothing new), and the start of a prompt kept in S3 read from its row,
 or with one ranged `GetObject` for a row written before that start was kept.
 
+`packages/core/test/read-events-long-log.test.ts` runs the same tests on the in-memory DynamoDB
+(whose Query stops at 1 MB, like DynamoDB's) and, with `KIRO_REMOTE_EMULATOR_TEST=1`, on the
+emulator (`mise exec -- pnpm --filter @nikovirtala/kiro-remote-core test read-events-long-log`). It
+covers the events long poll with `types` over a log of more than one page: more than 1 MB, and more
+than two pages, of events that do not match and then one that does; a match in the first page and
+one in the second; a young and an old gap at the edge of a page and a young gap inside one; a
+missing event stored while the poll waits; the bound of 16 Queries (counted over the whole poll, the quiet looks too) and the poll after it; walks with
+`nextCursor` with and without `types`; and the number of Queries of a poll with nothing new for 20
+seconds on a log under 1 MB (21) and on a long one (its pages once, then one a second). Its first test
+checks that the Query really stops at 1 MB, so a Query that did not would fail the run instead of
+passing it. The `packages/api` and `packages/mcp` tests of the same name read through REST and
+through the tool, on the in-memory fake, which cuts a Query at 1 MB (`queryPage` in
+`@nikovirtala/kiro-remote-core/testing`).
+
 `packages/github/test/waits-emulator.test.ts` runs the same way, with a table and
 an SQS queue of its own, and covers the waits: the create-once conditional put, one
 query per session and per PR through GSI1, the delete that only one of two racing

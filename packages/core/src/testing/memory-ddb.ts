@@ -107,6 +107,43 @@ function applyUpdate(expr: string, item: Item, names: Names, values: Values): vo
   }
 }
 
+/** What one Query page holds at most, as in DynamoDB: 1 MB of items. */
+export const QUERY_PAGE_BYTES = 1024 * 1024;
+
+/**
+ * The page a Query gives out of the `rows` it matched, sorted: at most `limit` items, and at most
+ * 1 MB of them (the first item is always given), with LastEvaluatedKey when rows are left, as
+ * DynamoDB does. The fakes of the other packages use it for their base-table Query.
+ */
+export function queryPage<T extends Record<string, unknown>>(
+  rows: readonly T[],
+  limit?: number,
+): { Items: T[]; LastEvaluatedKey?: { PK: unknown; SK: unknown } } {
+  let end = rows.length;
+  if (typeof limit === "number") {
+    end = Math.min(end, limit);
+  }
+  let bytes = 0;
+  for (let i = 0; i < end; i++) {
+    bytes += itemBytes(rows[i] as Item);
+    if (bytes > QUERY_PAGE_BYTES && i > 0) {
+      end = i;
+      break;
+    }
+  }
+  const page = rows.slice(0, end);
+  const last = page[page.length - 1];
+  return {
+    Items: page.map((r) => structuredClone(r)),
+    ...(end < rows.length && last ? { LastEvaluatedKey: { PK: last.PK, SK: last.SK } } : {}),
+  };
+}
+
+/** An item's size as DynamoDB counts it, near enough: attribute names and values in UTF-8. */
+function itemBytes(item: Item): number {
+  return Buffer.byteLength(JSON.stringify(item));
+}
+
 export interface LoggedCommand {
   name: string;
   input: Record<string, unknown>;
@@ -337,10 +374,7 @@ export class MemoryDdb {
     if (input.ScanIndexForward === false) {
       rows.reverse();
     }
-    if (typeof input.Limit === "number") {
-      rows = rows.slice(0, input.Limit);
-    }
-    return { Items: rows.map((r) => structuredClone(r)) };
+    return queryPage(rows, input.Limit as number | undefined);
   }
 
   /**

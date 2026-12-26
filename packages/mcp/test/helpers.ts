@@ -15,7 +15,7 @@ import type {
   Repository,
 } from "@nikovirtala/kiro-remote-core";
 import { Repository as CoreRepository, type Principal } from "@nikovirtala/kiro-remote-core";
-import { MemoryDdb, touchesIdempotency } from "@nikovirtala/kiro-remote-core/testing";
+import { MemoryDdb, queryPage, touchesIdempotency } from "@nikovirtala/kiro-remote-core/testing";
 import { InProcessClient } from "../src/client.ts";
 import type { FetchLike } from "../src/http-client.ts";
 import type { OAuthFetch } from "../src/oauth.ts";
@@ -183,10 +183,8 @@ export class FakeDdb {
       rows = rows.filter((i) => i.SK.startsWith(values[":permPrefix"] as string));
     }
     rows = rows.sort((a, b) => a.SK.localeCompare(b.SK));
-    if (typeof input.Limit === "number") {
-      rows = rows.slice(0, input.Limit);
-    }
-    return { Items: rows };
+    // A page of at most Limit items and 1 MB, with LastEvaluatedKey, as DynamoDB gives it.
+    return queryPage(rows, input.Limit);
   }
 }
 

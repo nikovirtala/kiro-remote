@@ -18,7 +18,7 @@ kiro_get_transcript { sessionId }
 `kiro_wait_for_events` is a real server-side long poll. The server re-reads the log
 about once a second and returns at once when it finds an event newer than `after`;
 otherwise it returns an empty page after 20 seconds with `nextCursor` equal to the
-`after` you sent. It keeps waiting whatever the session status is. So a call is
+`after` you sent (one exception, below). It keeps waiting whatever the session status is. So a call is
 slow only when nothing is happening, and a busy session answers quickly with
 whatever it has: loop, do not sleep between calls.
 
@@ -31,11 +31,22 @@ read. `kiro_wait_for_events` takes no `wait` argument and no idempotency key.
 | ----------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `events`                            | At most 30, oldest first, each with `seq`, `turnId`, `type`, `rawType`, `payload`.              |
 | `text`                              | The agent's message text from those events, cut at 8000 characters.                             |
-| `nextCursor`                        | The `seq` of the last returned event, or `after` when there was none.                           |
+| `nextCursor`                        | The `seq` of the last returned event, or `after` when there was none (see below).               |
 | `turnStatus`                        | `provisioning`, `running`, `idle`, `awaiting_permission` or `null`.                             |
 | `pendingPermissionCount`            | Always 0 on cloud sessions.                                                                     |
 | `eventsTruncated`, `droppedEvents`  | More than 30 events were found. The cursor stops at the 30th, so the next call continues there. |
 | `textTruncated`, `droppedTextChars` | The text was cut. The cursor does not go back for it: use `kiro_get_transcript`.                |
+
+## `types` and a long log
+
+With `types`, the server looks through the log one page of about 1 MB at a time, and answers with the
+matching events of the first page that has any (a long log can hold more matches than that page:
+pass `nextCursor` on and the next call gives the rest). The server counts every read it makes in one
+call, also the one a second while it waits. From its 16th read on, a call that meets a
+page with no match and more behind it answers at once with no events, and a `nextCursor` **ahead of
+`after`**, the last event it looked at. Pass it on like any other cursor; the next call goes on from
+there. That is the only empty answer whose cursor moved. At the end of 20 seconds with nothing found,
+`nextCursor` is still the `after` you sent.
 
 ## Event types you will meet
 

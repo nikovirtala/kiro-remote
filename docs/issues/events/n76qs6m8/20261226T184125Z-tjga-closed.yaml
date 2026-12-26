@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MASTGQSQSHZRJZG9X95JTJGA
+subject: n76qs6m8
+type: closed
+at: 2026-12-26T18:41:25Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "Condition 1: packages/core/test/read-events-long-log.test.ts, 'more than 1 MB of events that do not match, then one that does: the poll gives it', passes on the in-memory DynamoDB and on the AWS Emulator 1.0.1401 (a log of 41 events of 30 KB, types turn.completed and turn.failed, after 0: events [41], nextCursor 41, two Queries); the same through REST (packages/api/test/events-long-log.test.ts) and through kiro_wait_for_events (packages/mcp/test/events-long-log.test.ts). Condition 2: 'a log under 1 MB with nothing new for 20 seconds costs what it cost on main' asserts 21 Queries (the first and one a second) with and without types, the number the existing read-events-gap test already holds for main; a long log with nothing new makes its pages once and then one Query a second."
+data:
+  resolution: done

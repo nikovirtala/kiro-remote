@@ -84,6 +84,23 @@ export const EVENTS_MAX_WAIT_SECONDS = 20;
 /** How often an events long-poll re-reads the log while it waits, in milliseconds. */
 export const EVENTS_POLL_INTERVAL_MS = 1000;
 
+/**
+ * How many Queries of the event log one filtered events poll makes before it stops at a page that
+ * has no match and more stored behind it, and answers with nothing and a cursor moved to the last
+ * event it looked at. Every Query of the poll counts, the quiet looks once a second as well as the
+ * pages of a long read: a poll that has waited 16 looks reads at most one more page with more
+ * behind it, which keeps a late burst of pages inside the API function's 29 seconds.
+ *
+ * Measured on 2026-12-26 over the 107 event logs that exist: median 1.2 MB, 90th percentile
+ * 3.4 MB, largest 8.9 MB (9 pages, 3,075 events). The first look of a poll has all 16 for itself,
+ * 1.8 times the pages of the largest log, so it reads every log that exists to its end. A page of
+ * 1 MB took 240 to 820 ms (median 480 ms) in a Query of the largest log from outside the table's
+ * region; 16 of them, 13 s at the slowest, fit inside the 20 seconds of a poll
+ * (EVENTS_MAX_WAIT_SECONDS) and the 29 seconds of the API function. A log with more pages than the
+ * poll has Queries left is read on by the next poll, which starts with 16 again.
+ */
+export const EVENTS_MAX_PAGES_PER_POLL = 16;
+
 /** Event-cursor sequence numbers are stored zero-padded to this width. */
 export const EVENT_SEQ_WIDTH = 12;
 

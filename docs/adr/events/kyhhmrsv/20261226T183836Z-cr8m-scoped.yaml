@@ -1,0 +1,19 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MASTBJRF7J87847T4T5BCR8M
+subject: kyhhmrsv
+type: scoped
+at: 2026-12-26T18:38:36Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  set:
+    - packages/core/src/config.ts
+    - packages/core/src/repo/repository.ts
+    - packages/core/src/service/index.ts
+    - packages/mcp/src/events.ts

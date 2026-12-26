@@ -871,34 +871,54 @@ export class Repository {
     return seq;
   }
 
-  /** Read events with seq > after, in cursor order, optionally type-filtered. */
+  /**
+   * Read events with seq > after, in cursor order, optionally type-filtered. One Query returns at
+   * most 1 MB: without `limit`, a caller that wants the whole range pages on the last seq. With
+   * `types` and no `limit` the read goes on to the next page while a page holds no matching event,
+   * so a filtered read does not stop at a first page of other types (n76qs6m8); it gives the
+   * matches of the first page that has any, or none at the end of the range.
+   */
   async queryEvents(
     sessionId: string,
     after: number,
     opts: { limit?: number; types?: string[] } = {},
   ): Promise<EventItem[]> {
-    // The EVT# range is expressed entirely in the key condition. DynamoDB
-    // rejects a FilterExpression that references a primary-key attribute (SK),
-    // and BETWEEN on zero-padded seqs already excludes META/TURN#/PERM# rows.
-    const res = await this.ddb.send(
-      new QueryCommand({
-        TableName: this.table,
-        KeyConditionExpression: "PK = :pk AND SK BETWEEN :from AND :to",
-        ExpressionAttributeValues: {
-          ":pk": sessionPk(sessionId),
-          ":from": eventSk(after + 1),
-          ":to": EVENT_SK_MAX,
-        },
-        Limit: opts.limit,
-        ConsistentRead: true,
-      }),
-    );
-    let items = (res.Items as EventItem[] | undefined) ?? [];
-    if (opts.types && opts.types.length > 0) {
-      const set = new Set(opts.types);
-      items = items.filter((e) => set.has(e.type));
+    const set = opts.types && opts.types.length > 0 ? new Set(opts.types) : null;
+    let from = after;
+    for (;;) {
+      // The EVT# range is expressed entirely in the key condition. DynamoDB
+      // rejects a FilterExpression that references a primary-key attribute (SK),
+      // and BETWEEN on zero-padded seqs already excludes META/TURN#/PERM# rows.
+      const res = await this.ddb.send(
+        new QueryCommand({
+          TableName: this.table,
+          KeyConditionExpression: "PK = :pk AND SK BETWEEN :from AND :to",
+          ExpressionAttributeValues: {
+            ":pk": sessionPk(sessionId),
+            ":from": eventSk(from + 1),
+            ":to": EVENT_SK_MAX,
+          },
+          Limit: opts.limit,
+          ConsistentRead: true,
+        }),
+      );
+      const page = (res.Items as EventItem[] | undefined) ?? [];
+      const items = set ? page.filter((e) => set.has(e.type)) : page;
+      const last = page[page.length - 1];
+      if (
+        items.length === 0 &&
+        set &&
+        opts.limit === undefined &&
+        res.LastEvaluatedKey !== undefined &&
+        last
+      ) {
+        from = last.seq;
+        continue;
+      }
+      return Promise.all(
+        items.map(async (e) => ({ ...e, payload: await this.resolve(e.payload) })),
+      );
     }
-    return Promise.all(items.map(async (e) => ({ ...e, payload: await this.resolve(e.payload) })));
   }
 
   /* ----------------------------- Permissions ----------------------------- */

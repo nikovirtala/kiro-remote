@@ -501,6 +501,14 @@ status can arrive without the `turn.completed` that is held behind a gap: keep w
 have seen it, as the skill says. The REST answer says `held: true`
 ([the events log and gaps](./rest-api.md#the-events-log-and-gaps)).
 
+With `types`, the wait looks at the log one page of 1 MB at a time and gives the matches of the first
+page that has any, so a turn's end is found however long the log is. Each page gives its matches and
+no more, so call again with `nextCursor` for the next ones. The wait counts every read it makes,
+including the one a second while it waits, toward 16; when 16 are made and a page has no match and
+more behind it, it answers at once with no events and a `nextCursor` ahead of the `after` you sent:
+pass it on as usual. Any other empty answer leaves the cursor where it was. The REST page has the details
+([the events log and gaps](./rest-api.md#the-events-log-and-gaps)).
+
 ### `kiro_get_transcript`
 
 Returns the assistant's **final** text for each completed turn (not the raw event

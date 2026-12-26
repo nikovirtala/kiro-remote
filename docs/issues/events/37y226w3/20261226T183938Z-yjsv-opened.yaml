@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MASTDF27NSQ6T1SX0VG7YJSV
+subject: 37y226w3
+type: opened
+at: 2026-12-26T18:39:38Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: A filtered events poll with no match in a long log reads the whole log again on every poll
+  template: task
+  template_version: 1
