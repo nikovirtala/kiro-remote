@@ -1,0 +1,20 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MASN8HJQ9D8PFFP2D399CCH2
+subject: zyttczxc
+type: commented
+at: 2026-12-26T17:09:34Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: |-
+    From the review of task 1.2 (pull request 87), for whoever builds 1.5:
+    - The check that a close is not put off in a marked session sits only in the branch for queued prompts (`queueAllowsDelete`: the put-off's write returns the item it wrote over, and when that has the mark the delete goes ahead). The two more ways not to carry out a close that 1.5 adds, a running turn and a later turn that has ended, each have to judge by the item they write over too, or carry `attribute_not_exists(deleteRequestedAt)` in their own write. The look for the mark can fail or be late (a failed read counts as "not known to be marked"), and a mark does not change `version`, so a version check does not see it.
+    - When the close's conditional mark write is refused, tell the reasons in this order: "already marked" first, then "not idle", then "later turn". A marked session is closed whatever its turn did.
+    - An error from that write must not count as "not marked": the write may have landed, and nothing else stands behind a close (the command is acknowledged, the API's caller is not waiting). Let the command fail and come back.
+    - `lastTurnId` can name an older turn after a rollback and a new deploy, or be written by a worker of the old version during a deploy (it writes `activeTurnId` without it), and not only be missing. The rule 'a missing `lastTurnId` counts as matching' does not cover that case.

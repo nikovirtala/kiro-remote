@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MASJPFF9W4YQRY6E4G8D82F1
+subject: q9q48kas
+type: commented
+at: 2026-12-26T16:24:45Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: "Older than task 1.2 and a second case of the same fault, found in the review of the pull request of 1.2: a turn with no row and no queued prompt, as a wake's, gets a second `turn.failed` when the delete command is delivered twice. Reproduce (in `packages/bridge/test/delete-command-mark.test.ts`, with its helpers): `const w = await idle(); await b.repo.patchSession(w.id, { status: 'running', activeTurnId: 'T-wake' }); await b.other.markDeleteRequested(w.id); await w.send(del(), 'm-1'); await w.send(del(), 'm-2'); await w.endings('T-wake')` gives `[['turn.failed','session_deleted'],['turn.failed','session_deleted']]`; one delivery gives one. The turn has no row, so `endTurnOfDeleted` writes its event each time (`finishTurn` says `missing`, not `already_ended`), and the second delivery's `finishDelete` ends the turn `deletedTurnId` names again. A turn with a row is ended once. The same on the base commit 4365baa, with or without the mark. The fix is to write the event of a turn with no row once, for instance by reading the log for a `turn.failed` of that turn before writing, as `endedByItsPrompt` now does for a prompt."
