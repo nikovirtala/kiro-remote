@@ -56,6 +56,7 @@ Operator and user guides live under [`docs/`](./docs/):
 - [Using the MCP server](./docs/mcp.md)
 - [GitHub wake (optional)](./docs/github.md)
 - [Plan: Kiro sessions as a view inside the conversation](./docs/plan/session-views.md) and its [design](./docs/design/session-views.md)
+- [Plan: A delete that ends a running turn](./docs/plan/delete-during-a-turn.md) and its [design](./docs/design/delete-during-a-turn.md)
 
 ## Getting help
 

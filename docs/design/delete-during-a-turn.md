@@ -1,6 +1,6 @@
 # Design document: Deleting a session while a turn runs
 
-Status: accepted on 2026-12-26, a mini design, not built yet. Its decisions are recorded in ADRs `tdqj4fjt` and `25z69sk5`, and no question is open (section 10). It answers issue [`jntc4zjb`](../issues/items/jntc4zjb-say-what-a-delete-does-to-a-long-turn-or-make-it-wait.md) and is task 3.2 of the [session views plan](../plan/session-views.md).
+Status: accepted on 2026-12-26, a mini design, not built yet: the plan is in [`docs/plan/delete-during-a-turn.md`](../plan/delete-during-a-turn.md). Its decisions are recorded in ADRs `tdqj4fjt` and `25z69sk5`, and no question is open (section 10). It answers issue [`jntc4zjb`](../issues/items/jntc4zjb-say-what-a-delete-does-to-a-long-turn-or-make-it-wait.md) and is task 3.2 of the [session views plan](../plan/session-views.md).
 
 ## 1. Context and scope
 
