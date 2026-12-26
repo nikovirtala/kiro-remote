@@ -228,6 +228,26 @@ KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-
 KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test mark-turns
 ```
 
+`packages/bridge/test/follow-mark.test.ts` and `packages/bridge/test/delete-command-mark.test.ts` cover
+what the bridge does with the mark (issue `yame00wh`, design sections 5.1, 5.2 and 5.6), the same
+way, on the in-memory fake and on the emulator, with a clock that the test moves (no test waits for
+the 2 seconds between two reads or for the detach timer). The first: the worker that follows a turn
+stopping for a mark that another client wrote, one read at a time and no read or timer left when the
+turn ends by itself, a failed read, an event that cannot be written after the mark, both contenders
+ready in both orders, the detach timer and the mark, the 405 reads of a turn of 13.5 minutes, and a
+catch-up round that finds the mark at its start or while it loads. The second: the delete command
+writing the mark before it asks Kiro, a mark that cannot be written, a delete delivered twice, a delete
+that finds the mark and is never put off (the order of the review of task 1.1), one `turn.failed` for a
+followed turn, a detached turn and a turn whose row was never written, `session_deleted` instead of
+`external` when a turn, a catch-up round or the reconcile finds Kiro without a marked session, and
+the worked example "a delete two minutes into a turn". They ran on **AWS Emulator 1.0.1399
+(2026.12.26)**, from `LTS/latest`:
+
+```bash
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test follow-mark
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test delete-command-mark
+```
+
 The tests create and delete their own table and refuse to run unless
 `AWS_ENDPOINT_URL` is a loopback address, so they cannot reach real AWS.
 

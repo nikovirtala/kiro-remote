@@ -2,11 +2,20 @@
 // Builds the delivery boards (index.html beside it) from the repository's
 // issue log and its pull requests: one board per plan, and an index of plans.
 //
-//   node build-board.mjs [--out docs/delivery] [--title "Mirror to Map delivery"]
-//     [--repo owner/name] [--issues-root docs/issues]
+//   node build-board.mjs [--repo owner/name] [--issues-root docs/issues]
+//   node build-board.mjs --serve [--title "Mirror to Map delivery"] [--port 0] [--no-open]
+//   node build-board.mjs --out <folder>
 //
-// It writes <out>/plans.json, the index, and <out>/<plan>.json for each plan.
-// index.html shows the index, and one plan with ?plan=<name>.
+// Alone it prints where each plan stands and every warning, and exits: 1 when
+// there is a warning, otherwise 0. This is the one for agents.
+//
+// --serve serves the boards on this computer only, opens them in the browser and
+// runs until it is stopped (Ctrl+C). Nothing is written: the data is built when
+// the page asks for it, so a reload shows the log as it is now. index.html shows
+// the index of plans, and one plan with ?plan=<name>.
+//
+// --out writes plans.json and <plan>.json into a folder, for another server.
+// The data is derived, so it is never committed.
 //
 // Conventions it reads (the plan-work skill writes issues this way):
 //   - a plan is an issue titled "Plan: <name> — <title>", where <name> is short,
@@ -35,9 +44,10 @@
 //
 // The functions are exported for build-board.test.mjs (node --test).
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { createServer } from "node:http";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -340,27 +350,84 @@ export function toPr(p) {
   };
 }
 
+// --- the page on this computer ---------------------------------------------
+
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+/** How long a build is used again: long enough for a page that opens at once, too short to be stale. */
+const FRESH_MS = 3000;
+
+/** A server for the page and its data. `first` is a build that was made just now, if there is one. */
+export function boardServer({ page, build, first = null, now = Date.now }) {
+  let last = first && { result: first, at: now() };
+  const send = (res, status, type, body) => {
+    res.writeHead(status, { "content-type": `${type}; charset=utf-8`, "cache-control": "no-store" });
+    res.end(body);
+  };
+  return createServer((req, res) => {
+    // A page on another site can reach this port under a name of its own; it doesn't get the data.
+    if (!LOCAL_HOST.test(req.headers.host ?? "")) return send(res, 403, "text/plain", "Only for this computer.\n");
+    if (req.method !== "GET") return send(res, 405, "text/plain", "Only GET.\n");
+    const pathname = req.url.replace(/[?#].*$/s, "");
+    if (pathname === "/" || pathname === "/index.html") return send(res, 200, "text/html", page);
+    const name = pathname.match(/^\/([a-z0-9-]+)\.json$/)?.[1];
+    if (!name) return send(res, 404, "text/plain", "Not found.\n");
+    try {
+      if (!last || now() - last.at > FRESH_MS) {
+        last = null;
+        const result = build();
+        last = { result, at: now() };
+      }
+      const { result } = last;
+      const doc = name === "plans" ? result.index : Object.hasOwn(result.boards, name) ? result.boards[name] : null;
+      if (!doc) return send(res, 404, "text/plain", `No plan named ${name}.\n`);
+      return send(res, 200, "application/json", JSON.stringify(doc));
+    } catch (error) {
+      console.error(`build-board: ${error.message}`);
+      return send(res, 500, "text/plain", `${error.message}\n`);
+    }
+  });
+}
+
+function openBrowser(url) {
+  const [cmd, args] =
+    process.platform === "darwin" ? ["open", [url]]
+    : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]]
+    : ["xdg-open", [url]];
+  // The address is printed too, so a computer without a browser is no error.
+  spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+}
+
+// --- the summary for a terminal --------------------------------------------
+
+const NAMED = { built: "merged, not marked", in_review: "in review", in_progress: "in progress" };
+
+/** A task's name: its text is "**<name>.** <goal>", or the name alone. */
+const nameOf = (task) => task.text.match(/^\*\*(.+?)\.\*\*/)?.[1] ?? task.text;
+
+/** Where each plan stands, in lines: progress, the next gate, and the tasks that are under way or need a close. */
+export function summaryLines({ index, boards }) {
+  return index.plans.flatMap((p) => {
+    const head = `${p.plan} (${p.state}): ${p.done} of ${p.tasks} tasks done, ${p.gatesMet} of ${p.gates} gates met, open pull requests: ${p.openPrs}`;
+    if (p.state === "finished") return [head];
+    const tasks = boards[p.plan].phases.flatMap((phase) => phase.tasks);
+    const named = Object.entries(NAMED).flatMap(([status, label]) =>
+      tasks.filter((t) => t.status === status).map((t) => `  ${label}: ${t.id} ${nameOf(t)}${t.prs.map((pr) => ` #${pr.number}`).join("")}`),
+    );
+    return [head, ...(p.nextGate ? [`  next gate: ${p.nextGate.id}: ${p.nextGate.text.replace(/^- /, "")}`] : []), ...named];
+  });
+}
+
 // --- the command ----------------------------------------------------------
 
-function main() {
-  const { values: opt } = parseArgs({
-    options: {
-      title: { type: "string", default: "Delivery" },
-      out: { type: "string", default: "docs/delivery" },
-      repo: { type: "string" },
-      "issues-root": { type: "string" },
-    },
-  });
-  const fail = (msg) => {
-    console.error(`build-board: ${msg}`);
-    process.exit(2);
-  };
-  const run = (cmd, args) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+/** Reads the issue log and the pull requests, and builds every board. Throws with a message for the person. */
+function readBoards(opt) {
+  const run = (cmd, args) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
 
   const commit = run("git", ["rev-parse", "--short", "HEAD"]).trim();
   const remote = opt.repo ? null : run("git", ["remote", "get-url", "origin"]).trim();
   const repo = opt.repo ?? repoFromUrl(remote);
-  if (!repo) fail(`can't read owner/name from the origin remote (${remote}); pass --repo`);
+  if (!repo) throw new Error(`can't read owner/name from the origin remote (${remote}); pass --repo`);
   const blob = (path) => `https://github.com/${repo}/blob/${commit}/${path}`;
 
   const [cmd, ...args] = (process.env.ISSUES_CMD ?? "npx --no-install issues").split(" ");
@@ -369,7 +436,7 @@ function main() {
   try {
     list = JSON.parse(run(cmd, [...args, "list", "--all", "--json", ...rootArgs]));
   } catch (error) {
-    fail(`issues list failed: ${error.stderr || error.message}`);
+    throw new Error(`issues list failed: ${error.stderr || error.message}`);
   }
   const readBody = (issue) => {
     if (!issue.body_path) return "";
@@ -389,23 +456,56 @@ function main() {
   }
 
   const source = { repo, commit, builtAt: new Date().toISOString(), docsBase: blob("") };
+  const readDoc = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+  return buildBoards({ title: opt.title, list, prs, readBody, blob, source, readDoc });
+}
+
+function main() {
+  const { values: opt } = parseArgs({
+    allowNegative: true,
+    options: {
+      title: { type: "string", default: "Delivery" },
+      serve: { type: "boolean", default: false },
+      out: { type: "string" },
+      port: { type: "string", default: "0" },
+      open: { type: "boolean", default: true },
+      repo: { type: "string" },
+      "issues-root": { type: "string" },
+    },
+  });
+  const fail = (msg) => {
+    console.error(`build-board: ${msg}`);
+    process.exit(2);
+  };
+
   let result;
   try {
-    const readDoc = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
-    result = buildBoards({ title: opt.title, list, prs, readBody, blob, source, readDoc });
+    result = readBoards(opt);
   } catch (error) {
     fail(error.message);
   }
   for (const w of result.warnings) console.error(`build-board: ${w}`);
-  mkdirSync(opt.out, { recursive: true });
-  const write = (file, doc) => writeFileSync(join(opt.out, file), `${JSON.stringify(doc, null, 1)}\n`);
-  write("plans.json", result.index);
-  for (const [name, board] of Object.entries(result.boards)) write(`${name}.json`, board);
-  for (const p of result.index.plans) {
-    console.log(
-      `build-board: ${p.plan} (${p.state}): ${p.gates} phases, ${p.tasks} tasks, ${p.openPrs} open pull requests -> ${join(opt.out, `${p.plan}.json`)}`,
-    );
+  for (const line of summaryLines(result)) console.log(line);
+  if (opt.out) {
+    mkdirSync(opt.out, { recursive: true });
+    const write = (file, doc) => writeFileSync(join(opt.out, file), `${JSON.stringify(doc, null, 1)}\n`);
+    write("plans.json", result.index);
+    for (const [name, board] of Object.entries(result.boards)) write(`${name}.json`, board);
+    return;
   }
+  if (!opt.serve) {
+    process.exitCode = result.warnings.length ? 1 : 0;
+    return;
+  }
+
+  const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "index.html"), "utf8");
+  const server = boardServer({ page, build: () => readBoards(opt), first: result });
+  server.on("error", (error) => fail(`can't serve the boards: ${error.message}`));
+  server.listen(Number(opt.port), "127.0.0.1", () => {
+    const url = `http://localhost:${server.address().port}/`;
+    console.log(`build-board: ${url} (stop with Ctrl+C; reload the page for fresh data)`);
+    if (opt.open) openBrowser(url);
+  });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

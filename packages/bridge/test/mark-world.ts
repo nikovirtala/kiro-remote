@@ -1,0 +1,348 @@
+/**
+ * Shared setup for the tests of a session that is marked as being deleted (task 1.2): the real
+ * consumer with the fake ACP agent as its engine, over the real Repository, on the in-memory fake
+ * or on the AWS Emulator's DynamoDB (skipped unless KIRO_REMOTE_EMULATOR_TEST=1, and refused unless
+ * AWS_ENDPOINT_URL is a loopback address; see docs/testing.md).
+ *
+ * Time is a {@link ManualClock}: it is the clock of the repository and of the consumer, and its
+ * `after` is the consumer's `timers`, so the 2 seconds between two reads of the mark and the detach
+ * timer pass when a test says so and no test waits for them.
+ */
+
+import { randomBytes } from "node:crypto";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  CreateTableCommand,
+  DeleteTableCommand,
+  DescribeTableCommand,
+  DynamoDBClient,
+} from "@aws-sdk/client-dynamodb";
+import { DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { type Command, Repository } from "@nikovirtala/kiro-remote-core";
+import {
+  InterleavingClient,
+  MemoryDdb,
+  MemoryS3,
+  sessionItem,
+} from "@nikovirtala/kiro-remote-core/testing";
+import type { KiroKeys } from "../src/kiro-keys.ts";
+import { LambdaConsumer, MARK_POLL_MS, type TurnTimers } from "../src/lambda-consumer.ts";
+import { createLogger } from "../src/logger.ts";
+import { CollectingMetricSink } from "../src/metrics.ts";
+import { fakeAgentSpawner } from "./fake-agent-spawn.ts";
+import { testKiroKeys } from "./fakes.ts";
+import { Commands, ev, GithubQ, Scheduler } from "./queue-harness.ts";
+
+export const EMULATOR = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+
+/** A clock that only moves when a test moves it, and the timers that run on it. */
+export class ManualClock implements TurnTimers {
+  /** Milliseconds since the epoch. Starts at a fixed instant, so stored times are the same on each run. */
+  t = Date.parse("2026-12-26T12:00:00.000Z");
+  private seq = 0;
+  private timers: Array<{ id: number; at: number; fn: () => void }> = [];
+  /** Every delay `after` was asked for, in order. */
+  readonly asked: number[] = [];
+
+  readonly now = (): number => this.t;
+
+  after(ms: number, fn: () => void): () => void {
+    const timer = { id: ++this.seq, at: this.t + ms, fn };
+    this.asked.push(ms);
+    this.timers.push(timer);
+    return () => {
+      this.timers = this.timers.filter((x) => x.id !== timer.id);
+    };
+  }
+
+  /** Timers that have not run and were not cancelled. */
+  get pending(): number {
+    return this.timers.length;
+  }
+
+  /** The milliseconds until each pending timer is due, soonest first. */
+  dueIn(): number[] {
+    return this.timers.map((x) => x.at - this.t).sort((a, b) => a - b);
+  }
+
+  /**
+   * Move the clock by `ms` and run each timer that falls due on the way, soonest first, at its own
+   * instant. A timer's work is asynchronous: wait for it with {@link until}.
+   */
+  advance(ms: number): void {
+    const end = this.t + ms;
+    for (;;) {
+      const due = this.timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at || a.id - b.id);
+      const next = due[0];
+      if (!next) {
+        break;
+      }
+      this.timers = this.timers.filter((x) => x.id !== next.id);
+      this.t = Math.max(this.t, next.at);
+      next.fn();
+    }
+    this.t = end;
+  }
+}
+
+/**
+ * Let the work of the process go on until `cond` holds: for the engine's output and the table's
+ * answers, not for time. Fails with `what` when it does not hold within ten seconds.
+ */
+export async function until(cond: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (!(await cond())) {
+    if (Date.now() > deadline) {
+      throw new Error(`gave up waiting for: ${what}`);
+    }
+    await new Promise((r) => setTimeout(r, 1));
+  }
+}
+
+export interface Backend {
+  name: string;
+  table: string;
+  client: InterleavingClient;
+  repo: Repository;
+  clock: ManualClock;
+  /** A client of its own on the same table: another process, as the API is. */
+  other: Repository;
+  put(item: Record<string, unknown>): Promise<void>;
+  setup?(): Promise<void>;
+  teardown?(): Promise<void>;
+}
+
+function memoryBackend(): Backend {
+  const ddb = new MemoryDdb();
+  const clock = new ManualClock();
+  const client = new InterleavingClient(ddb);
+  const repoOn = (c: unknown) =>
+    new Repository({
+      ddb: c as never,
+      s3: new MemoryS3() as never,
+      tableName: "t",
+      bucketName: "b",
+      now: clock.now,
+    });
+  return {
+    name: "in-memory fake",
+    table: "t",
+    client,
+    repo: repoOn(client),
+    other: repoOn(ddb),
+    clock,
+    async put(item) {
+      ddb.put(item);
+    },
+  };
+}
+
+function emulatorBackend(): Backend {
+  const table = `kr-follow-mark-${randomBytes(4).toString("hex")}`;
+  const raw = new DynamoDBClient({});
+  const doc = DynamoDBDocumentClient.from(raw);
+  const client = new InterleavingClient(doc);
+  const clock = new ManualClock();
+  const repoOn = (c: unknown) =>
+    new Repository({
+      ddb: c as never,
+      s3: new MemoryS3() as never,
+      tableName: table,
+      bucketName: "b",
+      now: clock.now,
+    });
+  return {
+    name: "AWS Emulator",
+    table,
+    client,
+    repo: repoOn(client),
+    // Its own SDK client, as the API Lambda is a process of its own.
+    other: repoOn(DynamoDBDocumentClient.from(new DynamoDBClient({}))),
+    clock,
+    async put(item) {
+      await doc.send(new PutCommand({ TableName: table, Item: item }));
+    },
+    async setup() {
+      const endpoint = process.env.AWS_ENDPOINT_URL ?? "";
+      if (!/^https:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/?$/.test(endpoint)) {
+        throw new Error(`refusing to run: AWS_ENDPOINT_URL=${endpoint} is not a loopback emulator`);
+      }
+      await raw.send(
+        new CreateTableCommand({
+          TableName: table,
+          BillingMode: "PAY_PER_REQUEST",
+          AttributeDefinitions: [
+            { AttributeName: "PK", AttributeType: "S" },
+            { AttributeName: "SK", AttributeType: "S" },
+            { AttributeName: "GSI1PK", AttributeType: "S" },
+            { AttributeName: "GSI1SK", AttributeType: "S" },
+          ],
+          KeySchema: [
+            { AttributeName: "PK", KeyType: "HASH" },
+            { AttributeName: "SK", KeyType: "RANGE" },
+          ],
+          GlobalSecondaryIndexes: [
+            {
+              IndexName: "GSI1",
+              KeySchema: [
+                { AttributeName: "GSI1PK", KeyType: "HASH" },
+                { AttributeName: "GSI1SK", KeyType: "RANGE" },
+              ],
+              Projection: { ProjectionType: "ALL" },
+            },
+          ],
+        }),
+      );
+      for (let i = 0; i < 30; i++) {
+        const d = await raw.send(new DescribeTableCommand({ TableName: table }));
+        if (d.Table?.TableStatus === "ACTIVE") {
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    },
+    async teardown() {
+      await raw.send(new DeleteTableCommand({ TableName: table })).catch(() => undefined);
+    },
+  };
+}
+
+export const backends: Array<[string, () => Backend, boolean]> = [
+  ["in-memory fake", memoryBackend, true],
+  ["AWS Emulator", emulatorBackend, EMULATOR],
+];
+
+/** A command on the session's META that sets `status`, as the repository writes it. */
+export const metaStatusWrite = (status: string) => (name: string, input: Record<string, unknown>) =>
+  name === "UpdateCommand" &&
+  (input.Key as { SK?: string }).SK === "META" &&
+  (input.ExpressionAttributeValues as Record<string, unknown> | undefined)?.[":status"] === status;
+
+/** A read of the session's META. */
+export const metaRead = (name: string, input: Record<string, unknown>) =>
+  name === "GetCommand" && (input.Key as { SK?: string }).SK === "META";
+
+/** The write of one event: the sequence number's increment on META. */
+export const eventSeqWrite = (name: string, input: Record<string, unknown>) =>
+  name === "UpdateCommand" && input.UpdateExpression === "SET eventSeq = eventSeq + :one";
+
+/** What a test needs to drive a session on `b`. */
+export function worldOn(b: Backend) {
+  const commands = new Commands();
+  const githubQueue = new GithubQ();
+  const scheduler = new Scheduler();
+  let n = 0;
+
+  /** A session as the API leaves it before a launch, under an id of its own, and a worker for it. */
+  return async function world(
+    scenarios: unknown[],
+    over: Record<string, unknown> = {},
+    opts: { kiroKeys?: KiroKeys; timers?: TurnTimers } = {},
+  ) {
+    const id = `SFM${++n}`;
+    await b.put(
+      sessionItem(id, {
+        status: "provisioning",
+        kiroSessionId: null,
+        repos: ["octo/repo"],
+        ...over,
+      }),
+    );
+    const logLines: string[] = [];
+    const spawner = fakeAgentSpawner(scenarios);
+    const sink = new CollectingMetricSink();
+    const consumer = await LambdaConsumer.create({
+      config: {
+        tableName: b.table,
+        bucketName: "b",
+        workspaceRoot: await mkdtemp(join(tmpdir(), "kiro-remote-follow-")),
+        region: "us-east-1",
+      },
+      ddb: b.client as never,
+      s3: new MemoryS3() as never,
+      spawnFn: spawner.spawnFn,
+      catchUpScheduler: scheduler,
+      commandQueue: commands,
+      githubQueue,
+      detachMarginMs: 100,
+      logger: createLogger({ level: "debug", sink: (l) => logLines.push(l) }),
+      metricSink: sink,
+      env: {},
+      kiroKeys: opts.kiroKeys ?? testKiroKeys,
+      now: b.clock.now,
+      timers: opts.timers ?? b.clock,
+    });
+    const cmd = <C extends Command>(c: C): C => ({ ...c, sessionId: id });
+    const send = (c: Command, mid = "m", options = {}) =>
+      consumer.handleEvent(ev(cmd(c), mid), options);
+    const logs = () =>
+      logLines.map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.message);
+    const said = (message: string) => logs().filter((l) => l.message === message);
+    const events = () => b.repo.queryEvents(id, 0, { limit: 500 });
+    const endings = async (turnId: string) =>
+      (await events())
+        .filter((e) => e.turnId === turnId && /^turn\.(failed|completed)$/.test(e.type))
+        .map((e) => [e.type, e.rawType]);
+    return {
+      id,
+      consumer,
+      logLines,
+      logs,
+      said,
+      cmd,
+      send,
+      spawner,
+      sink,
+      events,
+      endings,
+      commands,
+      githubQueue,
+      scheduler,
+    };
+  };
+}
+export type World = Awaited<ReturnType<ReturnType<typeof worldOn>>>;
+
+/** What a worker asked of the table when it looked for the mark, and what came of it. */
+export interface ReadSpy {
+  started: number;
+  finished: number;
+  inFlight: number;
+  maxInFlight: number;
+}
+
+/** Count the reads of the mark that a consumer makes (it still makes them). */
+export function spyOnReads(w: { consumer: LambdaConsumer }): ReadSpy {
+  const target = w.consumer as unknown as {
+    readMark(id: string, onFailure?: (err: unknown) => void): Promise<string | null>;
+  };
+  const original = target.readMark.bind(target);
+  const seen: ReadSpy = { started: 0, finished: 0, inFlight: 0, maxInFlight: 0 };
+  target.readMark = async (id, onFailure) => {
+    seen.started++;
+    seen.inFlight++;
+    seen.maxInFlight = Math.max(seen.maxInFlight, seen.inFlight);
+    try {
+      return await original(id, onFailure);
+    } finally {
+      seen.inFlight--;
+      seen.finished++;
+    }
+  };
+  return seen;
+}
+
+/** One 2-second step of a follower: the timer runs, the read is made, the next timer is set. */
+export async function tick(b: Backend, seen: ReadSpy, expectPending = 1): Promise<void> {
+  const before = seen.finished;
+  b.clock.advance(MARK_POLL_MS);
+  await until(() => seen.finished === before + 1, "a read of the mark");
+  await until(() => b.clock.pending === expectPending, "the next read to be scheduled");
+}
+
+/** Forget the hooks a test put on the table. */
+export function clearHooks(b: Backend): void {
+  (b.client as unknown as { hooks: unknown[] }).hooks.length = 0;
+}

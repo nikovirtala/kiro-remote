@@ -563,8 +563,9 @@ export class Repository {
    * The write is conditional on the item and on the mark alone, not on `version`, and it does not
    * touch `version`: it cannot lose to a writer of another field, and no writer that holds a
    * version loses to it. A worker that read the session before the mark and starts a turn is
-   * stopped by the condition on its own write (`deleting`), not by a version. Nothing reads the
-   * mark yet, so `updatedAt` stays as it was.
+   * stopped by the condition on its own write (`deleting`), not by a version. `updatedAt` stays as
+   * it was: the mark is not a change of the session's own state, and the bridge's readers of it
+   * (the worker that follows a turn, and the delete command) look at the item, not at the time.
    *
    * Extension point (task 1.5, not built): an automatic close adds conditions here (the status is
    * `idle`, `lastTurnId` is the turn it was decided after) beside the ones below, in `conditions`,

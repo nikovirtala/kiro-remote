@@ -1,5 +1,7 @@
 Architecture decisions in this repository are managed by adr: if your agent doesn't load skills, read .kiro/skills/adr/SKILL.md before changing architecture, and follow it.
 
+A proposed decision is accepted by a person, on the pull request's own branch and before the merge: `pnpm exec adr accept <id>`, which commits by itself, then `git push`. An agent never accepts one (`adr accept` refuses when `ARK_AGENT` is set), and a review that finds a proposed decision gives its reader these two commands.
+
 Issues in this repository are tracked with issues: if your agent doesn't load skills, read .kiro/skills/issues/SKILL.md before starting, continuing or finishing work, and follow it.
 
 ## Generic skills
@@ -30,4 +32,4 @@ Every merge to `main` deploys `KiroRemoteDnsStack` and `KiroRemoteStack` through
 
 What checks and tasks print stays in the build's CloudWatch log group (`/aws/codebuild/kiro-remote-deploy-run`). The ledger, the freeze flag, the notifications and the GitHub deployment descriptions hold ids, counts and names only.
 
-The delivery board in `docs/delivery/` is never served: rebuild its data with `pnpm board` after closing tasks, commit it with them (or in one change after the merges, when pull requests ran side by side), and open it locally with any static server (`npx serve docs/delivery`, then `/index.html?plan=<name>`). Plans are in `docs/plan/`, designs in `docs/design/`.
+The delivery board in `docs/delivery/` is built from the issues and the pull requests when someone looks, and its data is never committed. Agents run `node docs/delivery/build-board.mjs --repo nikovirtala/kiro-remote`, which prints where the plans stand and any warnings (`--repo` is needed where `origin` is not a github.com URL, as in agent sandboxes). `pnpm board` serves the page for people and doesn't stop (`/index.html?plan=<name>`). Plans are in `docs/plan/`, designs in `docs/design/`.
