@@ -147,8 +147,13 @@ export class Card {
     return this.send({ type: "answered", clickId, turnId, pr });
   }
 
-  fail(clickId: string, failure: CallFailure): StepResult {
-    return this.send({ type: "failed", clickId, failure });
+  fail(clickId: string, failure: CallFailure, attempt?: number): StepResult {
+    return this.send({
+      type: "failed",
+      clickId,
+      failure,
+      ...(attempt !== undefined ? { attempt } : {}),
+    });
   }
 
   /** A read that was sent at the clock's time. */

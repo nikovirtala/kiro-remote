@@ -268,8 +268,12 @@ export function renderListReading(refs: Refs, l: ListState, now: number): void {
 /** Draw the list screen. */
 export function renderList(refs: Refs, l: ListState, now: number): void {
   const doc = refs.list.ownerDocument;
+  refs.card.classList.remove("boxed");
   refs.sessions.hidden = false;
   refs.logBox.hidden = true;
+  refs.compose.hidden = true;
+  // The line about the box stands outside it, below the footer: it goes with the box.
+  refs.composeNote.hidden = true;
   refs.status.hidden = true;
   refs.repos.hidden = true;
   refs.pulls.hidden = true;

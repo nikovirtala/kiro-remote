@@ -71,10 +71,16 @@ interface Connection {
   close(): Promise<void>;
 }
 
-async function connection(world: ReturnType<typeof buildWorld>): Promise<Connection> {
+async function connection(
+  world: ReturnType<typeof buildWorld>,
+  scopes?: string[],
+): Promise<Connection> {
   const [server, peer] = InMemoryTransport.createLinkedPair();
   const handle = serveStdio(
-    await createStdioFactory({ client: world.client, keychain: await keychainFor(login()) }),
+    await createStdioFactory({
+      client: world.client,
+      keychain: await keychainFor(login(scopes ? { scopes } : {})),
+    }),
     { transport: server },
   );
   const waiting = new Map<number | string, (message: unknown) => void>();
@@ -106,7 +112,7 @@ async function connection(world: ReturnType<typeof buildWorld>): Promise<Connect
   };
 }
 
-export async function startRealServer(): Promise<RealServer> {
+export async function startRealServer(opts: { scopes?: string[] } = {}): Promise<RealServer> {
   const world = buildWorld();
   const calls: Call[] = [];
   const state = { listed: [] as string[] };
@@ -148,7 +154,7 @@ export async function startRealServer(): Promise<RealServer> {
         let sessionId = String(req.headers["mcp-session-id"] ?? "");
         let conn = connections.get(sessionId);
         if (rpc.method === "initialize") {
-          conn = await connection(world);
+          conn = await connection(world, opts.scopes);
           sessionId = randomUUID();
           connections.set(sessionId, conn);
           const caps = isRecord(rpc.params?.capabilities) ? rpc.params.capabilities : {};

@@ -15,10 +15,13 @@ import {
 import { rowTitle } from "./list.ts";
 import {
   clearSession,
+  enterSends,
   focusHere,
+  growBox,
   mount,
   type Refs,
   renderClock,
+  renderCompose,
   renderMessage,
   renderSession,
   SLOW_READ_MS,
@@ -80,6 +83,62 @@ function watchScreen(target: Element, changed: (onScreen: boolean) => void): voi
   document.addEventListener("visibilitychange", report);
 }
 
+/**
+ * Copy a text for the person. The host's frame may not allow the clipboard, and then the text is
+ * selected where it is, so that the person can copy it themselves. The button and the screen
+ * reader say which of the two happened.
+ */
+async function copyText(
+  refs: Refs,
+  text: string,
+  source: HTMLElement,
+  button: HTMLButtonElement,
+): Promise<void> {
+  // The label is remembered once: a second click while it says "Copied" must not keep that word.
+  if (button.dataset.label === undefined) {
+    button.dataset.label = button.textContent ?? "";
+  }
+  const label = button.dataset.label;
+  const said = (words: string, now: string) => {
+    refs.announce.textContent = "";
+    refs.announce.textContent = words;
+    button.textContent = now;
+    globalThis.clearTimeout(Number(button.dataset.timer));
+    button.dataset.timer = String(
+      globalThis.setTimeout(() => {
+        button.textContent = label;
+      }, 2_000),
+    );
+  };
+  try {
+    await navigator.clipboard.writeText(text);
+    said("Copied.", "Copied");
+    return;
+  } catch {
+    // Not allowed here: select the text instead.
+  }
+  if (source instanceof HTMLTextAreaElement) {
+    source.select();
+  } else {
+    const range = document.createRange();
+    range.selectNodeContents(source);
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch {
+    // The text stays selected.
+  }
+  if (copied) {
+    said("Copied.", "Copied");
+  } else {
+    said("The text is selected. Copy it with your keyboard.", "Selected");
+  }
+}
+
 async function main(): Promise<void> {
   const refs: Refs = mount(document);
   renderMessage(refs, "Kiro session", "Opening…");
@@ -104,6 +163,11 @@ async function main(): Promise<void> {
     clock,
     callTool: async (name, callArgs) =>
       outcomeOf(await app.callServerTool({ name, arguments: callArgs })),
+    // A call for an action of the person's may wait for them to approve it in the host, so it gets
+    // more time than the host's own limit of a minute (design section 5.5, "When the answer is lost").
+    callAction: async (name, callArgs, timeout) =>
+      outcomeOf(await app.callServerTool({ name, arguments: callArgs }, { timeout })),
+    // Task 2.3 gives `onAccepted` here, which is where an accepted action is known.
     onList: (state) => renderList(refs, state, clock.now()),
     onSession: (state) => {
       renderSession(refs, state, clock.now(), handlers);
@@ -170,6 +234,79 @@ async function main(): Promise<void> {
   watchScreen(refs.logBox.closest("main") ?? document.body, (visible) => {
     onScreen = visible;
     views.setOnScreen(visible);
+  });
+
+  /** Send what is in the box. The rules decide whether it goes: an empty text, or a click that is still out, sends nothing. */
+  const sendNow = () => {
+    const follower = views.follower;
+    if (!follower) {
+      return;
+    }
+    // The person has sent something: show it, even if they had scrolled up.
+    refs.stick = true;
+    if (follower.send(refs.composeText.value)) {
+      refs.discarded = false;
+      refs.composeText.value = "";
+      growBox(refs.composeText);
+    }
+    renderCompose(refs, follower.state);
+  };
+  refs.composeSend.addEventListener("click", sendNow);
+  refs.composeText.addEventListener("input", () => {
+    growBox(refs.composeText);
+    const state = views.sessionState;
+    if (state) {
+      renderCompose(refs, state);
+    }
+  });
+  refs.composeText.addEventListener("keydown", (e) => {
+    // Enter while a character is being composed chooses the character, and never sends.
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) {
+      return;
+    }
+    const withModifier = e.ctrlKey || e.metaKey;
+    const plain = !e.shiftKey && !e.altKey && !withModifier;
+    if (withModifier || (plain && enterSends(document))) {
+      e.preventDefault();
+      if (!e.repeat) {
+        sendNow();
+      }
+    }
+  });
+  refs.composeCopy.addEventListener("click", () => {
+    void copyText(refs, refs.composeText.value, refs.composeText, refs.composeCopy);
+  });
+  // The buttons of a follow-up on the card: Try again, Discard, Send again, Copy text, Dismiss.
+  refs.log.addEventListener("click", (e) => {
+    const button = (e.target as Element | null)?.closest<HTMLButtonElement>("button[data-act]");
+    const follower = views.follower;
+    const clickId = button?.dataset.click;
+    if (!button || !follower || !clickId || button.getAttribute("aria-disabled") === "true") {
+      return;
+    }
+    switch (button.dataset.act) {
+      case "retry":
+        follower.retry(clickId);
+        break;
+      case "discard":
+        refs.discarded = follower.discard(clickId);
+        break;
+      case "dismiss":
+        follower.dismiss(clickId);
+        break;
+      case "send-again":
+        refs.stick = true;
+        follower.sendAgain(clickId);
+        break;
+      case "copy": {
+        const text = button.closest(".follow")?.querySelector<HTMLElement>(".fu-text");
+        if (text) {
+          void copyText(refs, text.textContent ?? "", text, button);
+        }
+        break;
+      }
+    }
+    renderCompose(refs, follower.state);
   });
 
   refs.refresh.addEventListener("click", () => views.refresh());

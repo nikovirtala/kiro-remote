@@ -89,7 +89,9 @@ describe("the built page", () => {
   it("names no address but the ones that are not requests", () => {
     // Everything with a scheme in the file, and why it is there:
     // json-schema.org: identifiers in the schemas of the host library, never fetched.
-    // github.com/: where a pull request's address starts, passed to the host to open.
+    // github.com/: where a pull request's address starts, passed to the host to open. The rules of
+    // an action (actions/pr.ts) also hold the pattern that a typed address is read with, which has
+    // the dot escaped and so is found as exactly `https://github`: it is matched against text, not requested.
     // example.com and `http://[`: text in the library's descriptions and in an address check.
     const allowed = [
       "https://json-schema.org/",
@@ -101,10 +103,7 @@ describe("the built page", () => {
     const found = [...page.matchAll(/https?:\/\/[^\s"'`<>\\]*/g)].map((m) => m[0]);
     expect(found.length).toBeGreaterThan(0);
     for (const url of found) {
-      expect(
-        allowed.some((a) => url.startsWith(a)),
-        url,
-      ).toBe(true);
+      expect(url === "https://github" || allowed.some((a) => url.startsWith(a)), url).toBe(true);
     }
   });
 

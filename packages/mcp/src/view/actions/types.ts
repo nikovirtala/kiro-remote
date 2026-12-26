@@ -99,7 +99,8 @@ export type CallFailure =
  * - `sending`: the call is out. The same button does nothing (SV-47).
  * - `accepted`: the call answered or a read shows the effect. Final (SV-57).
  * - `refused`: an error that says the call was not carried out. Final unless the call answers.
- * - `unconfirmed`: no answer, a lost connection, or a call still running on the server.
+ * - `unconfirmed`: no answer, a lost connection, or a call still running on the server. Also a
+ *   retry that was refused: it does not say what became of the first attempt.
  */
 export type ClickStage = "sending" | "accepted" | "refused" | "unconfirmed";
 
@@ -204,6 +205,39 @@ export interface ActionsState {
 }
 
 /* -------------------------------------------------------------------------- */
+/* What the card says                                                         */
+/* -------------------------------------------------------------------------- */
+
+/** What the session does with a follow-up: runs it now, or after what is in front of it. */
+export type SendTiming = "now" | "after-turn" | "after-queue";
+
+/** A button a follow-up that has not started may offer. */
+export type Offer = "retry" | "discard" | "send-again" | "copy" | "dismiss";
+
+/** How a click stands, in words for a person, and what the card then offers for its text. */
+export interface ClickWords {
+  /** One sentence or two. They carry the meaning alone: the tone only colours them. */
+  readonly words: string;
+  readonly tone: "neutral" | "ok" | "warn" | "bad";
+  readonly offers: readonly Offer[];
+  /** The offers that are shown and do nothing now (they wait for another click to end): a button that says why in `note`. */
+  readonly held: readonly Offer[];
+  /** A second line that says what a button does, or null. */
+  readonly note: string | null;
+  /** The server's own words for a refusal, to show as text under `words`. */
+  readonly detail: string | null;
+}
+
+/** What a tool call gave back, as far as the rules read it: see `outcomeEvent`. */
+export interface CallOutcome {
+  readonly isError: boolean;
+  /** `structuredContent`, or the JSON of the first text block, or undefined. */
+  readonly payload: unknown;
+  /** The first text block: an error's message. */
+  readonly text: string;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Events and results                                                         */
 /* -------------------------------------------------------------------------- */
 
@@ -236,7 +270,16 @@ export type ActionEvent =
       /** The pull request as the answer's `link` or `wait` spells it. */
       readonly pr?: string | null;
     }
-  | { readonly type: "failed"; readonly clickId: string; readonly failure: CallFailure }
+  | {
+      readonly type: "failed";
+      readonly clickId: string;
+      readonly failure: CallFailure;
+      /**
+       * Which attempt of the click the call was (`Click.attempts` when it was sent). An error of
+       * an attempt that Try again has since replaced says nothing about the new one.
+       */
+      readonly attempt?: number;
+    }
   | {
       readonly type: "read";
       /** When the read was sent, not when it answered. */
@@ -264,6 +307,8 @@ export type Ignored =
   | "not-retryable"
   | "not-discardable"
   | "not-dismissable"
+  /** The error is of an attempt that a retry has replaced. */
+  | "stale"
   /** The click is already accepted or refused: a later answer or error changes nothing. */
   | "settled";
 

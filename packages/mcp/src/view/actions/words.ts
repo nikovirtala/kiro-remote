@@ -9,7 +9,7 @@
  */
 
 import { safeRef } from "./pr.ts";
-import type { NoteEntry } from "./types.ts";
+import type { Click, ClickWords, NoteEntry, SendTiming } from "./types.ts";
 
 /** How many actions the note lists. */
 export const NOTE_ACTIONS = 10;
@@ -105,4 +105,162 @@ export function noteText(log: readonly NoteEntry[]): string | null {
     return null;
   }
   return `${NOTE_START}${last.map(describe).join("; ")}.`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* The follow-up on the card                                                  */
+/* -------------------------------------------------------------------------- */
+
+/** The statuses in which a turn runs, or is about to: a prompt then waits for it. */
+const TURN_RUNS = new Set(["provisioning", "running", "awaiting_permission"]);
+
+/**
+ * When a follow-up sent now would run: at once on an idle session, after the running turn, or
+ * after the prompts that are queued when no turn runs (one is starting). `queued` counts the
+ * prompts that wait or are starting.
+ */
+export function sendTiming(status: string, queued: number): SendTiming {
+  if (TURN_RUNS.has(status)) {
+    return "after-turn";
+  }
+  return queued > 0 ? "after-queue" : "now";
+}
+
+/** What the button says it will do. */
+export function sendLabel(timing: SendTiming): string {
+  switch (timing) {
+    case "now":
+      return "Send now";
+    case "after-turn":
+      return "Send after the running turn";
+    case "after-queue":
+      return "Send after the queued prompts";
+  }
+}
+
+/** What the card says after a person discards a follow-up that was not confirmed. */
+export const DISCARDED_WORDS =
+  "Discarded. It may have been sent, so look in the log before you send it again.";
+
+const REFUSED: Readonly<Record<string, string>> = {
+  "steer-unsupported": "The session does not take a prompt while a turn runs in this way.",
+  busy: "The session is busy.",
+  "queued-prompts": "The session has prompts waiting.",
+  "session-not-found": "The session was not found.",
+  forbidden: "This login may not do that.",
+  unauthorized: "You are signed out.",
+  "insufficient-scope": "This login may not send prompts.",
+  "repo-not-allowed": "The session's repositories are not permitted.",
+  "key-reused": "The request key was already used for another request.",
+};
+
+/** Why a call was refused, in words. A code that is not known says only that it was refused. */
+export function refusalWords(code: string | null): string {
+  return (
+    (code !== null && Object.hasOwn(REFUSED, code) ? REFUSED[code] : undefined) ??
+    "The server refused it."
+  );
+}
+
+const UNCONFIRMED: Readonly<Record<string, string>> = {
+  timeout: "No answer came within 5 minutes.",
+  "connection-lost": "The connection was lost before an answer came.",
+  "idempotency-key-in-progress": "Kiro is still taking it.",
+  unrecognised: "No usable answer came.",
+};
+
+/** Why a call is not confirmed, in words. */
+export function unconfirmedWords(code: string | null): string {
+  return (
+    (code !== null && Object.hasOwn(UNCONFIRMED, code) ? UNCONFIRMED[code] : undefined) ??
+    "No answer came."
+  );
+}
+
+/**
+ * How a follow-up stands, in words, and what the card offers for its text; null once there is
+ * nothing to say, because its turn has started and the text is dropped. `why` is the reason of a
+ * prompt that failed in the queue, already in words. A session that takes no follow-up (`canSend`
+ * false: it failed or is gone) is offered nothing that would send one again. While another
+ * follow-up is still out (`otherOut`), Send again is shown and held, and the note says why.
+ */
+export function followUpWords(
+  c: Click,
+  why?: string,
+  canSend = true,
+  otherOut = false,
+): ClickWords | null {
+  const w = c.action === "send" ? followUpStanding(c, why, canSend) : null;
+  if (w === null) {
+    return null;
+  }
+  const offers = canSend ? w.offers : w.offers.filter((o) => o !== "send-again" && o !== "retry");
+  const held = otherOut && offers.includes("send-again") ? (["send-again"] as const) : [];
+  return {
+    ...w,
+    offers,
+    held,
+    note:
+      held.length > 0
+        ? "Send again waits until the other follow-up has been sent, or you have chosen Try again or Discard on it."
+        : w.note,
+  };
+}
+
+function followUpStanding(c: Click, why: string | undefined, canSend: boolean): ClickWords | null {
+  const words = (
+    text: string,
+    tone: ClickWords["tone"],
+    offers: ClickWords["offers"],
+    extra: { note?: string; detail?: string | null } = {},
+  ): ClickWords => ({
+    words: text,
+    tone,
+    offers,
+    held: [],
+    note: extra.note ?? null,
+    detail: extra.detail ?? null,
+  });
+  switch (c.stage) {
+    case "sending":
+      return words("Sending\u2026", "neutral", []);
+    case "refused":
+      return words(
+        `Not sent. ${refusalWords(c.reason)}`,
+        "bad",
+        ["send-again", "copy", "dismiss"],
+        {
+          detail: c.detail,
+        },
+      );
+    case "unconfirmed": {
+      // A retry that was refused does not say what became of the first attempt.
+      const refusedRetry =
+        c.attempts > 1 && c.reason !== null && !Object.hasOwn(UNCONFIRMED, c.reason);
+      const tail = refusedRetry
+        ? `Trying again was refused: ${refusalWords(c.reason)}`
+        : unconfirmedWords(c.reason);
+      const drops = "Discard drops the text from here, and it may still have been sent.";
+      return words(
+        `Not confirmed. It may have been sent. ${tail}`,
+        "warn",
+        ["retry", "discard", "copy"],
+        {
+          note: canSend ? `Try again sends the same request once more. ${drops}` : drops,
+          detail: refusedRetry ? c.detail : null,
+        },
+      );
+    }
+    case "accepted":
+      if (c.followUp === "failed") {
+        return words(why ? `Did not run: ${why}` : "Did not run. No reason was recorded.", "bad", [
+          "send-again",
+          "copy",
+          "dismiss",
+        ]);
+      }
+      return c.followUp === "started"
+        ? null
+        : words("Sent. The text is kept here until its turn starts.", "ok", ["copy"]);
+  }
 }

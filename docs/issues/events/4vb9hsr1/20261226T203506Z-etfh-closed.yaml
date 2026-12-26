@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAT10X3G3GKETS3TV16PETFH
+subject: 4vb9hsr1
+type: closed
+at: 2026-12-26T20:35:06Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "On a page that offers the follow-up box, nothing above the box changes its height after the first paint: the list of pull requests and the notice stand below the footer, the title has two lines and the status line one, and the box's place is kept from the first paint. packages/mcp/test/browser/follow-up.test.ts 'moves neither the log, the box nor a button, from the first paint' makes a link appear with a slow first record read, uses a title that wraps, a read that fails and the next good read, at 390 pixels with touch and at 900, and samples the place of the log, the box and every button; it fails when the list is put back above the log, the title's height is freed, or the notice goes above the log."
+data:
+  resolution: done

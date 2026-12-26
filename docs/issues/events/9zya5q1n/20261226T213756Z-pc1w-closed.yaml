@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAT4KYC2CME9W8CDBFYRPC1W
+subject: 9zya5q1n
+type: closed
+at: 2026-12-26T21:37:56Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "1) Each worked example of section 7 about a follow-up is a browser test in packages/mcp/test/browser/follow-up.test.ts (from the card, the answer is lost before and after the server has it, the same text twice, the view goes away, the session is deleted first), and the real server's version in session-view.test.ts. 2) Text with two lines, quotes, emoji and spaces at both ends arrives byte for byte: follow-up.test.ts against the fixture, session-view.test.ts against the stored queue item. 3) One click makes one call with a key of its own and Try again sends the same key and text: runner.test.ts, follower-actions.test.ts and the browser tests for a double click, Return twice and a click while the call is out. 4) A failed, deleted, being deleted or not found session has no box: test/view-actions-send.test.ts, follow.test.ts and a browser test. 5) Screenshots of eleven states at 390 and 900 pixels, light and dark, are on branch session-views/2.2-screenshots and in the pull request. After the reviews of #91: Send again keeps the old text until the new send is taken and is disabled, with the reason, while another follow-up is out; a read asks for the turns of follow-ups that wait; a send or Try again clears the failed reads and reads; a refused Try again is not confirmed; the page that offers the box has a log of one height from the first paint, with the notice, the line about the box and the list of pull requests below the footer, a title two of its own lines high and a status word that never shrinks, so that nothing moves under the person's hand (browser tests at 320, 390 with touch and 900); the line about the box goes with the box when the person goes back to the list; Send stays inside the card at 200% text. Left for issue 120pp15w: a failed first read far below the title, and a title longer than two lines."
+data:
+  resolution: done

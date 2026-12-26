@@ -462,12 +462,17 @@ function onFailed(d: Draft, e: Extract<ActionEvent, { type: "failed" }>): Ignore
   if (!c) {
     return "unknown-click";
   }
+  if (e.attempt !== undefined && e.attempt !== c.attempts) {
+    return "stale";
+  }
   // A later error never undoes an accepted action (SV-57), and a refusal stands.
   if (c.stage === "accepted" || c.stage === "refused") {
     return "settled";
   }
   const verdict = classifyFailure(e.failure);
-  c.stage = verdict.kind;
+  // A refusal of a retry says nothing of the first attempt, which the server may have carried out:
+  // the click is not confirmed, with the reason, and not "not sent".
+  c.stage = verdict.kind === "refused" && c.attempts > 1 ? "unconfirmed" : verdict.kind;
   c.reason = verdict.code;
   const text =
     e.failure.kind === "tool-error"

@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MASTZ0FN6W3NCJ8Y3335B5T4
+subject: q6khw73b
+type: opened
+at: 2026-12-26T18:49:13Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: "A browser test for a login that may only read: the card shows the refusal"
+  template: task
+  template_version: 1
+  parent: zzva1hq9

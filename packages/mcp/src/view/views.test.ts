@@ -173,6 +173,27 @@ describe("going from the list to a session and back", () => {
     expect(h.calls.filter((c) => c.name !== "kiro_list_sessions")).toHaveLength(sessionCalls);
   });
 
+  it("leaving a session with a follow-up under way keeps the call, and the session shows it when it is opened again", async () => {
+    const h = await opened();
+    h.views.open("a2", null);
+    await h.clock.advance(0);
+    await h.answerNext(ok(activity()));
+    await h.answerNext(ok({ session: record({ id: "a2" }) }));
+    expect(h.views.follower?.send("go on")).toBe(true);
+    const sendCall = h.calls.find((c) => c.name === "kiro_send_prompt");
+    expect(sendCall?.args).toMatchObject({ sessionId: "a2", prompt: "go on", whenBusy: "queue" });
+    h.views.leave();
+    expect(h.views.follower).toBeUndefined();
+    // The answer comes while the person is on the list.
+    sendCall?.answer(ok({ turn: { id: "T9" } }));
+    await settle();
+    h.views.open("a2", null);
+    const click = h.views.follower?.state.actions.clicks[0];
+    expect(click).toMatchObject({ stage: "accepted", turnId: "T9", text: "go on" });
+    // It is the same click: sent once, and the same button is free for a new one.
+    expect(h.calls.filter((c) => c.name === "kiro_send_prompt")).toHaveLength(1);
+  });
+
   it("a session opened from the list and deleted since keeps the title of its row (SV-20 is about the opening call)", async () => {
     const h = await opened();
     h.views.open("a2", rowTitle(h.views.listState, "a2"));

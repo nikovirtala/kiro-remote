@@ -59,6 +59,9 @@ export class World {
   showListing: ListedFixture[] | undefined;
   /** From the real clock: the page counts a turn's age from its start against its own clock. */
   private clock = Date.now();
+  /** The prompts that `kiro_send_prompt` took, in order, with the text exactly as it arrived. */
+  readonly prompts: Array<{ sessionId: string; prompt: string; key: string; turnId: string }> = [];
+  private readonly answers = new Map<string, { turn: { id: string; status: string } }>();
 
   /** The time of the world: each call moves it on, so turns have starts and ends. */
   tick(seconds = 1): string {
@@ -175,6 +178,29 @@ export class World {
     s.status = "running";
   }
 
+  /**
+   * `kiro_send_prompt` with whenBusy "queue": the prompt waits in the queue under a turn id of its
+   * own, and a test starts it when it wants it to run. A key that was used before gets the answer
+   * it got then and stores nothing more, as the real server does.
+   */
+  send(id: string, prompt: string, key: string): { turn: { id: string; status: string } } {
+    const s = this.sessions.get(id);
+    if (!s || s.stranger || s.status === "deleted") {
+      throw new NotFound();
+    }
+    const before = this.answers.get(`${id}:${key}`);
+    if (before) {
+      return before;
+    }
+    const turnId = `Q${this.prompts.filter((p) => p.sessionId === id).length + 1}`;
+    // The server keeps the first 200 characters of what was asked, cut by UTF-16 units.
+    this.queuePrompt(id, turnId, prompt.slice(0, 200));
+    this.prompts.push({ sessionId: id, prompt, key, turnId });
+    const answer = { turn: { id: turnId, status: "queued" } };
+    this.answers.set(`${id}:${key}`, answer);
+    return answer;
+  }
+
   /** A prompt waits in the queue, or is claimed (`delivered`) and has no turn yet. */
   queuePrompt(
     id: string,
@@ -284,10 +310,19 @@ export class World {
     }
     const last = s.events.at(-1)?.seq ?? 0;
     if (s.status === "deleted") {
+      // The turns that were asked for are answered as the deletion left them: an ended one as it
+      // ended, any other as failed with the reason `session_deleted` (core's readActivity).
+      const ended = new Set(["completed", "failed", "refused", "cancelled"]);
+      const left = s.turns
+        .filter((t) => asked.includes(t.id))
+        .map(
+          (t): Turn =>
+            ended.has(t.status) ? t : { ...t, status: "failed", reason: "session_deleted" },
+        );
       return {
         session: { status: "deleted", deleting: false },
         rows: [],
-        turns: [],
+        turns: left,
         queue: { items: [], omitted: 0 },
         nextCursor: last,
         more: false,
