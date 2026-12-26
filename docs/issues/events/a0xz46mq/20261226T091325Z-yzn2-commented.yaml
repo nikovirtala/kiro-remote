@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MART0P9V9H9FKNY5FPG9YZN2
+subject: a0xz46mq
+type: commented
+at: 2026-12-26T09:13:25Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: 'Task 1.6 (5wjjcxb0) changes the words of path 2, not its status. A turn task of a deleted session still reads failed with reason session_deleted, also for a turn that completed, so the done-when condition for a completed turn task stays open and nothing there fixes it. What changes: the message says which it was. "The session was deleted after the turn had ended." for a turn that had completed (the stored status says it: the first ending of a turn stands), "...while the turn ran." for one the delete ended, "...before the prompt ran." for a prompt with no turn record. The read behind the task, getTurnState, gets endedBeforeDelete (true for a completed turn), so the fix of this issue can read the same field to tell a completed turn from one the delete ended and keep the first one completed. Two things to know for that fix. (1) GET /v1/sessions/{id}/turns/{turnId} now answers for the owner''s deleted session, as /state and /activity do. It was 404, so over stdio the task read ''not found'' after a delete, and now reads failed as it does over /mcp: one more place where a completed task flips, with the same cause. (2) The #settled path (the session is deleted between the turn read and the transcript read) now also catches the HTTP client''s 404, which threw before over stdio; it makes up the failed turn with endedBeforeDelete true.'

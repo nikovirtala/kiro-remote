@@ -168,6 +168,14 @@ export interface ClientTurn {
    * with whenBusy `queue`, `steer` or `reject`, or as a launch's first turn (`launch`).
    */
   sentAs?: "queue" | "steer" | "reject" | "launch";
+  /**
+   * Set with `status: "failed"` and `stopReason: "session_deleted"` for a turn that has its own
+   * record, once its session is deleted: `true` when the turn had ended by itself before the delete
+   * (the record says completed, and is reported failed because the session is gone), `false` when
+   * the delete ended it. Absent for a prompt that failed on the queue (it never ran: `sentAs` is
+   * set), and from a server that predates the field.
+   */
+  endedBeforeDelete?: boolean;
 }
 
 /** A permission request row. */
@@ -258,13 +266,6 @@ export interface KiroRemoteClient {
     opts?: WriteOptions,
   ): Promise<ClientTurn>;
 
-  /**
-   * Where one turn stands: its row, or the prompt still on the session's queue (or failed there,
-   * `stopReason` then names why). `null` when the session is not the caller's or the turn does not
-   * exist, the same answer for both. The in-process client also answers for a deleted session the
-   * caller owned (a turn that had not settled is `failed`, `stopReason` "session_deleted"); the
-   * REST API hides a deleted session, so the HTTP client answers `null` for it.
-   */
   /** The caller's own session's status, deleted included; null when it is missing or another user's. */
   getSessionState(principal: Principal, sessionId: string): Promise<ClientSessionState | null>;
 
@@ -278,6 +279,15 @@ export interface KiroRemoteClient {
     pr: string,
     since: string,
   ): Promise<ClientWaitState | null>;
+
+  /**
+   * Where one turn stands: its row, or the prompt still on the session's queue (or failed there,
+   * `stopReason` then names why). `null` when the session is not the caller's or the turn does not
+   * exist, the same answer for both. Both clients also answer for a deleted session the caller owned
+   * (a turn that had not settled, or had completed, is `failed` with `stopReason` "session_deleted",
+   * and `endedBeforeDelete` says which). A server that predates this reads a deleted session as
+   * not found over REST, so the HTTP client then answers `null` for it.
+   */
   getTurn(principal: Principal, sessionId: string, turnId: string): Promise<ClientTurn | null>;
 
   getEvents(

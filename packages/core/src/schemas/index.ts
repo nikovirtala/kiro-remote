@@ -288,8 +288,20 @@ export const TurnSchema = z.object({
    */
   sentAs: z.enum(["queue", "steer", "reject", "launch"]).optional(),
   /**
+   * Whether the turn had ended before its session was deleted. Sent only with `status: "failed"`
+   * and `stopReason: "session_deleted"` on a turn that has its own record (a prompt that failed on
+   * the queue never ran, and has `sentAs` instead). `true`: the turn ended by itself (it completed)
+   * and the record reports it failed because the session is gone. `false`: it had not ended, so
+   * the delete ended it while it ran (a turn recorded whose prompt never reached Kiro counts as
+   * one that ran). Also sent for a turn record that says `session_deleted` while its session still
+   * reads live (the delete landed between two reads): `false`. Absent from a server that predates it: say only that the session was deleted.
+   */
+  endedBeforeDelete: z.boolean().optional(),
+  /**
    * The prompt the turn ran with (GET only): what the user sent, or for a
-   * GitHub wake the prompt kiro-remote rendered from the events.
+   * GitHub wake the prompt kiro-remote rendered from the events. Left out once the session is
+   * deleted: the route answers for a deleted session so that a task can say what became of the
+   * turn, and it does not give the prompt of a session that is gone.
    */
   prompt: z.string().optional(),
 });

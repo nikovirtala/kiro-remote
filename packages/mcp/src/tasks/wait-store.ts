@@ -18,7 +18,7 @@ import type {
   TaskV2,
 } from "@modelcontextprotocol/ext-tasks/core/v2";
 import type { ClientTurn, ClientWaitState } from "@nikovirtala/kiro-remote-api";
-import { type Principal, SessionNotFoundError } from "@nikovirtala/kiro-remote-core";
+import type { Principal } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "../client.ts";
 import {
   readTranscript,
@@ -30,6 +30,7 @@ import {
 import { TASK_KIND_DEFAULTS } from "./constants.ts";
 import { type CreateTaskParams, TaskNotDurableError, type TaskStore } from "./store.ts";
 import { decodeTaskId, encodeTaskId, type WaitTaskRef } from "./task-id.ts";
+import { deletedSessionWords, isSessionGone } from "./turn-store.ts";
 
 /** JSON-RPC internal error: the code a failed task carries. */
 const INTERNAL_ERROR = -32603;
@@ -149,7 +150,7 @@ export class WaitTaskStore implements TaskStore {
       unconfirmed = readiness === "unconfirmed";
       text = transcript.turns.find((t) => t.turnId === turnId)?.text ?? "";
     } catch (err) {
-      if (!(err instanceof SessionNotFoundError)) {
+      if (!isSessionGone(err)) {
         throw err;
       }
       // Deleted between the reads: the answer went with the session.
@@ -320,7 +321,12 @@ export function taskForWait(
     case "failed":
     case "refused": {
       const reason = turn.stopReason ?? turn.status;
-      return failed(ref, state, reason, `${fired}, and the wake turn failed: ${reason}.`, turn);
+      // A deleted session reports a turn that had completed as failed too: say which it was.
+      const message =
+        reason === "session_deleted"
+          ? `${fired}. ${deletedSessionWords(turn)}`
+          : `${fired}, and the wake turn failed: ${reason}.`;
+      return failed(ref, state, reason, message, turn);
     }
     default:
       return working(`${fired}; the wake turn is running.`);

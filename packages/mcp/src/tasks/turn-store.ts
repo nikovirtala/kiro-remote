@@ -32,6 +32,7 @@ import {
   TRANSCRIPT_UNCONFIRMED_MESSAGE,
   transcriptReadiness,
 } from "../events.ts";
+import { HttpClientError } from "../http-client.ts";
 import { TASK_POLL_INTERVAL_MS } from "./constants.ts";
 import { type CreateTaskParams, TaskNotDurableError, type TaskStore } from "./store.ts";
 import { decodeTaskId, encodeTaskId, type TurnTaskRef } from "./task-id.ts";
@@ -39,9 +40,43 @@ import { decodeTaskId, encodeTaskId, type TurnTaskRef } from "./task-id.ts";
 /** JSON-RPC internal error: the code a failed task carries. */
 const INTERNAL_ERROR = -32603;
 
+/** What became of a turn whose session was deleted, in words. See {@link deletedSessionWords}. */
+export const SESSION_DELETED_WORDS = {
+  ran: "The session was deleted while the turn ran.",
+  ended: "The session was deleted after the turn had ended.",
+  neverRan: "The session was deleted before the prompt ran.",
+  /** A server that does not say which of the three it was. */
+  unknown: "The session was deleted.",
+} as const;
+
+/**
+ * The words for a turn that reads `failed` with `session_deleted`, from the record the server read
+ * it from. `endedBeforeDelete` says that the turn had ended (true) or that the delete ended it
+ * (false). Without it, a prompt read from the queue (`sentAs`) never ran, and that holds for a
+ * server that predates the field. Anything else is a turn record that an older server reported
+ * without the field, and then only the fact that the session was deleted is known.
+ */
+export function deletedSessionWords(
+  turn: Pick<ClientTurn, "endedBeforeDelete" | "sentAs">,
+): string {
+  if (turn.endedBeforeDelete !== undefined) {
+    return turn.endedBeforeDelete ? SESSION_DELETED_WORDS.ended : SESSION_DELETED_WORDS.ran;
+  }
+  return turn.sentAs !== undefined ? SESSION_DELETED_WORDS.neverRan : SESSION_DELETED_WORDS.unknown;
+}
+
+/**
+ * Whether a read failed because the session is gone: the in-process client throws
+ * {@link SessionNotFoundError}, the HTTP client the REST API's 404.
+ */
+export function isSessionGone(err: unknown): boolean {
+  return (
+    err instanceof SessionNotFoundError || (err instanceof HttpClientError && err.status === 404)
+  );
+}
+
 /** Why a prompt that failed on the queue did not run, in words. */
 const QUEUE_FAILURES: Readonly<Record<string, string>> = {
-  session_deleted: "The session was deleted before the prompt ran.",
   session_deleted_externally:
     "The session was deleted outside kiro-remote (in Kiro) before the prompt ran.",
   session_failed: "The session failed before the prompt ran.",
@@ -147,14 +182,16 @@ export class TurnTaskStore implements TaskStore {
         untilEnded: ref.turnId,
       });
     } catch (err) {
-      if (!(err instanceof SessionNotFoundError)) {
+      if (!isSessionGone(err)) {
         throw err;
       }
-      // Deleted between the two reads: the answer went with the session.
+      // Deleted between the two reads: the answer went with the session. The record said
+      // completed, so the turn had ended.
       return taskForTurn(ref, {
         ...snapshot.turn,
         status: "failed",
         stopReason: "session_deleted",
+        endedBeforeDelete: true,
       }) as DetailedTaskV2;
     }
     const { transcript, ended, newestEventAt } = read;
@@ -270,8 +307,10 @@ function failureOf(ref: TurnTaskRef, turn: ClientTurn): ErrorV2 {
   const known =
     reason === null
       ? undefined
-      : ((turn.sentAs === "launch" ? LAUNCH_FAILURES[reason] : undefined) ??
-        QUEUE_FAILURES[reason]);
+      : reason === "session_deleted"
+        ? deletedSessionWords(turn)
+        : ((turn.sentAs === "launch" ? LAUNCH_FAILURES[reason] : undefined) ??
+          QUEUE_FAILURES[reason]);
   const message =
     known ??
     `The Kiro turn ${turn.status === "refused" ? "was refused" : "failed"}${reason ? `: ${reason}` : ""}.`;

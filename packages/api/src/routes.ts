@@ -48,6 +48,7 @@ import {
   getSessionState as svcGetSessionState,
   getWaitState as svcGetWaitState,
   listSessions as svcListSessions,
+  turnOfDeletedSession,
   UnmatchedQuerySchema,
   unlinkPullRequest,
   WaitForPullRequestSchema,
@@ -175,19 +176,33 @@ export async function getSessionStateRoute(
   return jsonResponse(200, state);
 }
 
+/** A deleted session's turn is read for its state only: the prompt is left out, as the session is gone. */
+function forOwner<T extends { prompt?: string }>(view: T, deleted: boolean): Omit<T, "prompt"> | T {
+  if (!deleted) {
+    return view;
+  }
+  const { prompt: _prompt, ...rest } = view;
+  return rest;
+}
+
 export async function getTurn(
   ctx: ApiContext,
   req: HttpRequest,
   principal: Principal,
 ): Promise<HttpResponse> {
-  // Ownership is enforced by reading the session first (hides existence on 404).
-  await svcGetSession(ctx.service, principal, req.params.id);
+  // Ownership is enforced by reading the session first (hides existence on 404). A deleted session
+  // is read too: its owner's task still asks what became of the turn (the same as `/state`).
+  const session = await svcGetSessionState(ctx.service, principal, req.params.id);
+  if (!session) {
+    throw new SessionNotFoundError(req.params.id);
+  }
+  const deleted = session.status === "deleted";
   const turn = await ctx.repo.getTurn(req.params.id, req.params.turnId);
   if (!turn) {
     // A prompt that waits on the session's queue (or failed there) has no turn yet.
     const queued = await ctx.repo.getQueuedPrompt(req.params.id, req.params.turnId);
     if (queued) {
-      return jsonResponse(200, {
+      const view = {
         id: queued.id,
         sessionId: queued.sessionId,
         status: queuedPromptTurnStatus(queued),
@@ -198,8 +213,12 @@ export async function getTurn(
         metering: null,
         trigger: { source: "user", deliveryIds: [] },
         sentAs: queued.sentAs ?? "queue",
-        prompt: await ctx.repo.queuedPromptText(queued),
-      });
+        prompt: deleted ? "" : await ctx.repo.queuedPromptText(queued),
+      };
+      return jsonResponse(
+        200,
+        forOwner(turnOfDeletedSession(view, "queue", queued.status, deleted), deleted),
+      );
     }
     return jsonResponse(404, {
       type: `${PROBLEM_TYPE_BASE}/turn-not-found`,
@@ -207,7 +226,7 @@ export async function getTurn(
       status: 404,
     });
   }
-  return jsonResponse(200, {
+  const view = {
     id: turn.id,
     sessionId: turn.sessionId,
     status: turn.status,
@@ -221,7 +240,11 @@ export async function getTurn(
     // The session owner can see what a turn ran with, including what a GitHub
     // wake told the agent (which text was quoted, and which was withheld).
     prompt: typeof turn.prompt === "string" ? turn.prompt : "",
-  });
+  };
+  return jsonResponse(
+    200,
+    forOwner(turnOfDeletedSession(view, "turn", undefined, deleted), deleted),
+  );
 }
 
 export async function getEvents(

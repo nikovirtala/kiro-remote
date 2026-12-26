@@ -740,7 +740,26 @@ malformed id is `-32602 Task not found`.
 | `completed`          | `completed` | `result` is a tool result: the turn's final text (what `kiro_get_transcript` gives for that turn) as a text block and as `structuredContent { sessionId, turnId, status, text }`.             |
 | `failed`, `refused`  | `failed`    | `error` is `-32603` with `data { sessionId, turnId, status, reason }`. A prompt that failed on the queue gives `session_deleted`, `session_failed`, `not_sent` or `session_busy` as `reason`. |
 | `cancelled`          | `cancelled` |                                                                                                                                                                                               |
-| any, session deleted | `failed`    | `reason: session_deleted`, as long as the session's records exist. A turn that had already failed or been cancelled keeps its own status.                                                     |
+| any, session deleted | `failed`    | `reason: session_deleted`, as long as the session's records exist, with one of three messages (below). A turn that had already failed or been cancelled keeps its own status.                 |
+
+**A turn of a deleted session.** Its task is `failed` with `reason: session_deleted`, whatever
+the turn did before, and its message says what became of the turn, from the stored records
+([design](./design/delete-during-a-turn.md#56-what-the-records-say)):
+
+| Stored record                                                                                           | Message                                           |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| A turn record that the delete ended (it was queued or running), including one recorded after the delete | The session was deleted while the turn ran.       |
+| A turn record that had completed before the delete                                                      | The session was deleted after the turn had ended. |
+| A prompt with a queue row and no turn record                                                            | The session was deleted before the prompt ran.    |
+
+A turn record has no expiry. A prompt that never ran has its queue row for 7 days; when that is
+gone the task is not found, as for any turn that does not exist. The server says which of the first
+two it was in `endedBeforeDelete` ([REST API](./rest-api.md#a-deleted-sessions-turns)). Against a
+server that does not send the field, a turn with its own record reads "The session was deleted."
+A session that Kiro says is gone keeps its own message, "The session was deleted outside
+kiro-remote (in Kiro) before the prompt ran.", for a turn that the delete ended
+([above](#a-session-deleted-outside-kiro-remote)). A wait's task whose wake turn was deleted with its
+session says the same words after the pull request's outcome.
 
 `input_required` is never used: a cloud turn does not ask for input. `tasks/update`
 acknowledges any `inputResponses`, since every key is one the task never issued,
@@ -790,9 +809,12 @@ found`, and the answer stays readable with `kiro_get_transcript`.
 
 **Both transports.** `/mcp` and `kiro-remote mcp` (stdio) serve the extension
 from the same server factory, and per-request client capabilities travel in each
-2026-07-28 request on both. One difference: the stdio server reads through the
-REST API, which hides a deleted session, so there a task of a deleted session is
-`Task not found` at once instead of `failed`.
+2026-07-28 request on both. The stdio server reads a deleted session's turn through the REST API,
+which answers for the session's owner (the [turn route](./rest-api.md#a-deleted-sessions-turns)),
+so a task of a deleted session is `failed` on both. A stdio client older than that route reads
+the same answer with its old words: "The session was deleted before the prompt ran." for a turn
+that ran or had ended (a turn that failed or was cancelled by itself keeps its own words), until it
+is upgraded. Before the route changed, the stdio server said `Task not found` at once.
 
 **Trying it.** `packages/mcp/test/tasks-interop.test.ts` drives both transports
 with the extension's own requester (`@modelcontextprotocol/ext-tasks/client`),

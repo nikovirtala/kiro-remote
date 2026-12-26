@@ -105,4 +105,69 @@ describe("getTurnState", () => {
     repo.turn = turn("cancelled");
     expect(await read(repo)).toMatchObject({ status: "cancelled" });
   });
+
+  it("says in endedBeforeDelete whether a deleted session's turn had ended: true for completed, false for one the delete ended", async () => {
+    const repo = new FakeRepo();
+    repo.session = { id: "s1", createdBy: "u1", status: "deleted" };
+    const cases = [
+      ["queued", null, false],
+      ["running", null, false],
+      ["completed", null, true],
+      // The delete ended it (the first ending stands): it ran.
+      ["failed", "session_deleted", false],
+    ] as const;
+    for (const [status, reason, ended] of cases) {
+      repo.turn = turn(status, reason);
+      expect(await read(repo)).toMatchObject({
+        status: "failed",
+        stopReason: "session_deleted",
+        endedBeforeDelete: ended,
+      });
+    }
+  });
+
+  it("sends no endedBeforeDelete for a turn that failed for another reason, one that Kiro says is gone, or a live session's turn", async () => {
+    const repo = new FakeRepo();
+    repo.session = { id: "s1", createdBy: "u1", status: "deleted" };
+    for (const reason of ["error", "session_deleted_externally"]) {
+      repo.turn = turn("failed", reason);
+      expect(await read(repo)).not.toHaveProperty("endedBeforeDelete");
+    }
+    repo.session = { id: "s1", createdBy: "u1", status: "idle" };
+    repo.turn = turn("completed");
+    expect(await read(repo)).not.toHaveProperty("endedBeforeDelete");
+  });
+
+  it("a prompt on a deleted session's queue never ran, and one that says it started did", async () => {
+    const repo = new FakeRepo();
+    repo.session = { id: "s1", createdBy: "u1", status: "deleted" };
+    for (const status of ["queued", "delivered"] as const) {
+      repo.queued = { id: "t1", sessionId: "s1", status, failReason: null, failedAt: null };
+      const state = await read(repo);
+      expect(state).toMatchObject({
+        status: "failed",
+        stopReason: "session_deleted",
+        sentAs: "queue",
+      });
+      expect(state).not.toHaveProperty("endedBeforeDelete");
+    }
+    repo.queued = {
+      id: "t1",
+      sessionId: "s1",
+      status: "failed",
+      failReason: "session_deleted",
+      failedAt: "2026-11-26T12:00:05.000Z",
+    };
+    expect(await read(repo)).not.toHaveProperty("endedBeforeDelete");
+    // A started row says that its turn exists. It is never read without the turn record, so this
+    // is the answer for a state that does not occur: it ran.
+    repo.queued = {
+      id: "t1",
+      sessionId: "s1",
+      status: "started",
+      failReason: null,
+      failedAt: null,
+    };
+    expect(await read(repo)).toMatchObject({ status: "failed", endedBeforeDelete: false });
+  });
 });
