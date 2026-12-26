@@ -72,6 +72,17 @@
  * ending stands, so a turn that was running when the delete landed ended as failed
  * (`session_deleted`, or `session_deleted_externally`) and stays so.
  *
+ * A MARKED SESSION (docs/design/delete-during-a-turn.md, ADR tdqj4fjt)
+ * A delete that was accepted is a time on the session, `deleteRequestedAt`, beside the status. The
+ * worker that follows a turn reads it every {@link MARK_POLL_MS} (a third contender of the race in
+ * {@link LambdaConsumer.runTurn}) and, when it is there, writes the events it holds, stops its engine
+ * and returns: no settle, harvest, drain or catch-up. The session stays `running` with its
+ * `activeTurnId`, and the delete command behind it on the queue ends the turn and the session. A
+ * catch-up round that finds the mark stops the same way. A turn that ends by itself when the worker
+ * looks stays `completed`. The one read ({@link LambdaConsumer.readMark}) counts a failed read as
+ * "no mark". A caller's delete writes the mark when it is missing, before it asks Kiro, and a delete
+ * that finds the mark is never put off, whatever its source.
+ *
  * OUTCOME HANDLING
  *  - An {@link UnsupportedCloudOperationError} is PERMANENT: log a warning,
  *    persist a client-visible rejection event, and ack the record (`adopt` is
@@ -145,6 +156,28 @@ import type { SpawnFn } from "./transport.ts";
  * function detaches ~10 s into a turn, to exercise the catch-up live).
  */
 export const DETACH_MARGIN_MS = 90_000;
+
+/**
+ * How often a worker that follows a turn reads the session for the delete mark: about 400 reads of
+ * one item for a turn of 13.5 minutes. The worker sees a mark within this time when its reads
+ * succeed (DL-6 asks for 5 seconds).
+ */
+export const MARK_POLL_MS = 2_000;
+
+/**
+ * The timers the race of a turn uses: the detach timer and the read of the mark. A test replaces
+ * them with its own clock. `after` runs `fn` once, in `ms`, and returns what cancels it.
+ */
+export interface TurnTimers {
+  after(ms: number, fn: () => void): () => void;
+}
+
+const realTimers: TurnTimers = {
+  after(ms, fn) {
+    const handle = setTimeout(fn, ms);
+    return () => clearTimeout(handle);
+  },
+};
 
 /** Parse the `DETACH_MARGIN_MS` env override: a non-negative integer, else null. */
 function detachMarginFromEnv(env: NodeJS.ProcessEnv, logger: Logger): number | null {
@@ -244,6 +277,8 @@ export interface ConsumerDeps {
   githubQueue?: GithubQueue;
   /** Detach margin (default: env `DETACH_MARGIN_MS`, else {@link DETACH_MARGIN_MS}). */
   detachMarginMs?: number;
+  /** The timers of a turn's race (default: the real ones). */
+  timers?: TurnTimers;
   logger?: Logger;
   metricSink?: MetricSink;
   env?: NodeJS.ProcessEnv;
@@ -279,7 +314,19 @@ const USER_TRIGGER: TurnTrigger = { source: "user", deliveryIds: [] };
 
 /** How a turn's `session/prompt` race ended. */
 type TurnOutcome =
-  { kind: "done"; stopReason?: string } | { kind: "error"; error: unknown } | { kind: "detach" };
+  | { kind: "done"; stopReason?: string }
+  | { kind: "error"; error: unknown }
+  | { kind: "detach" }
+  /** The session carries the delete mark (`at`, as stored): stop following. */
+  | { kind: "marked"; at: string };
+
+/**
+ * The answer of a prompt that has been given already, else null. `Promise.race` takes an array in
+ * order, so a promise that is settled wins over `Promise.resolve(null)` and one that is not loses.
+ */
+async function answeredAlready(prompted: Promise<TurnOutcome>): Promise<TurnOutcome | null> {
+  return await Promise.race([prompted, Promise.resolve(null)]);
+}
 
 /* ------------------------------ the consumer ------------------------------ */
 
@@ -306,6 +353,7 @@ export class LambdaConsumer {
   private readonly additionalDirectories?: string[];
   private readonly mcpServers: unknown[];
   private readonly now: () => number;
+  private readonly timers: TurnTimers;
 
   private readonly runtimes = new Map<string, SessionRuntime>();
   /** Cloud (Kiro) id -> our session id. */
@@ -326,6 +374,7 @@ export class LambdaConsumer {
     config: ConsumerConfig;
     kiroToLocal: Map<string, string>;
     now: () => number;
+    timers: TurnTimers;
   }) {
     this.repo = args.repo;
     this.logger = args.logger;
@@ -345,6 +394,7 @@ export class LambdaConsumer {
     this.mcpServers = args.config.mcpServers ?? [];
     this.kiroToLocal = args.kiroToLocal;
     this.now = args.now;
+    this.timers = args.timers;
   }
 
   /**
@@ -427,6 +477,7 @@ export class LambdaConsumer {
       config: deps.config,
       kiroToLocal,
       now,
+      timers: deps.timers ?? realTimers,
     });
   }
 
@@ -665,11 +716,13 @@ export class LambdaConsumer {
         // standalone setConfig is a logged no-op.
         log.info("set_config_noop_cloud");
         return;
-      case "delete":
-        if (await this.queueAllowsDelete(command.sessionId, command.source)) {
+      case "delete": {
+        const marked = await this.markForDelete(command.sessionId, command.source);
+        if (await this.queueAllowsDelete(command.sessionId, command.source, marked)) {
           await this.markDeleted(command.sessionId, command.source ?? "rest");
         }
         return;
+      }
       case "reconcileAll":
         await this.reconcileAll();
         return;
@@ -1133,6 +1186,11 @@ export class LambdaConsumer {
       });
     };
 
+    // Kiro's own end of the turn, as this worker has seen it: its `turn_completion`. The answer to
+    // `session/prompt` follows it, a few milliseconds later in the logs of real turns (median 7 ms,
+    // at most 38 ms in 67 turns), but a worker that finds the mark in between must not leave a turn
+    // that Kiro has completed to be failed by the delete.
+    let completion: { stopReason?: string } | null = null;
     const unsubscribe = engine.onUpdate((sessionId, update) => {
       if (sessionId !== cloudId) {
         return;
@@ -1141,6 +1199,9 @@ export class LambdaConsumer {
         turnId,
         hooks: { onUnmapped: () => this.metrics.count("RawEventsUnmapped") },
       });
+      if (ev.type === "turn.completed" && !ev.replay) {
+        completion = ev.stopReason ? { stopReason: ev.stopReason } : {};
+      }
       for (const out of rt.coalescer.push(ev, this.now())) {
         write(out);
       }
@@ -1150,30 +1211,77 @@ export class LambdaConsumer {
       (res) => ({ kind: "done", ...(res.stopReason ? { stopReason: res.stopReason } : {}) }),
       (error: unknown) => ({ kind: "error", error }),
     );
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancels: Array<() => void> = [];
     const contenders: Promise<TurnOutcome>[] = [prompted];
     if (opts.remainingTimeMs) {
       const delay = Math.max(0, opts.remainingTimeMs() - this.detachMarginMs);
       contenders.push(
         new Promise<TurnOutcome>((resolve) => {
-          timer = setTimeout(() => resolve({ kind: "detach" }), delay);
+          cancels.push(this.timers.after(delay, () => resolve({ kind: "detach" })));
         }),
       );
     }
+    // The third contender: the session's delete mark, read every MARK_POLL_MS.
+    const following = this.followMark(rt.id, turnId);
+    contenders.push(following.marked);
     let outcome: TurnOutcome;
     try {
       outcome = await Promise.race(contenders);
     } finally {
-      clearTimeout(timer);
+      following.stop();
+      for (const cancel of cancels) {
+        cancel();
+      }
       unsubscribe();
     }
-
     for (const ev of rt.coalescer.flushAll()) {
       write(ev);
     }
     await chain;
+    // The detach timer and the mark can both be true: a marked session is never handed to a
+    // catch-up, which would only load the session that the delete command is about to remove. The
+    // mark is looked for before a failed write is raised, so that a marked session is never kept
+    // waiting for the queue's 15 minutes by an error here.
+    if (outcome.kind === "detach") {
+      const at = await this.readMark(rt.id);
+      if (at !== null) {
+        outcome = { kind: "marked", at };
+      }
+    }
+    let markedAt: string | null = null;
+    if (outcome.kind === "marked") {
+      markedAt = outcome.at;
+      // The turn has ended by itself, and stays as it ended (design section 7, "The turn ends by
+      // itself in the same second"), when its answer is in, or when Kiro's completion of it has
+      // been seen (written, or among the events held): the worker takes the completion as the end
+      // and does not wait for the answer, so the 5 seconds of DL-6 hold. The delete command then
+      // finds the turn ended. Otherwise the turn had not ended when the mark was seen.
+      const answered = await answeredAlready(prompted);
+      const completed = completion as { stopReason?: string } | null;
+      if (answered) {
+        outcome = answered;
+      } else if (completed) {
+        outcome = {
+          kind: "done",
+          ...(completed.stopReason ? { stopReason: completed.stopReason } : {}),
+        };
+      }
+    }
     if (writeError !== null) {
-      throw writeError;
+      if (markedAt === null) {
+        throw writeError;
+      }
+      // An error here would fail the message and keep the delete command behind it waiting for the
+      // queue's 15 minutes: what cannot be written is logged and dropped.
+      this.logger.warn("turn_events_dropped_for_delete_mark", {
+        sessionId: rt.id,
+        turnId,
+        error: String(writeError),
+      });
+    }
+    if (outcome.kind === "marked") {
+      this.stopForMark(rt, turnId, outcome.at, "turn");
+      return;
     }
 
     switch (outcome.kind) {
@@ -1221,6 +1329,86 @@ export class LambdaConsumer {
         return;
       }
     }
+  }
+
+  /**
+   * The third contender of a turn's race: read the session for the delete mark every
+   * {@link MARK_POLL_MS} and win when it is there. One read at a time (the next is scheduled when the
+   * last has answered), no read after {@link stop}, and nothing left on the timers then. A read that
+   * fails counts as "no mark" ({@link readMark}) and is logged once for the turn.
+   */
+  private followMark(
+    id: string,
+    turnId: string,
+  ): { marked: Promise<TurnOutcome>; stop: () => void } {
+    let stopped = false;
+    let cancel: (() => void) | undefined;
+    let failureLogged = false;
+    const onFailure = (err: unknown) => {
+      if (!failureLogged) {
+        failureLogged = true;
+        this.logger.warn("mark_read_failed", { sessionId: id, turnId, error: String(err) });
+      }
+    };
+    const marked = new Promise<TurnOutcome>((resolve) => {
+      const look = async (): Promise<void> => {
+        if (stopped) {
+          return;
+        }
+        const at = await this.readMark(id, onFailure);
+        if (stopped) {
+          return;
+        }
+        if (at !== null) {
+          resolve({ kind: "marked", at });
+          return;
+        }
+        cancel = this.timers.after(MARK_POLL_MS, () => void look());
+      };
+      cancel = this.timers.after(MARK_POLL_MS, () => void look());
+    });
+    return {
+      marked,
+      stop() {
+        stopped = true;
+        cancel?.();
+      },
+    };
+  }
+
+  /**
+   * The time of the session's delete mark when it is known to be marked, else null: "not known to be
+   * marked" covers a session without the mark, one that is not there and a read that failed (which
+   * `onFailure` hears of). A read that fails never stops the work: the next read looks again.
+   */
+  private async readMark(id: string, onFailure?: (err: unknown) => void): Promise<string | null> {
+    try {
+      return (await this.repo.getSession(id))?.deleteRequestedAt ?? null;
+    } catch (err) {
+      onFailure?.(err);
+      return null;
+    }
+  }
+
+  /**
+   * A worker found the delete mark and stops: it has written what it held and does not settle,
+   * harvest, drain or start a catch-up. The session stays as it is (`running` with its
+   * `activeTurnId`), and the delete command behind it on the queue ends the turn and the session.
+   * One info line with the ids and how old the mark was. The runtime is forgotten, as for `deleting`.
+   */
+  private stopForMark(
+    rt: SessionRuntime,
+    turnId: string,
+    markedAt: string,
+    stoppedIn: "turn" | "catch_up",
+  ): void {
+    this.logger.info("worker_stopped_for_delete_mark", {
+      sessionId: rt.id,
+      turnId,
+      markAgeMs: Math.max(0, this.now() - Date.parse(markedAt)),
+      stoppedIn,
+    });
+    this.forget(rt.id, rt.kiroSessionId);
   }
 
   /**
@@ -1301,6 +1489,14 @@ export class LambdaConsumer {
     if (item?.status !== "running" || !item.activeTurnId || !item.kiroSessionId) {
       return;
     }
+    if (item.deleteRequestedAt !== undefined) {
+      // A marked session is never handed to a catch-up: the delete command ends the turn.
+      this.logger.info("catch_up_not_started_session_deleting", {
+        sessionId: item.id,
+        turnId: item.activeTurnId,
+      });
+      return;
+    }
     await this.startCatchUp({
       kind: "catchUp",
       sessionId: item.id,
@@ -1349,6 +1545,11 @@ export class LambdaConsumer {
       this.logger.info("catch_up_stale", { ...fields, status: item?.status ?? null });
       // A session found deleted gets the turn its delete interrupted ended, if the delete did not.
       await this.endInterruptedTurn(rt, item);
+      return { state: "stale", eventsWritten: 0 };
+    }
+    if (item.deleteRequestedAt !== undefined) {
+      // Marked before this round began: it writes nothing, settles nothing and no round follows.
+      this.stopForMark(rt, msg.turnId, item.deleteRequestedAt, "catch_up");
       return { state: "stale", eventsWritten: 0 };
     }
 
@@ -1402,10 +1603,22 @@ export class LambdaConsumer {
     if (plan.mismatch) {
       this.logger.warn("catch_up_segment_mismatch", fields);
     }
-    // The session was read before the engine loaded Kiro's replay, which can take a while: a delete
-    // that landed meanwhile has ended this turn, and what the replay adds would follow its ending.
-    if (await this.isDeleted(id)) {
+    // The session was read before the engine loaded Kiro's replay, which can take a while (up to a
+    // minute for each call to Kiro): a delete that landed meanwhile has ended this turn, and what the
+    // replay adds would follow its ending; a mark that landed meanwhile means the delete command is
+    // about to. This read, right before the round's first write, is the second look at the mark: the
+    // first is the read at the start of the round. What is left is the few milliseconds of the
+    // writes below, and a turn that ends in them stays completed (the same second as for a followed
+    // turn). The delete command does not wait for a round (it runs in its own group while the turn
+    // is detached), so a round that misses the mark delays nothing of DL-9: it only must not write
+    // after the delete.
+    const latest = await this.repo.getSession(id);
+    if (latest !== null && isLockedStatus(latest.status)) {
       await this.finishedAfterDelete(rt, msg.turnId);
+      return { state: "stale", eventsWritten: 0 };
+    }
+    if (latest?.deleteRequestedAt !== undefined) {
+      this.stopForMark(rt, msg.turnId, latest.deleteRequestedAt, "catch_up");
       return { state: "stale", eventsWritten: 0 };
     }
     for (const ev of plan.events) {
@@ -1495,12 +1708,24 @@ export class LambdaConsumer {
     this.cloud.learnDeleted(rt);
     // A session that is deleted already keeps what its first delete wrote (`deletedReason`, and
     // `deletedTurnId`: the turn this write found running, read at the version it replaces).
-    await this.repo.patchSession(id, (item) => ({
+    const { result, before } = await this.repo.patchSession(id, (item) => ({
       status: "deleted",
       activeTurnId: null,
       ...(item.activeTurnId ? { deletedTurnId: item.activeTurnId } : {}),
-      ...(reason === "session_deleted_externally" ? { deletedReason: "external" as const } : {}),
+      // `external` only when it is true (DL-22): a mark that landed while this close ran makes the
+      // delete ours, so the item this write replaces decides.
+      ...(reason === "session_deleted_externally" && item.deleteRequestedAt === undefined
+        ? { deletedReason: "external" as const }
+        : {}),
     }));
+    if (result === "written" && before?.deleteRequestedAt !== undefined) {
+      // The time from the mark to `deleted`, counted by the write that made it so: a session that was
+      // deleted without a mark, and a delete that finds the session deleted, count nowhere.
+      this.metrics.duration(
+        "TimeToDeleted",
+        Math.max(0, this.now() - Date.parse(before.deleteRequestedAt)),
+      );
+    }
     // The turn the delete interrupted ends here, as failed, so that no turn row reads `running` for
     // ever. It is read back from the row, not from this call's own write: a redelivered delete, or a
     // write that was sent twice, finds the session deleted already and still ends the turn the first
@@ -1550,38 +1775,49 @@ export class LambdaConsumer {
       );
       return;
     }
-    this.logger.warn("session_deleted_externally", {
-      sessionId: id,
-      detectedBy: why.detectedBy,
-      error: String(why.error),
-    });
-    this.metrics.count("SessionsDeletedExternally", 1, { detectedBy: why.detectedBy });
+    // `external` only when it is true (DL-22): with the mark the delete was ours, and Kiro no longer
+    // having the session means that our delete (or an earlier try of it) went through.
+    const ours = item.deleteRequestedAt !== undefined;
+    const reason = ours ? "session_deleted" : "session_deleted_externally";
+    if (ours) {
+      this.logger.info("session_gone_after_delete_mark", {
+        sessionId: id,
+        detectedBy: why.detectedBy,
+        error: String(why.error),
+      });
+    } else {
+      this.logger.warn("session_deleted_externally", {
+        sessionId: id,
+        detectedBy: why.detectedBy,
+        error: String(why.error),
+      });
+      this.metrics.count("SessionsDeletedExternally", 1, { detectedBy: why.detectedBy });
+    }
 
     const turnId = item.activeTurnId ?? rt.activeTurnId;
     if (turnId) {
-      await this.endTurnOfDeleted(rt, turnId, "session_deleted_externally");
+      await this.endTurnOfDeleted(rt, turnId, reason);
     }
-    await this.cloud.writeEvent(
-      rt,
-      {
-        type: "session.info",
-        sessionId: id,
-        turnId: null,
-        replay: false,
-        rawType: "session_deleted_externally",
-        kind: "session_deleted_externally",
-        payload: { detectedBy: why.detectedBy },
-      },
-      this.now(),
-    );
-    const failed = await failOpenQueuedPrompts(this.queueDeps, id, {
-      reason: "session_deleted_externally",
-      source: "bridge",
-    });
+    if (!ours) {
+      await this.cloud.writeEvent(
+        rt,
+        {
+          type: "session.info",
+          sessionId: id,
+          turnId: null,
+          replay: false,
+          rawType: "session_deleted_externally",
+          kind: "session_deleted_externally",
+          payload: { detectedBy: why.detectedBy },
+        },
+        this.now(),
+      );
+    }
+    const failed = await failOpenQueuedPrompts(this.queueDeps, id, { reason, source: "bridge" });
     if (failed > 0) {
-      this.metrics.count("QueuedPromptsFailed", failed, { reason: "session_deleted_externally" });
+      this.metrics.count("QueuedPromptsFailed", failed, { reason });
     }
-    await this.finishDelete(id, "bridge", "session_deleted_externally");
+    await this.finishDelete(id, "bridge", reason);
   }
 
   /**
@@ -1639,23 +1875,67 @@ export class LambdaConsumer {
   }
 
   /**
-   * Whether a delete may go ahead while prompts are queued. A delete from the caller goes ahead
-   * after it has failed each queued prompt (visibly, reason `session_deleted`). An automatic close
-   * (source `webhook`) never goes ahead: the session stays, the close is owed until the queue is
-   * empty (META `closeAfterQueue`), and the queue is drained.
+   * Whether the session is marked as being deleted, for a delete command that has just been taken.
+   * A caller's delete writes the mark when it is missing (once, by the repository: a second delivery
+   * and a deleted session leave it alone), before anything asks Kiro. A write that fails must not
+   * stop the delete, so it is logged and the delete goes on, not known to be marked. An automatic
+   * close (source `webhook`) writes no mark here (task 1.5) and only looks for one.
    */
-  private async queueAllowsDelete(id: string, source: FeedSource | undefined): Promise<boolean> {
+  private async markForDelete(id: string, source: FeedSource | undefined): Promise<boolean> {
+    if (source === "webhook") {
+      // A failed read counts as "not known to be marked" here too, and is logged. Nothing looks
+      // again, so the put-off in {@link queueAllowsDelete} checks the item it writes over.
+      return (
+        (await this.readMark(id, (err) =>
+          this.logger.warn("mark_read_failed", { sessionId: id, error: String(err) }),
+        )) !== null
+      );
+    }
+    try {
+      return (await this.repo.markDeleteRequested(id)).deleteRequestedAt !== null;
+    } catch (err) {
+      this.logger.warn("delete_mark_write_failed", { sessionId: id, error: String(err) });
+      return false;
+    }
+  }
+
+  /**
+   * Whether a delete may go ahead while prompts are queued. A delete from the caller goes ahead
+   * after it has failed each queued prompt (visibly, reason `session_deleted`), and so does any
+   * delete that finds the mark (`marked`). An automatic close (source `webhook`) without the mark
+   * does not go ahead: the session stays, the close is owed until the queue is empty (META
+   * `closeAfterQueue`), and the queue is drained (task 1.5 changes this rule).
+   */
+  private async queueAllowsDelete(
+    id: string,
+    source: FeedSource | undefined,
+    marked: boolean,
+  ): Promise<boolean> {
     const open = await openQueuedPrompts({ repo: this.repo }, id);
     if (open.length === 0) {
       return true;
     }
-    if (source === "webhook") {
-      const { result } = await this.repo.patchSession(id, { closeAfterQueue: true });
+    // A delete that finds the mark is never put off, whatever its source (DL-5): the session is
+    // being deleted already, and a close that waited for the queue would leave nothing to end it.
+    //
+    // The look for the mark can miss it: a read that failed counts as "not known to be marked", and
+    // a mark can land after the look. So the put-off itself knows: the write returns the item it
+    // wrote over, and when that carries the mark the delete goes ahead.
+    let deferred = false;
+    if (source === "webhook" && !marked) {
+      const { result, before } = await this.repo.patchSession(id, { closeAfterQueue: true });
       if (result !== "written") {
         // Deleted (or gone) since the read: nothing is deferred, and the delete finishes as for a
         // redelivered one.
         return true;
       }
+      if (before?.deleteRequestedAt === undefined) {
+        deferred = true;
+      } else {
+        this.logger.info("auto_close_not_deferred_mark_found", { sessionId: id });
+      }
+    }
+    if (deferred) {
       this.logger.info("auto_close_deferred_queue", { sessionId: id, queued: open.length });
       await this.settler.drainQueue(id);
       return false;
@@ -1704,6 +1984,9 @@ export class LambdaConsumer {
     if (ended === "already_ended") {
       return;
     }
+    if (ended === "missing" && (await this.endedByItsPrompt(rt.id, turnId, reason))) {
+      return;
+    }
     await this.cloud.writeEvent(
       rt,
       {
@@ -1716,6 +1999,34 @@ export class LambdaConsumer {
         payload: { source: "kas-engine", reason },
       },
       this.now(),
+    );
+  }
+
+  /**
+   * A turn with no row, in a marked session, whose prompt is on the queue: the turn's start was
+   * stored on the session and its row never written (the answer of the write was lost, the mark
+   * landed, and the write sent again was refused as `deleting`). The prompt's own end writes the
+   * one `turn.failed` of that turn, so the turn does not write a second one. True when the prompt
+   * owns the end: it has failed, and its `turn.failed` is in the event log. A prompt whose event
+   * could not be written (the queue swallows that) leaves the turn without an end, so it is false
+   * then and the turn writes its own.
+   */
+  private async endedByItsPrompt(
+    id: string,
+    turnId: string,
+    reason: "session_deleted" | "session_deleted_externally",
+  ): Promise<boolean> {
+    if ((await this.repo.getSession(id))?.deleteRequestedAt === undefined) {
+      return false;
+    }
+    const prompt = await this.repo.getQueuedPrompt(id, turnId);
+    if (!prompt || prompt.status === "started") {
+      return false;
+    }
+    // Nothing is written when it had failed already: the event of that failure stands, if it exists.
+    await failQueuedPrompt(this.queueDeps, id, turnId, { reason, source: "bridge" });
+    return (await this.allEventsAfter(id, 0)).some(
+      (e) => e.turnId === turnId && e.type === "turn.failed",
     );
   }
 
@@ -1781,7 +2092,8 @@ export class LambdaConsumer {
    * drops the pending wakes and closes the record). What is left to do is to leave nothing behind
    * that the delete would not find: the runtime is forgotten (the delete reads the row afresh),
    * and a wake's inbox items, claimed for this turn, go back to pending, where the delete drops
-   * them. No drain is asked for. The real behaviour of the bridge comes with tasks 1.2 and 1.3.
+   * them. No drain is asked for. Where a worker looks for the mark before it starts (task 1.3) is
+   * not here: this is the stop for a write that was refused.
    */
   private async stopForDeleting(
     rt: SessionRuntime,

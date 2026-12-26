@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MASFBE9HYXH4DJVSDHPR8GD7
+subject: qwdgfdf4
+type: commented
+at: 2026-12-26T15:26:17Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: "From task 1.2 (yame00wh): the read of the mark is `LambdaConsumer.readMark(id, onFailure?)` in `lambda-consumer.ts`. It answers the mark's time, or null for no mark, no session and a failed read (which `onFailure` hears of). The three reads of this task call it and carry on when it answers null. `stopForMark` (log line `worker_stopped_for_delete_mark`, runtime forgotten) is the stop that a worker takes when the mark is found while it follows or catches up; for a read before `session/new`, `session/load` or a prompt the stop is `stopForDeleting`, which says that a turn did not start. The turn with a stored start and a lost answer that would write two `turn.failed` events is settled in 1.2 (`endedByItsPrompt`), so nothing about it is left for 1.3."

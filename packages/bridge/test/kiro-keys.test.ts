@@ -255,10 +255,18 @@ describe.each([
 
 describe("the key is read before anything about the session changes", () => {
   test.each([
-    ["a launch", LAUNCH, {}, () => launch()],
-    ["a follow-up", FOLLOW_UP, IDLE, () => prompt("t2", "reject")],
-    ["a delete", FOLLOW_UP, IDLE, () => command("delete")],
-  ])("%s", async (_what, scenario, session, cmd) => {
+    ["a launch", LAUNCH, {}, () => launch(), {}],
+    ["a follow-up", FOLLOW_UP, IDLE, () => prompt("t2", "reject"), {}],
+    // A caller's delete writes the mark when it takes the command, before it calls Kiro (task 1.2):
+    // the mark is the one change that comes before the key is read, and it can be written again.
+    [
+      "a delete",
+      FOLLOW_UP,
+      IDLE,
+      () => command("delete"),
+      { deleteRequestedAt: expect.any(String) },
+    ],
+  ])("%s", async (_what, scenario, session, cmd, firstChange) => {
     const w = await deployed([scenario], session);
     const before = await w.repo.getSession(SID);
     const seen: unknown[] = [];
@@ -266,7 +274,7 @@ describe("the key is read before anything about the session changes", () => {
       seen.push(await w.repo.getSession(SID), await w.events());
     };
     await w.send(cmd());
-    expect(seen).toEqual([before, []]);
+    expect(seen).toEqual([{ ...before, ...firstChange }, []]);
     expect(await w.repo.getSession(SID)).not.toEqual(before);
   });
 });

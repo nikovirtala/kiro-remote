@@ -471,7 +471,9 @@ describe("what behaves as before", () => {
     await w.send(DELETE);
     expect((await w.repo.getSession(SID))?.status).toBe("deleted");
     // What the late write of the old code left: the row idle again, the Kiro session gone.
-    const row = w.ddb.get(`SESSION#${SID}`, "META");
+    // It never carried the mark, which the bridge writes since task 1.2 (and a marked session that Kiro
+    // no longer has is not `external`: see delete-command-mark.test.ts).
+    const { deleteRequestedAt: _mark, ...row } = w.ddb.get(`SESSION#${SID}`, "META");
     w.ddb.put({ ...row, status: "idle", activeTurnId: null });
     expect(await activeSessions(w)).toBe(1);
 
