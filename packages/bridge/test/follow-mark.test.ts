@@ -19,6 +19,7 @@ import {
   backends,
   clearHooks,
   eventSeqWrite,
+  holdFollowerReads,
   metaRead,
   type ReadSpy,
   spyOnReads,
@@ -216,11 +217,11 @@ for (const [name, make, enabled] of backends) {
 
       test("a mark that is there when the first read is made stops the worker at once", async () => {
         const { w, stub, run } = await followed();
-        await b.other.markDeleteRequested(w.id);
         const sent = sentOf(w);
 
         const done = run();
         await until(() => b.clock.pending === 1, "the first read to be scheduled");
+        await b.other.markDeleteRequested(w.id);
         stub.say("held");
         b.clock.advance(MARK_POLL_MS);
         await done;
@@ -296,12 +297,12 @@ for (const [name, make, enabled] of backends) {
         async (_what, marked) => {
           const { w, stub, run } = await followed();
           const seen = spyOnReads(w);
-          if (marked) {
-            await b.other.markDeleteRequested(w.id);
-          }
           let release: () => void = () => {};
           const done = run();
           await until(() => b.clock.pending === 1, "the first read to be scheduled");
+          if (marked) {
+            await b.other.markDeleteRequested(w.id);
+          }
           b.client.interleave(metaRead, () => new Promise<void>((r) => (release = r)));
           b.clock.advance(MARK_POLL_MS);
           await until(() => seen.inFlight === 1, "the read to be under way");
@@ -390,9 +391,9 @@ for (const [name, make, enabled] of backends) {
     describe("an event that cannot be written", () => {
       test("after the mark: logged and dropped, the worker returns and the delete is not kept waiting", async () => {
         const { w, stub, run } = await followed();
-        await b.other.markDeleteRequested(w.id);
         const done = run();
         await until(() => b.clock.pending === 1, "the first read to be scheduled");
+        await b.other.markDeleteRequested(w.id);
         stub.say("held and lost");
         for (let i = 0; i < 4; i++) {
           b.client.interleave(eventSeqWrite, () => {
@@ -430,25 +431,25 @@ for (const [name, make, enabled] of backends) {
       /** Make the read of the mark answer when the test says, and the prompt at the same moment. */
       async function bothAtOnce(order: "mark first" | "answer first") {
         const { w, stub, run } = await followed();
-        await b.other.markDeleteRequested(w.id);
-        const target = w.consumer as unknown as { readMark(): Promise<string | null> };
-        let found: (at: string) => void = () => {};
-        target.readMark = () =>
-          new Promise<string | null>((r) => {
-            found = r;
-          });
+        const held = holdFollowerReads(w);
         const done = run();
         await until(() => b.clock.pending === 1, "the first read to be scheduled");
+        await b.other.markDeleteRequested(w.id);
         b.clock.advance(MARK_POLL_MS);
         const at = (await b.repo.getSession(w.id))?.deleteRequestedAt as string;
         // In one synchronous step, so that neither is seen before the other is ready.
-        w.exempt = "the answer alone: Kiro sends its completion first";
+        w.exempt = {
+          reason: "the answer alone: Kiro sends its completion first",
+          // The stub answers without the completion Kiro sends first: the turn completes, and its
+          // log holds no end at all. That is what this test pins, and nothing else may be there.
+          ends: { T1: [] },
+        };
         if (order === "mark first") {
-          found(at);
+          held.found(at);
           stub.answerOnly();
         } else {
           stub.answerOnly();
-          found(at);
+          held.found(at);
         }
         await done;
         return w;
@@ -474,10 +475,10 @@ for (const [name, make, enabled] of backends) {
 
       test("the mark and the detach timer: a marked session is never handed to a catch-up", async () => {
         const { w, run } = await followed();
-        await b.other.markDeleteRequested(w.id);
         const sent = sentOf(w);
         const done = run({ remainingTimeMs: () => 300 }); // detach after 300 - 100 ms
         await until(() => b.clock.pending === 2, "the timers to be set");
+        await b.other.markDeleteRequested(w.id);
         expect(b.clock.dueIn()).toEqual([200, MARK_POLL_MS]);
 
         b.clock.advance(200); // the detach timer, before the next read
@@ -497,10 +498,10 @@ for (const [name, make, enabled] of backends) {
 
       test("the detach timer, the mark and an event that cannot be written: the mark is looked at first", async () => {
         const { w, stub, run } = await followed();
-        await b.other.markDeleteRequested(w.id);
         const sent = sentOf(w);
         const done = run({ remainingTimeMs: () => 300 });
         await until(() => b.clock.pending === 2, "the timers to be set");
+        await b.other.markDeleteRequested(w.id);
         stub.say("held and lost");
         b.client.interleave(eventSeqWrite, () => {
           throw new Error("the table refused the event");
@@ -633,10 +634,10 @@ for (const [name, make, enabled] of backends) {
         "the completion and the answer arrive while the held events are written, after %s has won: one end, the delete's",
         async (_what, detach) => {
           const { w, stub, run } = await followed();
-          await b.other.markDeleteRequested(w.id);
           const sent = sentOf(w);
           const done = run(detach ? { remainingTimeMs: () => 300 } : {});
           await until(() => b.clock.pending === (detach ? 2 : 1), "the timers to be set");
+          await b.other.markDeleteRequested(w.id);
           stub.say("held");
           let release: () => void = () => {};
           let held = false;
@@ -706,18 +707,21 @@ for (const [name, make, enabled] of backends) {
 
       test("an answer that is in, an error, is the end of the turn and not the completion before it", async () => {
         const { w, stub, run } = await followed();
-        w.exempt = "the log has the completion Kiro sent and the failure of the prompt after it";
-        await b.other.markDeleteRequested(w.id);
+        w.exempt = {
+          reason: "the log has the completion Kiro sent and the failure of the prompt after it",
+          ends: {
+            T1: [
+              ["turn.completed", "session_info_update"],
+              ["turn.failed", "turn_failed"],
+            ],
+          },
+        };
         // The read of the mark answers in the same step in which the prompt fails: the mark wins the
         // race, and the answer is in hand when the worker stops.
-        const target = w.consumer as unknown as { readMark(): Promise<string | null> };
-        let found: (at: string) => void = () => {};
-        target.readMark = () =>
-          new Promise<string | null>((r) => {
-            found = r;
-          });
+        const held = holdFollowerReads(w);
         const done = run();
         await until(() => b.clock.pending === 1, "the first read to be scheduled");
+        await b.other.markDeleteRequested(w.id);
         stub.complete();
         await until(
           async () => (await completions(w)).length === 1,
@@ -725,7 +729,7 @@ for (const [name, make, enabled] of backends) {
         );
         b.clock.advance(MARK_POLL_MS);
         const at = (await b.repo.getSession(w.id))?.deleteRequestedAt as string;
-        found(at);
+        held.found(at);
         stub.fail(new Error("the prompt failed"));
         await done;
 
@@ -903,8 +907,16 @@ for (const [name, make, enabled] of backends) {
       const done = run();
       await until(() => b.clock.pending === 1, "the first read to be scheduled");
       await tick(seen);
-      w.exempt =
-        "pins today's end of a turn in a session deleted without a mark: the completion Kiro sent, then the delete's failure";
+      w.exempt = {
+        reason:
+          "pins today's end of a turn in a session deleted without a mark: the completion Kiro sent, then the delete's failure",
+        ends: {
+          T1: [
+            ["turn.completed", "session_info_update"],
+            ["turn.failed", "session_deleted"],
+          ],
+        },
+      };
       // What a delete of an older version, or Kiro Web, leaves: `deleted` and no mark.
       const row = (await b.repo.getSession(w.id)) as SessionMetaItem;
       await b.repo.patchSession(w.id, {

@@ -26,6 +26,7 @@
  * keeps every bridge behavior test-driven without Kiro.
  */
 
+import { existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 interface ScriptedMessage {
@@ -38,6 +39,14 @@ interface ScriptedMessage {
 interface Scenario {
   initialize: Record<string, unknown>;
   newSessionId?: string;
+  /**
+   * Hold the answer to session/new until this file exists: a sandbox that takes its time. The
+   * request is echoed to stderr when it arrives, so a test can act while the call is under way and
+   * then create the file.
+   */
+  holdNewUntilFile?: string;
+  /** Hold the answer to session/load until this file exists (see `holdNewUntilFile`). */
+  holdLoadUntilFile?: string;
   /** Answer session/new with this JSON-RPC error (the sandbox could not start). */
   newSessionError?: { code: number; message: string };
   /**
@@ -106,6 +115,20 @@ function emitScripted(messages: ScriptedMessage[], sessionId: string): void {
       send({ jsonrpc: "2.0", id, method: m.method, params });
     }
   }
+}
+
+/** Run `fn` once `file` exists (or at once when no file is given). */
+function whenFile(file: string | undefined, fn: () => void): void {
+  if (!file) {
+    fn();
+    return;
+  }
+  const timer = setInterval(() => {
+    if (existsSync(file)) {
+      clearInterval(timer);
+      fn();
+    }
+  }, 2);
 }
 
 const rl = createInterface({ input: process.stdin });
@@ -179,7 +202,9 @@ rl.on("line", (line) => {
         }
         return;
       }
-      send({ jsonrpc: "2.0", id, result: { sessionId: lastSessionId } });
+      whenFile(scenario.holdNewUntilFile, () =>
+        send({ jsonrpc: "2.0", id, result: { sessionId: lastSessionId } }),
+      );
       return;
     }
 
@@ -190,16 +215,18 @@ rl.on("line", (line) => {
         send({ jsonrpc: "2.0", id, error: scenario.onLoad.error });
         return;
       }
-      if (scenario.onLoad?.replayBeforeResponse && scenario.onLoad.messages) {
-        emitScripted(scenario.onLoad.messages, lastSessionId);
+      whenFile(scenario.holdLoadUntilFile, () => {
+        if (scenario.onLoad?.replayBeforeResponse && scenario.onLoad.messages) {
+          emitScripted(scenario.onLoad.messages, lastSessionId);
+          send({ jsonrpc: "2.0", id, result: { sessionId: lastSessionId } });
+          return;
+        }
         send({ jsonrpc: "2.0", id, result: { sessionId: lastSessionId } });
-        return;
-      }
-      send({ jsonrpc: "2.0", id, result: { sessionId: lastSessionId } });
-      // Emit replay updates on load, if scripted.
-      if (scenario.onLoad?.messages) {
-        emitScripted(scenario.onLoad.messages, lastSessionId);
-      }
+        // Emit replay updates on load, if scripted.
+        if (scenario.onLoad?.messages) {
+          emitScripted(scenario.onLoad.messages, lastSessionId);
+        }
+      });
       return;
 
     case "session/delete":

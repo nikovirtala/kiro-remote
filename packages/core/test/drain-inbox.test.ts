@@ -143,6 +143,74 @@ describe("drainInbox", () => {
     }
   });
 
+  it("a session with the delete mark counts as deleted: its items are dropped, whatever it runs", async () => {
+    for (const status of ["idle", "running", "provisioning"]) {
+      const { deps, queue, put, repo } = await setup({
+        status,
+        deleteRequestedAt: new Date(T0 - 1000).toISOString(),
+      });
+      await put(item("01A"));
+      await put(item("01B"));
+      expect(await drainInbox(deps, "S1")).toEqual({
+        status: "dropped",
+        dropped: 2,
+        reason: "session_deleted",
+      });
+      expect((await repo.queryInbox("S1")).map((i) => [i.status, i.dropReason])).toEqual([
+        ["dropped", "session_deleted"],
+        ["dropped", "session_deleted"],
+      ]);
+      expect(queue.commands).toEqual([]);
+    }
+  });
+
+  it("a failed session with the mark keeps its own reason, and a marked session that is deleted gives the deleted one", async () => {
+    for (const [status, reason] of [
+      ["failed", "session_failed"],
+      ["deleted", "session_deleted"],
+    ] as const) {
+      const { deps, put } = await setup({
+        status,
+        deleteRequestedAt: new Date(T0 - 1000).toISOString(),
+      });
+      await put(item("01A"));
+      expect(await drainInbox(deps, "S1")).toMatchObject({ status: "dropped", reason });
+    }
+  });
+
+  it("a mark that lands after the drain's read does not make it lose: the wake is claimed and sent, and the repository's rule catches it later", async () => {
+    const { repo, ddb, deps, queue, put, statuses } = await setup();
+    await put(item("01A"));
+    // The mark lands after the drain read the session. It does not change the version, so the bump
+    // of the lock goes through: this is the window the repository's refusal of a turn closes.
+    const realQuery = repo.queryInbox.bind(repo);
+    let interleaved = false;
+    repo.queryInbox = async (...a: Parameters<Repository["queryInbox"]>) => {
+      const out = await realQuery(...a);
+      if (!interleaved) {
+        interleaved = true;
+        const before = (ddb.get("SESSION#S1", "META") as { version: number }).version;
+        await repo.markDeleteRequested("S1");
+        expect((ddb.get("SESSION#S1", "META") as { version: number }).version).toBe(before);
+      }
+      return out;
+    };
+
+    const res = await drainInbox(deps, "S1");
+
+    expect(res.status).toBe("delivered");
+    expect(queue.commands).toHaveLength(1);
+    expect(await statuses()).toEqual({ "01A": "delivered" });
+    // The turn that wake would start is refused by the repository, as the bridge tests show.
+    expect(await repo.patchSession("S1", { status: "running", activeTurnId: "t1" })).toMatchObject({
+      result: "deleting",
+    });
+    // And the next drain finds the mark and drops what is pending.
+    repo.queryInbox = realQuery;
+    await put(item("01B"));
+    expect(await drainInbox(deps, "S1")).toMatchObject({ status: "dropped", dropped: 1 });
+  });
+
   it("holds items that are not due yet (debounce)", async () => {
     const { deps, queue, put, statuses } = await setup();
     const later = new Date(T0 + 120_000).toISOString();

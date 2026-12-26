@@ -262,6 +262,28 @@ KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-
 KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test delete-command-mark
 ```
 
+`packages/bridge/test/start-nothing.test.ts` covers task 1.3 (issue `qwdgfdf4`, design sections 5.2
+and 5.3): after an accepted delete no launch, queued prompt or wake reaches Kiro with its prompt, and
+a launch keeps the id of its Kiro session. Each of the three kinds of turn is run with the mark landing
+at six moments (before the first read, right after it, during `session/new` or `session/load`, after
+the turn is stored, right after the last read before the prompt, and after the prompt was sent), and
+each cell says what Kiro was asked, what stopped the work, the rows it left, and what the log holds for
+the turn once the delete command has run. The file also holds the two worked examples of the design's
+section 7, the launch whose write of the Kiro id fails or answers `deleted`, a read of the mark that
+fails at each of the three places, and the drains: the settle of a turn that ended in the same second,
+a queue command, a wake that cannot start, and a wake drain that read the session before the mark.
+`no-mark-unchanged.test.ts` holds the calls to Kiro and the writes of a session without the mark, as
+`main` made them, and expects two more reads. `mark-world.test.ts` tests the check that the tests of a
+marked session end with. The fake agent holds its answer to `session/new` or `session/load` until a
+file exists (`holdNewUntilFile`, `holdLoadUntilFile`), so a test can act while the call is under way.
+They ran on **AWS Emulator 1.0.1401 (2026.12.26)**, from `LTS/latest`:
+
+```bash
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test start-nothing
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test no-mark-unchanged
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test mark-world
+```
+
 The tests create and delete their own table and refuse to run unless
 `AWS_ENDPOINT_URL` is a loopback address, so they cannot reach real AWS.
 

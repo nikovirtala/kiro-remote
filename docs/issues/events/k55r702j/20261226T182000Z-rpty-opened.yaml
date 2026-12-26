@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MASS9GMDMPE084X26CTSRPTY
+subject: k55r702j
+type: opened
+at: 2026-12-26T18:20:00Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: A launch worker that dies after session/new leaves a Kiro session that nothing names
+  template: task
+  template_version: 1

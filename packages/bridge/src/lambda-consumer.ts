@@ -83,6 +83,14 @@
  * "no mark". A caller's delete writes the mark when it is missing, before it asks Kiro, and a delete
  * that finds the mark is never put off, whatever its source.
  *
+ * NOTHING STARTS IN A MARKED SESSION (DL-7, DL-11, DL-26)
+ * Before a turn runs the worker reads the mark three times ({@link LambdaConsumer.markedBefore}):
+ * before `session/new`, before `session/load` and right before the prompt is sent. When one finds it
+ * the turn does not start ({@link LambdaConsumer.stopForDeleting}); a read that fails is logged and the
+ * work goes on. A launch whose write of the first turn is refused for the mark (it landed while
+ * `session/new` ran) stores the Kiro id alone and leaves that Kiro session to the delete command, or
+ * deletes it itself when that write fails too ({@link LambdaConsumer.keepKiroSessionForDelete}).
+ *
  * OUTCOME HANDLING
  *  - An {@link UnsupportedCloudOperationError} is PERMANENT: log a warning,
  *    persist a client-visible rejection event, and ack the record (`adopt` is
@@ -783,6 +791,12 @@ export class LambdaConsumer {
         let kiroSessionId: string;
         try {
           await engine.initialize();
+          // The first of the three reads (DL-7): a session that was marked before it gets no Kiro
+          // session. The engine is up by now so that nothing but this read stands before the call.
+          if (await this.markedBefore(rt, turnId, "session_new")) {
+            await this.stopForDeleting(rt, turnId, undefined, "session_new");
+            return;
+          }
           kiroSessionId = await engine.newCloudSession({
             cwd: home.workspace,
             repos: args.repos,
@@ -792,6 +806,7 @@ export class LambdaConsumer {
           return;
         }
 
+        // A worker killed here leaves a Kiro session that no row names: issue:k55r702j
         rt.kiroSessionId = kiroSessionId;
         this.kiroToLocal.set(kiroSessionId, id);
         this.cloud.applyMachine(rt, { kind: "provisioned" });
@@ -816,11 +831,9 @@ export class LambdaConsumer {
           }
           if (result === "deleting") {
             // A delete was accepted while the sandbox started, and the write that starts the turn
-            // was refused with the Kiro id in it, so nothing names that Kiro session. Until a
-            // launch stores the id alone (task 1.3), it is removed here, as for `deleted`, and no
-            // turn starts. The queued prompt of the launch is left for the delete command to fail.
-            await this.deleteOrphanRemote(engine, id, kiroSessionId);
-            await this.stopForDeleting(rt, turnId);
+            // was refused with the Kiro id in it. The id is written alone, no turn starts, and the
+            // delete command behind this one deletes that Kiro session (DL-11).
+            await this.keepKiroSessionForDelete(rt, engine, turnId, kiroSessionId);
             return;
           }
         }
@@ -1073,7 +1086,7 @@ export class LambdaConsumer {
     if (begun === "deleting") {
       // A delete was accepted: the repository refused the write that starts the turn. The turn does
       // not start; the delete command behind this one ends the session.
-      await this.stopForDeleting(rt, tid, trigger);
+      await this.stopForDeleting(rt, tid, trigger, "turn_write");
       return;
     }
     if (
@@ -1120,6 +1133,12 @@ export class LambdaConsumer {
         });
         try {
           await engine.initialize();
+          // The second of the three reads (DL-7). The turn is stored by now: a mark found here
+          // leaves it `running` with its `activeTurnId`, for the delete command to end.
+          if (await this.markedBefore(rt, tid, "session_load")) {
+            await this.stopForDeleting(rt, tid, trigger, "session_load");
+            return;
+          }
           await engine.loadRemote(cloudId, home.workspace);
         } catch (err) {
           await this.failTurn(rt, err, "turn_failed", afterSeq);
@@ -1128,7 +1147,7 @@ export class LambdaConsumer {
           unsubscribe();
         }
         const turnOrdinal = countTurnStarts(replay) + 1;
-        await this.runTurn(rt, engine, tid, prompt, { afterSeq, turnOrdinal }, opts);
+        await this.runTurn(rt, engine, tid, prompt, { afterSeq, turnOrdinal }, opts, trigger);
       },
       (err) => this.failTurn(rt, err, "turn_failed", afterSeq),
     );
@@ -1155,10 +1174,23 @@ export class LambdaConsumer {
     text: string,
     place: { afterSeq: number; turnOrdinal: number },
     opts: HandleOptions,
+    trigger?: TurnTrigger,
   ): Promise<void> {
     const cloudId = rt.kiroSessionId;
     if (!cloudId) {
       throw new Error("runTurn needs a cloud session id");
+    }
+
+    // The third of the three reads (DL-7), right before the prompt is sent to Kiro. Only code that
+    // runs without waiting stands between it and `engine.prompt` (the event handler is set up and
+    // the prompt is written to the engine's pipe); the slow work of a turn's start, the writes of
+    // its row and of the queue entry, and the sandbox and the load, is done before it. The read
+    // itself is one GetItem, and a mark that lands during it is seen by the race below 2 seconds
+    // later. A mark found here leaves the turn `running` with its `activeTurnId`, for the delete
+    // command to end as failed with `session_deleted`.
+    if (await this.markedBefore(rt, turnId, "prompt")) {
+      await this.stopForDeleting(rt, turnId, trigger, "prompt");
+      return;
     }
 
     // Writes run on one serialized chain; the first failure stops the chain
@@ -2092,8 +2124,13 @@ export class LambdaConsumer {
   private async deleteOrphanRemote(engine: KasEngine, id: string, kiroSessionId: string) {
     try {
       await engine.deleteRemote(kiroSessionId);
+      this.logger.info("orphan_kiro_session_deleted", { sessionId: id, kiroSessionId });
     } catch (err) {
-      this.logger.warn("delete_session_engine_failed", { sessionId: id, error: String(err) });
+      this.logger.warn("delete_session_engine_failed", {
+        sessionId: id,
+        kiroSessionId,
+        error: String(err),
+      });
     }
   }
 
@@ -2125,24 +2162,116 @@ export class LambdaConsumer {
   }
 
   /**
-   * A turn was about to start and the repository refused it because a delete was accepted for the
-   * session (`deleting`). The turn does not start, and nothing is closed or failed here: the delete
-   * command is on its way and does that (it fails the queued prompts, ends the turn the row names,
-   * drops the pending wakes and closes the record). What is left to do is to leave nothing behind
-   * that the delete would not find: the runtime is forgotten (the delete reads the row afresh),
-   * and a wake's inbox items, claimed for this turn, go back to pending, where the delete drops
-   * them. No drain is asked for. Where a worker looks for the mark before it starts (task 1.3) is
-   * not here: this is the stop for a write that was refused.
+   * One of the three reads of DL-7, before `session/new`, before `session/load` and right before the
+   * prompt: whether the session carries the delete mark. A read that fails counts as "no mark", is
+   * logged (`mark_read_failed`, with where it was) and lets the work go on (DL-26): the race of a
+   * followed turn looks again 2 seconds later, and a launch's write of the Kiro id is refused for the
+   * mark by the repository. Stopping on a failed read would leave a turn recorded as running that
+   * never reached Kiro.
+   */
+  private async markedBefore(
+    rt: SessionRuntime,
+    turnId: string,
+    step: "session_new" | "session_load" | "prompt",
+  ): Promise<boolean> {
+    const at = await this.readMark(rt.id, (err) =>
+      this.logger.warn("mark_read_failed", {
+        sessionId: rt.id,
+        turnId,
+        step,
+        error: String(err),
+      }),
+    );
+    return at !== null;
+  }
+
+  /**
+   * A launch's write of the first turn was refused because a delete was accepted while `session/new`
+   * ran (`deleting`), and the Kiro session it made is named nowhere. Store its id alone (no status,
+   * no turn: the refused write carried both) so that the delete command behind this one finds it and
+   * deletes it. When that write fails, or answers `deleted` (the delete has closed the record
+   * already, and had no id to delete) or `missing`, nothing will ever name that Kiro session, and it
+   * is deleted here, as for a launch that finds its session deleted. No turn starts either way.
+   */
+  private async keepKiroSessionForDelete(
+    rt: SessionRuntime,
+    engine: KasEngine,
+    turnId: string,
+    kiroSessionId: string,
+  ): Promise<void> {
+    let stored = false;
+    let answer = "failed";
+    try {
+      answer = (await this.repo.patchSession(rt.id, { kiroSessionId })).result;
+      stored = answer === "written";
+    } catch (err) {
+      this.logger.warn("launch_kiro_id_write_failed", {
+        sessionId: rt.id,
+        kiroSessionId,
+        error: String(err),
+      });
+    }
+    if (stored) {
+      this.logger.info("launch_kiro_id_kept_for_delete", { sessionId: rt.id, kiroSessionId });
+    } else {
+      this.logger.info("launch_kiro_id_not_stored", { sessionId: rt.id, kiroSessionId, answer });
+      await this.deleteOrphanRemote(engine, rt.id, kiroSessionId);
+    }
+    await this.stopForDeleting(rt, turnId, undefined, "session_new_write");
+  }
+
+  /**
+   * A turn did not start because a delete was accepted for the session: the repository refused the
+   * write that starts it (`turn_write`), or a read of the mark found it before `session/new`,
+   * before `session/load` or right before the prompt (`session_new`, `session_load`, `prompt`; the
+   * `session_new_write` step is a launch whose id was kept, {@link keepKiroSessionForDelete}).
+   * Nothing is closed or failed here: the delete command is on its way and does that (it fails the
+   * queued prompts, ends the turn the row names, drops the pending wakes, deletes the Kiro session
+   * and closes the record). What is left to do is to leave nothing behind that the delete would not
+   * find: the runtime is forgotten (the delete reads the row afresh), and a wake's inbox items,
+   * claimed for this turn, go back to pending, where the delete drops them. No drain is asked for.
+   *
+   * What each step leaves for the delete (docs/design/delete-during-a-turn.md, sections 5.3, 5.6):
+   * at `session_new` and `session_new_write` the session has no turn row and stays `provisioning`
+   * (with the Kiro id at the second), and the launch's prompt is still on the queue as `delivered`;
+   * at `turn_write` the same for a follow-up, with the session as it was; at `session_load` and
+   * `prompt` the turn row is `running`, the queue entry `started` and the session `running` with its
+   * `activeTurnId`, so the delete ends that turn once as failed with `session_deleted`.
    */
   private async stopForDeleting(
     rt: SessionRuntime,
     turnId: string,
     trigger?: TurnTrigger,
+    at:
+      | "turn_write"
+      | "session_new"
+      | "session_new_write"
+      | "session_load"
+      | "prompt" = "turn_write",
   ): Promise<void> {
-    this.logger.info("turn_not_started_session_deleting", { sessionId: rt.id, turnId });
+    this.logger.info("turn_not_started_session_deleting", { sessionId: rt.id, turnId, at });
     this.forget(rt.id, rt.kiroSessionId);
     if (trigger?.inboxIds && trigger.inboxIds.length > 0) {
-      await this.repo.releaseInbox(rt.id, trigger.inboxIds, turnId);
+      if (at === "turn_write") {
+        // No turn row exists: an error fails the command, and its redelivery puts the items back.
+        await this.repo.releaseInbox(rt.id, trigger.inboxIds, turnId);
+        return;
+      }
+      // The turn is stored (a row, `running`). An error here must not reach the caller: at the
+      // load it would end the turn through failTurn as `turn_failed`, and at the prompt it would
+      // fail the message and hold the delete behind it for the queue's 15 minutes (design 5.2).
+      // The items stay `delivered`: their turn is recorded and the delete command ends it as failed
+      // with `session_deleted` (design 5.6).
+      try {
+        await this.repo.releaseInbox(rt.id, trigger.inboxIds, turnId);
+      } catch (err) {
+        this.logger.warn("wake_release_failed", {
+          sessionId: rt.id,
+          turnId,
+          step: at,
+          error: String(err),
+        });
+      }
     }
   }
 

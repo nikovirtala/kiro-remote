@@ -363,8 +363,11 @@ describe("a launch whose session is deleted", () => {
       { initialize: initResult(), newSessionError: { code: -32603, message: "no sandbox" } },
     ]);
     const deleter = await w.anotherWorker(DELETER);
+    // The delete lands after the worker's read of the mark before `session/new` (task 1.3: a delete
+    // that landed before it stops the launch before Kiro is asked), on the read that follows it.
+    let reads = 0;
     w.ddb.interleave(
-      (name) => name === "GetCommand" && w.specs.length > 0,
+      (name) => name === "GetCommand" && w.specs.length > 0 && ++reads === 2,
       async () => {
         await deleter.handleEvent(ev(DELETE, "m-delete"));
       },

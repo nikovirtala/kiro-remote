@@ -36,7 +36,7 @@ export type QueueDrainResult =
   | { status: "in_flight"; turnId: string }
   /** Another drain claimed the prompt first. */
   | { status: "contended" }
-  /** The session is failed or deleted: the queued prompts failed with the reason. */
+  /** The session is failed, deleted or marked as being deleted: the queued prompts failed with the reason. */
   | { status: "failed"; failed: number; reason: PromptFailReason }
   /** The oldest queued prompt was claimed and sent to the bridge as a prompt command. */
   | { status: "delivered"; turnId: string };
@@ -143,6 +143,10 @@ export async function failOpenQueuedPrompts(
  * Start the oldest queued prompt of an idle session, if nothing else is in the way.
  *
  * - failed / deleted / missing session: every open prompt fails with the reason.
+ * - a session with the delete mark (`deleteRequestedAt`) counts as a deleted one, whatever it
+ *   runs: its prompts fail with `session_deleted` (design section 5.3, ADR tdqj4fjt). The delete
+ *   command would fail them anyway; this is the politeness before it, and a prompt that is claimed
+ *   and on its way to the bridge fails here the way it does for a deleted session.
  * - not idle: nothing happens; the settle of the running turn drains again.
  * - a prompt claimed earlier is still on its way: the next one waits behind it, so order holds. A
  *   claim older than {@link QUEUED_PROMPT_CLAIM_STALE_MS} is taken back instead (its command was
@@ -162,7 +166,12 @@ export async function drainQueuedPrompts(
   }
 
   const session = await deps.repo.getSession(sessionId);
-  if (!session || session.status === "failed" || session.status === "deleted") {
+  if (
+    !session ||
+    session.status === "failed" ||
+    session.status === "deleted" ||
+    session.deleteRequestedAt !== undefined
+  ) {
     const reason: PromptFailReason =
       session?.status === "failed" ? "session_failed" : "session_deleted";
     const failed = await failOpenQueuedPrompts(deps, sessionId, { reason, source: "bridge" });

@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MASXJN0RR0N2JK7V5KJ4A48F
+subject: qwdgfdf4
+type: closed
+at: 2026-12-26T19:34:54Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: 'The two worked examples are tests (packages/bridge/test/start-nothing.test.ts, "design section 7"), on the in-memory fake and on the AWS Emulator, and in both Kiro never gets the prompt: a launch whose session/new is under way when the mark lands has its Kiro id written alone, no turn row, its prompt failed with session_deleted and the Kiro session deleted by the delete command; a queued prompt whose session/load takes 20 seconds has its turn failed with session_deleted and no session/prompt reaches the fake agent. The launch''s Kiro id is stored (launch_kiro_id_kept_for_delete) and, when that write throws or answers deleted or missing, the worker deletes the Kiro session itself (three tests; launch_kiro_id_not_stored names the answer, orphan_kiro_session_deleted the Kiro id). A queued prompt fails with session_deleted and a waiting wake is dropped with session_deleted for a marked session in drainQueuedPrompts and drainInbox (core tests, and the bridge tests of the settle, a queue command, a wake that cannot start and a wake drain that read the session before the mark). A read of the mark that fails lets the work go on at each of the three places, with and without the mark (mark_read_failed carries the step). A stopped wake whose items cannot be put back does not fail the message or the turn at session_load and prompt (wake_release_failed, the turn ends with session_deleted) and still fails at the turn write, where the redelivery heals it. Mutation checks and the emulator run are in the pull request (https://github.com/nikovirtala/kiro-remote/pull/89). Faults found and not fixed: k55r702j, 0yf65jvh; for 1.4: a comment on 9gb0zaa7.'
+data:
+  resolution: done

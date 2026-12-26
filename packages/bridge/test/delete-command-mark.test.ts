@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { MARK_POLL_MS } from "../src/lambda-consumer.ts";
 import { echoed } from "./fake-agent-spawn.ts";
 import {
+  afterRead,
   type Backend,
   backends,
   clearHooks,
@@ -617,8 +618,17 @@ for (const [name, make, enabled] of backends) {
 
       test("without the mark nothing changes: Kiro no longer has the session, and the turn with no row gets both events, as before", async () => {
         const w = await world([LAUNCH, DETACHED_GONE]);
-        w.exempt =
-          "pins today's three events of a turn with no row in a session without the mark (q9q48kas)";
+        w.exempt = {
+          reason:
+            "pins today's three events of a turn with no row in a session without the mark (q9q48kas)",
+          ends: {
+            "T-lost": [
+              ["turn.failed", "session_deleted_externally"],
+              ["turn.failed", "queued_prompt_failed"],
+              ["turn.failed", "session_deleted_externally"],
+            ],
+          },
+        };
         await b.repo.putQueuedPrompt({
           sessionId: w.id,
           id: "T-first",
@@ -680,15 +690,9 @@ for (const [name, make, enabled] of backends) {
           prompt: "third",
           sentAs: "queue",
         });
-        // The mark lands once the turn has begun.
-        b.client.interleave(
-          (n, input) =>
-            n === "PutCommand" &&
-            String((input.Item as { SK?: string } | undefined)?.SK).startsWith("TURN#"),
-          async () => {
-            await b.other.markDeleteRequested(w.id);
-          },
-        );
+        // The mark lands once the turn has begun, right after the worker's read before the load
+        // (task 1.3: a mark that is there before that read stops the turn, and Kiro is not asked).
+        afterRead(w, "session_load", () => b.other.markDeleteRequested(w.id));
 
         await w.send({ ...prompt("P2", "queue"), queued: true }, "m-prompt");
 

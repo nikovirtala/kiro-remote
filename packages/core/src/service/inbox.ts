@@ -27,7 +27,7 @@ export type DrainResult =
   | { status: "contended" }
   /** The caller already has the maximum number of running sessions. */
   | { status: "limit"; running: number; limit: number }
-  /** The session is failed or deleted: pending items were dropped. */
+  /** The session is failed, deleted or marked as being deleted: pending items were dropped. */
   | { status: "dropped"; dropped: number; reason: string }
   /** One prompt turn was enqueued for the claimed items. */
   | {
@@ -49,6 +49,9 @@ const RUNNING_STATUSES = new Set(["provisioning", "running", "awaiting_permissio
  * Fold the session's due pending inbox items into ONE prompt turn.
  *
  * - failed / deleted session: pending items are dropped with the reason.
+ * - a session with the delete mark (`deleteRequestedAt`) counts as a deleted one: its pending
+ *   items are dropped with the reason a deleted session gives (`session_deleted`), whatever it runs
+ *   (design section 5.3, ADR tdqj4fjt). A session that is failed keeps its own reason.
  * - not idle: nothing happens; the settle of the running turn drains again.
  * - idle: takes every due item, oldest first, claims them for a fresh turn id
  *   under an optimistic lock on META (a concurrent manual prompt bumps the same
@@ -67,8 +70,13 @@ export async function drainInbox(deps: DrainDeps, sessionId: string): Promise<Dr
     return { status: "empty" };
   }
 
-  if (!session || session.status === "failed" || session.status === "deleted") {
-    const reason = !session ? "session_missing" : `session_${session.status}`;
+  const marked = session?.deleteRequestedAt !== undefined;
+  if (!session || session.status === "failed" || session.status === "deleted" || marked) {
+    const reason = !session
+      ? "session_missing"
+      : session.status === "failed"
+        ? "session_failed"
+        : "session_deleted";
     const dropped = await deps.repo.dropInbox(
       sessionId,
       pending.map((i) => i.id),
@@ -98,6 +106,10 @@ export async function drainInbox(deps: DrainDeps, sessionId: string): Promise<Dr
 
   // The optimistic lock: bump META's version from the value we read. Anything
   // that changed the session since (a turn starting, a manual prompt) wins.
+  // The mark does not change the version, so a mark that lands after the read above does not make
+  // this lose: the wake is claimed and sent, and the repository's rule catches it later (the write
+  // that gives the session its turn is refused, `deleting`), where the bridge puts the claimed
+  // items back to pending and the delete drops them.
   // A session that was deleted since the read answers `deleted` (or `missing`), and nothing was
   // written: the drain lost to the delete like it loses to any other writer. It claims nothing and
   // sends no wake prompt; the delete drops the items (the bridge's `dropPending`), and a later drain

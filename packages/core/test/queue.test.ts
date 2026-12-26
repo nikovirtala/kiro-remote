@@ -383,6 +383,59 @@ describe("deleting a session with a queue", () => {
   });
 });
 
+describe("a session with the delete mark (design 5.3)", () => {
+  it("is drained like a deleted one: the queued prompts fail with session_deleted, whatever the session runs", async () => {
+    for (const status of ["idle", "running", "provisioning"]) {
+      const w = await setup(status);
+      const a = await w.send("queue");
+      const b = await w.send("queue");
+      await w.repo.markDeleteRequested("S1");
+      const sentBefore = w.queue.commands.length;
+
+      expect(await drainQueuedPrompts(w.deps, "S1")).toEqual({
+        status: "failed",
+        failed: 2,
+        reason: "session_deleted",
+      });
+
+      for (const p of [a, b]) {
+        expect(await w.repo.getQueuedPrompt("S1", p.id)).toMatchObject({
+          status: "failed",
+          failReason: "session_deleted",
+        });
+      }
+      expect(w.queue.commands).toHaveLength(sentBefore);
+    }
+  });
+
+  it("fails a prompt that was claimed and is on its way, as it does for a deleted session", async () => {
+    const w = await setup("idle");
+    const a = await w.send("queue");
+    expect(await w.repo.claimQueuedPrompt("S1", a.id)).toBe(true);
+    await w.repo.markDeleteRequested("S1");
+
+    expect(await drainQueuedPrompts(w.deps, "S1")).toMatchObject({ status: "failed", failed: 1 });
+    expect(await w.repo.getQueuedPrompt("S1", a.id)).toMatchObject({ status: "failed" });
+  });
+
+  it("keeps the reason of a failed session, and a drain without the mark is as before", async () => {
+    const failed = await setup("failed");
+    await failed.send("queue");
+    await failed.repo.markDeleteRequested("S1");
+    expect(await drainQueuedPrompts(failed.deps, "S1")).toMatchObject({
+      status: "failed",
+      reason: "session_failed",
+    });
+
+    const idle = await setup("idle");
+    const a = await idle.send("queue");
+    expect(await drainQueuedPrompts(idle.deps, "S1")).toEqual({
+      status: "delivered",
+      turnId: a.id,
+    });
+  });
+});
+
 describe("the failure is on the feed with its schema", () => {
   const dir = new URL("../schemas/feed/", import.meta.url);
   const schema = (name: string) =>
