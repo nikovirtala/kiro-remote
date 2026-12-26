@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARTTJMWWQ264VKYP7PK8XX4
+subject: ts8xenqp
+type: opened
+at: 2026-12-26T09:27:33Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Record which client asked for what on /mcp
+  template: task
+  template_version: 1
