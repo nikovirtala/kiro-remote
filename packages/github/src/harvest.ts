@@ -142,16 +142,39 @@ export interface HarvestResult {
 /** Scan one settled turn and link what qualifies. Transient GitHub errors throw (the message is retried). */
 export async function harvestTurn(
   deps: HarvestDeps,
-  msg: { sessionId: string; turnId: string; afterSeq: number },
+  msg: { sessionId: string; turnId: string; afterSeq: number; sinceTurnId?: string },
 ): Promise<HarvestResult> {
   const result: HarvestResult = { linked: [], rejected: [] };
   const session = await deps.repo.getSession(msg.sessionId);
   if (!session || session.status === "deleted") {
     return result;
   }
-  const events = (await allEventsAfter(deps.repo, msg.sessionId, msg.afterSeq)).filter(
-    (e) => e.turnId === msg.turnId,
-  );
+  // A decision that is asked for again names the turn the close was decided after (a close that was
+  // put off names it too): every turn that began after it is taken, and not only the last one, so
+  // that a turn in between whose own harvest is late is linked first. Where they begin: after the
+  // first event of that turn that is not its own. Not after its last event: a harvest writes
+  // `pr_link_rejected` and `pr_linked` under the turn it read, which can be after a later turn has
+  // run, and the highest number of its events would then skip whole turns (and, in a chain of
+  // decisions, the record that one writes would hide a turn from the next). An event of another
+  // turn that comes early only widens what is read, and linking is idempotent. A turn that is not
+  // in the log (or is the message's own) reads as it does without the field.
+  const since =
+    msg.sinceTurnId !== undefined && msg.sinceTurnId !== msg.turnId ? msg.sinceTurnId : null;
+  // The turns since began before this message's `afterSeq` (the message's own turn start): the log
+  // is read from the start then.
+  const log = await allEventsAfter(deps.repo, msg.sessionId, since === null ? msg.afterSeq : 0);
+  let events: EventItem[];
+  if (since === null) {
+    events = log.filter((e) => e.turnId === msg.turnId);
+  } else {
+    const first = log.findIndex((e) => e.turnId === since);
+    if (first < 0) {
+      events = log;
+    } else {
+      const next = log.slice(first + 1).find((e) => e.turnId !== since);
+      events = next ? log.filter((e) => e.seq >= next.seq) : [];
+    }
+  }
   for (const ref of extractCandidates(events)) {
     const repoName = repoOf(ref);
     const key = prKeyOf(ref);

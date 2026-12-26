@@ -15,7 +15,9 @@
  *     drains its inbox, so a wake that arrived while the turn ran becomes the next turn (or is
  *     dropped when the session failed). Queued prompts go first and in order, and an automatic
  *     close waits until none is left: it is owed (META `closeAfterQueue`) and decided again when
- *     the queue is empty.
+ *     the queue is empty. The bridge also owes a close that met a running turn (a followed or a
+ *     detached one, queued or not): every turn that ends comes through here, whether a live turn,
+ *     a failed one or a catch-up, and reads the flag, so the close is decided again after it.
  *
  * The first ending of a turn stands. When the turn had ended already and the session is deleted,
  * the settle stops at once, without a harvest, an automatic close, a drain or a log line, and says
@@ -35,7 +37,6 @@ import {
   openQueuedPrompts,
   type QueueDrainResult,
   type Repository,
-  type SessionWrite,
 } from "@nikovirtala/kiro-remote-core";
 import type { Logger } from "./logger.ts";
 import type { Metrics } from "./metrics.ts";
@@ -71,6 +72,7 @@ export class TurnSettler {
     const { repo, logger } = this.d;
     const { sessionId, turnId, outcome } = args;
     let autoClose = false;
+    let sinceTurnId: string | undefined;
     try {
       if (turnId) {
         const turn = await repo.getTurn(sessionId, turnId);
@@ -100,13 +102,25 @@ export class TurnSettler {
     try {
       queued = (await openQueuedPrompts(this.d, sessionId)).length;
       if (queued > 0 && autoClose) {
-        await this.oweClose(sessionId, true);
+        // Owed after this turn: the turns that run for the queue are harvested from here.
+        await this.oweClose(sessionId, turnId ?? undefined);
         autoClose = false;
       } else if (queued === 0 && outcome !== "session_failed" && turnId) {
         const session = await repo.getSession(sessionId);
         if (session?.closeAfterQueue === true) {
-          // Due only when the clearing was written: a session deleted since the read has nothing to close.
-          autoClose = (await this.oweClose(sessionId, false)) === "written";
+          // Due only when the clearing was written: a session deleted since the read has nothing to
+          // close. The turn the close was decided after goes with the flag, and is sent on.
+          // Two settles can both have read the flag: the one whose clear finds nothing owed asks for
+          // nothing (the other asked, with the turn), unless its own turn asks for the close.
+          const taken = await repo.takeOwedClose(sessionId);
+          autoClose = taken.result === "written" && (taken.wasOwed || autoClose);
+          if (autoClose && taken.wasOwed) {
+            logger.info("auto_close_due_queue_empty", {
+              sessionId,
+              sinceTurnId: taken.sinceTurnId ?? null,
+            });
+            sinceTurnId = taken.sinceTurnId;
+          }
         }
       }
     } catch (err) {
@@ -126,12 +140,14 @@ export class TurnSettler {
           turnId,
           afterSeq: args.afterSeq ?? 0,
           autoClose: true,
+          // The close was decided after an earlier turn and put off: every turn since is harvested.
+          ...(sinceTurnId !== undefined && sinceTurnId !== turnId ? { sinceTurnId } : {}),
         });
         logger.info("auto_close_requested", { sessionId, turnId });
         return "settled";
       }
       if (autoClose) {
-        await this.autoClose(sessionId);
+        await this.autoClose(sessionId, turnId);
         return "settled";
       }
       if (turnId && outcome !== "session_failed" && this.d.githubQueue) {
@@ -162,17 +178,20 @@ export class TurnSettler {
     return this.d.queue !== undefined;
   }
 
-  /** Record (or clear) that an automatic close is owed once the queue is empty. */
-  private async oweClose(sessionId: string, owed: boolean): Promise<SessionWrite> {
-    const { result } = await this.d.repo.patchSession(sessionId, { closeAfterQueue: owed });
-    if (result !== "written") {
-      // Deleted (or gone) since the read: nothing was recorded, and nothing is owed or due.
-      return result;
+  /**
+   * Record that an automatic close is owed once the queue is empty, with the turn it was decided
+   * after (kept from the first close when one is owed already).
+   */
+  private async oweClose(sessionId: string, sinceTurnId?: string): Promise<void> {
+    const owed = await this.d.repo.markCloseOwed(sessionId, { sinceTurnId });
+    if (owed !== "written") {
+      // Marked (the delete goes on), deleted or gone: nothing is owed.
+      return;
     }
-    this.d.logger.info(owed ? "auto_close_deferred_queue" : "auto_close_due_queue_empty", {
+    this.d.logger.info("auto_close_deferred_queue", {
       sessionId,
+      sinceTurnId: sinceTurnId ?? null,
     });
-    return result;
   }
 
   /**
@@ -220,6 +239,30 @@ export class TurnSettler {
     }
   }
 
+  /**
+   * Ask the GitHub consumer to decide an automatic close again, for `turnId` (the session's last
+   * turn): the message that the end of a post-merge turn sends. It scans the whole log of that
+   * turn (`afterSeq` 0), so a pull request the turn opened is linked before the decision even when
+   * the turn's own harvest has not run yet; linking is idempotent. False when this consumer has no
+   * GitHub queue (the feature is off): nothing can decide, and the session stays. Throws when the
+   * message cannot be sent, so a caller that is itself retried retries.
+   */
+  async askForDecision(sessionId: string, turnId: string, sinceTurnId?: string): Promise<boolean> {
+    if (!this.d.githubQueue) {
+      return false;
+    }
+    await this.d.githubQueue.send({
+      kind: "harvest",
+      sessionId,
+      turnId,
+      afterSeq: 0,
+      autoClose: true,
+      // Every turn since the one the close was decided after is harvested, not only the last.
+      ...(sinceTurnId !== undefined ? { sinceTurnId } : {}),
+    });
+    return true;
+  }
+
   /** Drop every pending inbox item of a session (deleted, auto-closed). A no-op when the feature is off. */
   async dropPending(sessionId: string, reason: string): Promise<void> {
     if (!this.d.queue) {
@@ -254,21 +297,24 @@ export class TurnSettler {
    * autoCloseOnMerge without a GitHub queue to decide after the harvest (not a
    * deployed configuration; the feature always has both queues): close now.
    */
-  private async autoClose(sessionId: string): Promise<void> {
+  private async autoClose(sessionId: string, settledTurnId: string | null): Promise<void> {
     const { repo, queue, logger } = this.d;
     const session = await repo.getSession(sessionId);
     if (!queue || !session) {
       return;
     }
-    await this.dropPending(sessionId, "auto_closed");
+    // The close names the turn it was decided after: the one that settled here, and not whatever is
+    // last now. The wakes are dropped where it is carried out (the bridge's delete command), not
+    // here (DL-16).
     await queue.enqueue({
       kind: "delete",
       sub: session.createdBy,
       sessionId,
       commandId: this.d.newId?.() ?? crypto.randomUUID(),
       source: "webhook",
+      ...(settledTurnId !== null ? { afterTurnId: settledTurnId } : {}),
     });
-    logger.info("auto_close_on_merge", { sessionId });
+    logger.info("auto_close_on_merge", { sessionId, afterTurnId: settledTurnId });
   }
 
   private async drain(sessionId: string): Promise<void> {

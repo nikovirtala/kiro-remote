@@ -182,11 +182,55 @@ never closed automatically. When the post-merge turn completes with prompts
 queued, the bridge sends a plain harvest (no close), starts the next queued prompt
 and records that a close is owed (`closeAfterQueue` on the session). The
 settle of the turn that leaves the queue empty asks for the close again, and the
-decision above (open PRs keep the session) is made then. The bridge also refuses
-an automatic delete command while the queue is not empty, and the GitHub consumer
-defers it (`auto_close_deferred_queue`), so a prompt queued between the two
-checks is not lost either. A delete by the caller is different: it fails each
-queued prompt first.
+decision above (open PRs keep the session) is made then. A delete by the caller is
+different: it fails each queued prompt first.
+
+#### A close is carried out for the turn it was decided after
+
+The decision above is a request. The GitHub consumer sends the bridge a delete
+command with source `webhook` that names the turn the decision was made after
+(`afterTurnId`): the turn of the harvest message that asked for it, not whatever
+turn is last when the consumer reads the session. A person may have started a
+turn between the decision and the moment the bridge takes the command, and that
+turn's pull requests were not part of the decision. So the bridge carries the
+close out only when all three hold: the session is `idle`, that turn is still the
+last one, and no prompt is queued. It writes the
+delete mark (see [deleting a session while a turn runs](./deploy.md#deleting-a-session-while-a-turn-runs))
+with the first two as conditions of the write itself; after the mark the close is
+a delete like any other. Only then are the session's pending wakes dropped, with
+the reason `auto_closed`: those the delete finds pending when it ends. Between the mark and the end of the delete a drain already treats the session as deleted, and a wake that it drops gets `session_deleted`. A close that is not carried out leaves them pending.
+
+| When the bridge takes the close                              | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The session is idle and its last turn is the named one       | The mark is written, the session is deleted, the wakes still pending are dropped (`auto_closed`; one that a drain dropped after the mark has `session_deleted`).                                                                                                                                                                                                                                                                                                                           |
+| A turn runs (followed or detached)                           | The close is put off: `closeAfterQueue` is written, with the turn the close was decided after (`closeAfterTurnId`), only while the session is still running. The turn is not touched. The settle of the turn that ends clears both and asks for the decision again, with that turn as `sinceTurnId`. `auto_close_deferred_turn`.                                                                                                                                                           |
+| A prompt is queued                                           | The close is put off the same way (the flag and the turn), and the queue is drained. `auto_close_deferred_queue`.                                                                                                                                                                                                                                                                                                                                                                          |
+| The session is idle, and a later turn has run and ended      | Nothing is deleted. The bridge asks for the decision again, for the session's last turn, with the message that the end of a post-merge turn sends. That message also names the turn the close was decided after, and its harvest takes every turn that began after the first event of that turn that is not its own, so a pull request that any of them opened keeps the session even when that turn's own harvest is late or was recorded after a later turn. `auto_close_decided_again`. |
+| The session carries the mark, or is deleted                  | The close goes on, whatever the turn did, and asks none of these questions again.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| The record has no `lastTurnId`, or the command names no turn | The turn counts as matching, so an idle session is still closed.                                                                                                                                                                                                                                                                                                                                                                                                                           |
+
+A second close that is put off while one is owed keeps the first turn, the earliest,
+so the harvest since it is the widest. A flag from before `closeAfterTurnId` existed
+has no turn: its settle asks as it did, for the turn that settled alone, until a
+close is put off with a turn. When the settled turn is the turn the close was
+decided after, the message carries no `sinceTurnId`.
+
+A later turn can send the decision round again, and so can the turn after it. What
+ends it: each new decision names the last turn at the time the bridge asked for it,
+and is not carried out only when yet another turn has started since. It goes round
+once for each turn that a person or a wake starts, and not otherwise. When the
+GitHub queue is not configured on the bridge nothing can decide again, and the
+session stays (`auto_close_not_asked_again`).
+
+A `lastTurnId` that names an older turn than the real last one (a worker of the
+previous version starts a turn during a deploy without writing it, or a rollback
+did) costs one more round: the close names the turn that settled, the record names
+another, the decision is asked for again for the turn the record names, and that
+close matches. A turn that runs leaves the session not idle, so the close is put
+off and no turn is cut off. A turn that has ended in that state is not seen by the
+condition. The design and the decision behind this are in
+[section 5.4 of the design](./design/delete-during-a-turn.md#54-automatic-closes)
+and [ADR tdqj4fjt](./adr/decisions/tdqj4fjt-mark-an-accepted-delete-beside-the-status-and-send-its.md).
 
 ### Conflicting PRs
 
@@ -780,7 +824,7 @@ The GitHub Lambdas use the same Powertools Logger, Metrics and Tracer as the res
 `WebhooksRejectedSignature`, `WebhooksDuplicate`, `WebhooksDropped`
 (`reason=repo_not_allowed`), `WebhooksUnmatched`, `LinksCreated` (by `method`),
 `LinksRejected` (by `reason`), `WakesDelivered`, `WakesDropped` (by `reason`),
-`Redelivered`, `AutoClosed`, `AutoCloseSkipped` (a linked PR was still open),
+`Redelivered`, `AutoClosed` (a close was asked of the bridge), `AutoCloseSkipped` (a linked PR was still open),
 and for [waits](#waiting-for-a-pull-request): `WaitsRegistered` (by `source`; only the trailer path, which runs in the consumer), `WaitsRejected` (by `reason`: `repo_not_allowed`, `own_pull_request`) and
 `WaitsFired` (by `outcome`: `merged`, `closed`, `gone`; a log line `wait_fired` names the PR and session),
 and from the API (namespace `KiroRemote`) `WaitChecksNotAsked` (by `source`: `mcp`, `rest`; a wait
@@ -797,7 +841,10 @@ inbox items only, a wake folded into a pending one is not counted). Each check l
 or `conflict_wake` with the PR, base and attempt. For [the sweep](#metrics-and-the-smoke-check): `SweepPrsRead`,
 `SweepWaitsFired`, `SweepWaitsRemoved`, `SweepBaseMovesFound`, `SweepSkippedForCap`, `SweepReadsFailed` and
 `SweepPassFailed`. The bridge also emits `WakesDelivered` and `WakesDropped` as it
-settles turns.
+settles turns, and `WakesDropped` with `reason=auto_closed` when it carries a close out. It
+emits `AutoCloseDeferred` (by `reason`: `turn_running`, `prompt_queued`) and
+`AutoCloseDecidedAgain` (by `reason`: `later_turn`) for a close that it does not carry
+out ([the bridge's metrics](./deploy.md#deleting-a-session-while-a-turn-runs)).
 
 ## Where it shows up
 

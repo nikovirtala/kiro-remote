@@ -22,7 +22,7 @@ function resolveName(token: string, names: Names): string {
 
 /**
  * True when the condition holds for `item` (undefined = no item). `OR` binds weaker than `AND`, as
- * in DynamoDB; there are no parentheses. Clauses: `attribute_not_exists(x)` and `attribute_exists(x)`
+ * in DynamoDB; a clause may be a parenthesised group. Clauses: `attribute_not_exists(x)` and `attribute_exists(x)`
  * (`x` may be an alias), and `name = | < | <= | > | >= :value`.
  */
 function holds(
@@ -34,11 +34,55 @@ function holds(
   if (!expr) {
     return true;
   }
-  return expr
-    .split(/\s+OR\s+/)
-    .some((conj) =>
-      conj.split(/\s+AND\s+/).every((clause) => clauseHolds(clause.trim(), item, names, values)),
-    );
+  return splitTop(expr, "OR").some((conj) =>
+    splitTop(conj, "AND").every((clause) => {
+      const c = clause.trim();
+      // A clause in parentheses is an expression of its own: `a AND (b OR c)`.
+      return isWrapped(c)
+        ? holds(c.slice(1, -1), item, names, values)
+        : clauseHolds(c, item, names, values);
+    }),
+  );
+}
+
+/** Split on a keyword that is outside every parenthesis (`attribute_exists(x)` and `IN (...)` stay whole). */
+function splitTop(expr: string, keyword: "AND" | "OR"): string[] {
+  const parts: string[] = [];
+  const re = new RegExp(`^\\s+${keyword}\\s+`);
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i];
+    if (ch === "(") {
+      depth++;
+    } else if (ch === ")") {
+      depth--;
+    } else if (depth === 0 && /\s/.test(ch ?? "")) {
+      const m = re.exec(expr.slice(i));
+      if (m) {
+        parts.push(expr.slice(start, i));
+        i += m[0].length - 1;
+        start = i + 1;
+      }
+    }
+  }
+  parts.push(expr.slice(start));
+  return parts;
+}
+
+/** Whether the whole clause is one parenthesised group, `( ... )`. */
+function isWrapped(c: string): boolean {
+  if (!c.startsWith("(") || !c.endsWith(")")) {
+    return false;
+  }
+  let depth = 0;
+  for (let i = 0; i < c.length; i++) {
+    depth += c[i] === "(" ? 1 : c[i] === ")" ? -1 : 0;
+    if (depth === 0 && i < c.length - 1) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function clauseHolds(c: string, item: Item | undefined, names: Names, values: Values): boolean {

@@ -200,14 +200,15 @@ for (const [name, make, enabled] of backends) {
         expect(await b.repo.getSession(id)).toEqual(before);
       });
 
-      test("a session that was marked and is deleted now says deleted, with the time it holds", async () => {
+      test("a session that was marked and is deleted now says already, with the time it holds", async () => {
         const id = await fresh();
         const first = await b.repo.markDeleteRequested(id);
         await b.repo.patchSession(id, { status: "deleted", activeTurnId: null });
 
         const again = await b.repo.markDeleteRequested(id);
 
-        expect(again).toEqual({ result: "deleted", deleteRequestedAt: first.deleteRequestedAt });
+        // A marked session is closed whatever else is true of it (task 1.5): the mark is told first.
+        expect(again).toEqual({ result: "already", deleteRequestedAt: first.deleteRequestedAt });
       });
 
       test("a session that is not there answers missing and is not created", async () => {
@@ -222,6 +223,312 @@ for (const [name, make, enabled] of backends) {
         const { deleteRequestedAt } = await b.repo.markDeleteRequested(id);
 
         expect((await b.repo.getSession(id))?.deleteRequestedAt).toBe(deleteRequestedAt);
+      });
+    });
+
+    describe("markDeleteRequested for an automatic close (task 1.5)", () => {
+      const close = (afterTurnId?: string) => ({ afterTurnId });
+
+      test("an idle session whose last turn is the one named is marked", async () => {
+        const id = await fresh({ status: "idle", lastTurnId: "T5" });
+
+        const mark = await b.repo.markDeleteRequested(id, close("T5"));
+
+        expect(mark.result).toBe("written");
+        expect((await b.repo.getSession(id))?.deleteRequestedAt).toBe(mark.deleteRequestedAt);
+      });
+
+      test("the conditions are part of the write, not a read before it", async () => {
+        const id = await fresh({ status: "idle", lastTurnId: "T5" });
+        const sent = b.updates().length;
+
+        await b.repo.markDeleteRequested(id, close("T5"));
+
+        const [update, ...more] = b.updates().slice(sent);
+        expect(more).toEqual([]);
+        expect(String(update?.ConditionExpression)).toMatch(/#status IN \(/);
+        expect(String(update?.ConditionExpression)).toMatch(
+          /\(attribute_not_exists\(#lastTurnId\) OR #lastTurnId = :afterTurnId\)/,
+        );
+        expect(String(update?.ConditionExpression)).toMatch(
+          /attribute_not_exists\(#deleteRequestedAt\)/,
+        );
+      });
+
+      test("a session that is not idle is refused as not_idle, with its status, and not marked", async () => {
+        for (const status of ["running", "provisioning", "awaiting_permission"] as const) {
+          const id = await fresh({ status, activeTurnId: "T5", lastTurnId: "T5" });
+
+          const mark = await b.repo.markDeleteRequested(id, close("T5"));
+
+          expect(mark).toEqual({ result: "not_idle", deleteRequestedAt: null, status });
+          expect((await b.repo.getSession(id))?.deleteRequestedAt).toBeUndefined();
+        }
+      });
+
+      test("a session that failed (no turn can run in it) may be closed", async () => {
+        const id = await fresh({ status: "failed", lastTurnId: "T5" });
+
+        expect((await b.repo.markDeleteRequested(id, close("T5"))).result).toBe("written");
+      });
+
+      test("a later turn is refused as later_turn, with the last turn, and not marked", async () => {
+        const id = await fresh({ status: "idle", lastTurnId: "T6" });
+
+        const mark = await b.repo.markDeleteRequested(id, close("T5"));
+
+        expect(mark).toEqual({ result: "later_turn", deleteRequestedAt: null, lastTurnId: "T6" });
+        expect((await b.repo.getSession(id))?.deleteRequestedAt).toBeUndefined();
+      });
+
+      test("a close that names no turn matches whatever the last turn is", async () => {
+        const withTurn = await fresh({ status: "idle", lastTurnId: "T6" });
+        const without = await fresh({ status: "idle" });
+
+        expect((await b.repo.markDeleteRequested(withTurn, close())).result).toBe("written");
+        expect((await b.repo.markDeleteRequested(without, close())).result).toBe("written");
+      });
+
+      test("a record without lastTurnId matches a close that names a turn, until a turn starts", async () => {
+        const id = await fresh({ status: "idle" });
+        const later = await fresh({ status: "idle" });
+
+        // It has not recorded a turn that began since: design 5.4.
+        expect((await b.repo.markDeleteRequested(id, close("T5"))).result).toBe("written");
+        // A turn that starts after the decision writes lastTurnId, and then it must be the named one.
+        await b.repo.patchSession(later, { status: "running", activeTurnId: "T6" });
+        await b.repo.patchSession(later, { status: "idle", activeTurnId: null });
+        expect(await b.repo.markDeleteRequested(later, close("T5"))).toEqual({
+          result: "later_turn",
+          deleteRequestedAt: null,
+          lastTurnId: "T6",
+        });
+      });
+
+      test("the reasons are told in order: marked, deleted, not idle, later turn", async () => {
+        // Marked and running and a later turn: marked.
+        const a = await fresh({ status: "running", lastTurnId: "T9" });
+        const first = await b.repo.markDeleteRequested(a);
+        expect(await b.repo.markDeleteRequested(a, close("T5"))).toEqual({
+          result: "already",
+          deleteRequestedAt: first.deleteRequestedAt,
+        });
+        // Deleted (not marked), and a later turn: deleted.
+        const d = await fresh({ status: "deleted", lastTurnId: "T9" });
+        expect((await b.repo.markDeleteRequested(d, close("T5"))).result).toBe("deleted");
+        // Running, and a later turn: not idle.
+        const r = await fresh({ status: "running", lastTurnId: "T9" });
+        expect((await b.repo.markDeleteRequested(r, close("T5"))).result).toBe("not_idle");
+        // Idle and a later turn: later turn.
+        const l = await fresh({ status: "idle", lastTurnId: "T9" });
+        expect((await b.repo.markDeleteRequested(l, close("T5"))).result).toBe("later_turn");
+        // A session that is not there.
+        expect((await b.repo.markDeleteRequested("SNOSUCH", close("T5"))).result).toBe("missing");
+      });
+
+      test("a call without conditions marks a running session, as before", async () => {
+        const id = await fresh({ status: "running", activeTurnId: "T5", lastTurnId: "T5" });
+
+        expect((await b.repo.markDeleteRequested(id)).result).toBe("written");
+      });
+
+      test("a turn that starts just before the write is seen by it, and one after it is refused", async () => {
+        const id = await fresh({ status: "idle", lastTurnId: "T5" });
+        // A prompt starts T6 between the caller's look and the mark's write.
+        b.client.interleave(
+          (n, input) =>
+            n === "UpdateCommand" &&
+            (input.ExpressionAttributeValues as Record<string, unknown>)[":at"] !== undefined,
+          async () => {
+            await b.repo.patchSession(id, { status: "running", activeTurnId: "T6" });
+          },
+        );
+
+        const mark = await b.repo.markDeleteRequested(id, close("T5"));
+
+        expect(mark.result).toBe("not_idle");
+        expect((await b.repo.getSession(id))?.deleteRequestedAt).toBeUndefined();
+        // And once marked, no turn starts.
+        const marked = await fresh({ status: "idle", lastTurnId: "T5" });
+        await b.repo.markDeleteRequested(marked, close("T5"));
+        expect(
+          (await b.repo.patchSession(marked, { status: "running", activeTurnId: "T6" })).result,
+        ).toBe("deleting");
+      });
+
+      test("a refusal whose reason is gone when it is looked for is written again", async () => {
+        const id = await fresh({ status: "running", activeTurnId: "T5", lastTurnId: "T5" });
+        // The turn ends between the refused write and the read that tells why.
+        let reads = 0;
+        b.client.interleave(
+          (n, input) =>
+            n === "GetCommand" && (input.Key as { SK?: string }).SK === "META" && ++reads === 1,
+          async () => {
+            await b.repo.patchSession(id, { status: "idle", activeTurnId: null });
+          },
+        );
+
+        const mark = await b.repo.markDeleteRequested(id, close("T5"));
+
+        expect(mark.result).toBe("written");
+      });
+
+      test("a refusal whose reason is gone is written again also for a record without lastTurnId", async () => {
+        const id = await fresh({ status: "running", activeTurnId: "T5" });
+        let reads = 0;
+        b.client.interleave(
+          (n, input) =>
+            n === "GetCommand" && (input.Key as { SK?: string }).SK === "META" && ++reads === 1,
+          async () => {
+            await b.repo.patchSession(id, { status: "idle", activeTurnId: null });
+          },
+        );
+
+        // `lastTurnId` is not on the record, so it matches whatever turn is named.
+        expect((await b.repo.markDeleteRequested(id, close("T5"))).result).toBe("written");
+      });
+
+      test("an error is thrown, not answered as a refusal, and the session is not marked", async () => {
+        const id = await fresh({ status: "idle", lastTurnId: "T5" });
+        b.client.interleave(
+          (n, input) =>
+            n === "UpdateCommand" &&
+            (input.ExpressionAttributeValues as Record<string, unknown>)[":at"] !== undefined,
+          () => {
+            throw new Error("the table is not answering");
+          },
+        );
+
+        await expect(b.repo.markDeleteRequested(id, close("T5"))).rejects.toThrow("not answering");
+        expect((await b.repo.getSession(id))?.deleteRequestedAt).toBeUndefined();
+      });
+    });
+
+    describe("markCloseOwed (task 1.5)", () => {
+      test("sets the flag on the item, without a version check and without touching the version", async () => {
+        const id = await fresh({ status: "running", activeTurnId: "T5", version: 7 });
+
+        const owed = await b.repo.markCloseOwed(id, { whileStatus: "running" });
+
+        expect(owed).toBe("written");
+        expect(await b.repo.getSession(id)).toMatchObject({ closeAfterQueue: true, version: 7 });
+      });
+
+      test("a marked session is told, and nothing is written", async () => {
+        const id = await fresh({ status: "running", activeTurnId: "T5" });
+        await b.repo.markDeleteRequested(id);
+
+        expect(await b.repo.markCloseOwed(id, { whileStatus: "running" })).toBe("marked");
+        expect(await b.repo.markCloseOwed(id)).toBe("marked");
+        expect((await b.repo.getSession(id))?.closeAfterQueue).toBeUndefined();
+      });
+
+      test("the mark is seen when it lands after the caller's look, because it is a condition", async () => {
+        const id = await fresh({ status: "running", activeTurnId: "T5" });
+        b.client.interleave(
+          (n, input) =>
+            n === "UpdateCommand" &&
+            (input.ExpressionAttributeValues as Record<string, unknown>)[":owed"] === true,
+          async () => {
+            await b.repo.markDeleteRequested(id);
+          },
+        );
+
+        expect(await b.repo.markCloseOwed(id, { whileStatus: "running" })).toBe("marked");
+        expect((await b.repo.getSession(id))?.closeAfterQueue).toBeUndefined();
+      });
+
+      test("a session that is no longer in the status the caller saw is told as moved", async () => {
+        const id = await fresh({ status: "idle", lastTurnId: "T5" });
+
+        expect(await b.repo.markCloseOwed(id, { whileStatus: "running" })).toBe("moved");
+        expect((await b.repo.getSession(id))?.closeAfterQueue).toBeUndefined();
+      });
+
+      test("the turn the close was decided after is written with the flag, and a second close keeps the first", async () => {
+        const id = await fresh({ status: "running", activeTurnId: "T7" });
+        const sent = b.updates().length;
+
+        expect(await b.repo.markCloseOwed(id, { whileStatus: "running", sinceTurnId: "T5" })).toBe(
+          "written",
+        );
+        // One write holds both.
+        expect(b.updates().slice(sent)).toHaveLength(1);
+        expect(await b.repo.getSession(id)).toMatchObject({
+          closeAfterQueue: true,
+          closeAfterTurnId: "T5",
+        });
+
+        expect(await b.repo.markCloseOwed(id, { whileStatus: "running", sinceTurnId: "T6" })).toBe(
+          "written",
+        );
+        expect((await b.repo.getSession(id))?.closeAfterTurnId).toBe("T5");
+      });
+
+      test("a flag without a turn (from before) gets the turn of the next close", async () => {
+        const id = await fresh({ status: "running", activeTurnId: "T7", closeAfterQueue: true });
+
+        await b.repo.markCloseOwed(id, { sinceTurnId: "T6" });
+
+        expect((await b.repo.getSession(id))?.closeAfterTurnId).toBe("T6");
+      });
+
+      test("takeOwedClose clears the flag and the turn together, and says what they held", async () => {
+        const id = await fresh({
+          status: "idle",
+          closeAfterQueue: true,
+          closeAfterTurnId: "T5",
+          version: 3,
+        });
+
+        expect(await b.repo.takeOwedClose(id)).toEqual({
+          result: "written",
+          wasOwed: true,
+          sinceTurnId: "T5",
+        });
+        const after = await b.repo.getSession(id);
+        expect(after?.closeAfterQueue).toBe(false);
+        expect(after).not.toHaveProperty("closeAfterTurnId");
+        expect(after?.version).toBe(3);
+        // Taken once: the second finds nothing owed.
+        expect(await b.repo.takeOwedClose(id)).toEqual({ result: "written", wasOwed: false });
+      });
+
+      test("takeOwedClose of a flag from before has no turn, of a deleted session and of a missing one refuses", async () => {
+        const old = await fresh({ status: "idle", closeAfterQueue: true });
+        const deleted = await fresh({ status: "deleted", closeAfterQueue: true });
+
+        expect(await b.repo.takeOwedClose(old)).toEqual({ result: "written", wasOwed: true });
+        expect(await b.repo.takeOwedClose(deleted)).toEqual({ result: "deleted", wasOwed: false });
+        expect((await b.repo.getSession(deleted))?.closeAfterQueue).toBe(true);
+        expect(await b.repo.takeOwedClose("SNOSUCH")).toEqual({
+          result: "missing",
+          wasOwed: false,
+        });
+        expect(await b.repo.getSession("SNOSUCH")).toBeNull();
+      });
+
+      test("no patch carries the turn: the repository writes it itself", async () => {
+        const id = await fresh({ status: "idle" });
+
+        // @ts-expect-error by type
+        await expect(b.repo.patchSession(id, { closeAfterTurnId: "T5" })).rejects.toThrow(
+          /closeAfterTurnId/,
+        );
+      });
+
+      test("a deleted session and a missing one take nothing", async () => {
+        const id = await fresh({ status: "deleted" });
+
+        expect(await b.repo.markCloseOwed(id)).toBe("deleted");
+        expect(await b.repo.markCloseOwed("SNOSUCH")).toBe("missing");
+        expect(await b.repo.getSession("SNOSUCH")).toBeNull();
+      });
+
+      test("without a status to wait for, a session in any status takes it", async () => {
+        const id = await fresh({ status: "idle" });
+
+        expect(await b.repo.markCloseOwed(id)).toBe("written");
       });
     });
 

@@ -150,7 +150,9 @@ so a delete and the turn's own end in the same second leave `completed` (`true`)
 `DELETE /v1/sessions/{id}` first fails each queued prompt (`session_deleted`),
 then queues the delete. A session with queued prompts is never deleted or
 closed automatically: an automatic close (`GITHUB_AUTO_CLOSE_ON_MERGE`) waits until
-the queue is empty and is then decided again.
+the queue is empty and is then decided again. It also waits while a turn runs, and is
+decided again when a later turn has ended
+([how](./github.md#a-close-is-carried-out-for-the-turn-it-was-decided-after)).
 
 `GET /v1/capabilities` answers `server` next to `capabilities`, the server's own
 facts (not part of `CONFIG#CAPS`): `{ github: { enabled, autoCloseOnMerge } }`.

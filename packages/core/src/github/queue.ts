@@ -29,6 +29,12 @@ export interface HarvestMessage {
    * otherwise drains its inbox (the bridge skipped the drain).
    */
   autoClose?: boolean;
+  /**
+   * With `autoClose`, when the bridge asks for a close to be decided again: the turn the close was
+   * decided after. The harvest then takes every turn that began after that turn, not only `turnId`,
+   * so a turn in between whose own harvest is late is linked before the decision (design 5.4).
+   */
+  sinceTurnId?: string;
 }
 
 /** Drain a session's inbox (sent delayed, when a debounced item becomes due). */
@@ -87,7 +93,8 @@ export function isGithubQueueMessage(value: unknown): value is GithubQueueMessag
       return (
         typeof v.sessionId === "string" &&
         typeof v.turnId === "string" &&
-        typeof v.afterSeq === "number"
+        typeof v.afterSeq === "number" &&
+        (v.sinceTurnId === undefined || typeof v.sinceTurnId === "string")
       );
     case "drain":
       return typeof v.sessionId === "string";

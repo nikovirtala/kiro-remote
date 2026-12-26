@@ -496,6 +496,28 @@ Its metric is `TimeToDeleted`, in milliseconds: the time from the mark to the
 write that made the session `deleted`. A session that was deleted without a mark
 counts nowhere.
 
+An automatic close (a delete command with source `webhook`) is not a caller's
+delete and does not end a turn. It names the turn it was decided after
+(`afterTurnId`, the turn of the message that asked for the decision), and the bridge writes the mark for it only when the session is
+`idle`, that turn is still the last one and no prompt is queued; the first two are
+conditions of the write itself. [How the close behaves](./github.md#a-close-is-carried-out-for-the-turn-it-was-decided-after)
+is described with the GitHub feature. What the bridge logs and counts:
+
+| Log line                                                                         | Metric (`KiroRemote`, service `kiro-remote-bridge`)                                                                                                             | When                                                                                                                                                                          |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto_close_carried_out` (`sessionId`, `afterTurnId`, `mark`)                    | `TimeToDeleted` when the mark was written by this close; `WakesDropped` with `reason=auto_closed` (`session_deleted` for a wake a drain dropped after the mark) | The mark was written (`mark: written`) or found (`already`, `deleted`, `missing`), and the close is a delete from then on                                                     |
+| `auto_close_deferred_turn` (`sessionId`, `reason`, `status`)                     | `AutoCloseDeferred` with `reason=turn_running`                                                                                                                  | A turn runs, followed or detached. `closeAfterQueue` is written while the session is still in that status                                                                     |
+| `auto_close_deferred_queue` (`sessionId`, `reason`)                              | `AutoCloseDeferred` with `reason=prompt_queued`                                                                                                                 | A prompt is queued                                                                                                                                                            |
+| `auto_close_decided_again` (`sessionId`, `reason`, `decidedAfter`, `lastTurnId`) | `AutoCloseDecidedAgain` with `reason=later_turn`                                                                                                                | A later turn has run and ended: the bridge asks the GitHub consumer for the decision again, for `lastTurnId`, harvesting every turn since the one the close was decided after |
+| `auto_close_not_asked_again`                                                     | none                                                                                                                                                            | The decision could not be asked for again because the bridge has no GitHub queue; the session stays                                                                           |
+| `auto_close_not_deferred_mark_found`                                             | none                                                                                                                                                            | A put-off found the mark on the item it wrote over, so the delete went on                                                                                                     |
+
+A close is put off or decided again a few times for one session at most (once for
+each turn that started in between). An `AutoCloseDeferred` that is not followed by
+a close or an `AutoCloseSkipped` after the turn ends means a flag that nobody read:
+look at `closeAfterQueue` (and `closeAfterTurnId`, the turn the close was decided after) on the session. An error of the mark's write fails the
+command, which the queue delivers again (`command_dispatch_error`).
+
 [The design](./design/delete-during-a-turn.md) has the reasons and the other
 cases, and [ADR tdqj4fjt](./adr/decisions/tdqj4fjt-mark-an-accepted-delete-beside-the-status-and-send-its.md) the decision.
 

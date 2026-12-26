@@ -81,6 +81,14 @@ export interface DeleteCommand extends CommandBase {
    * session's waits). Absent on commands queued before this field existed: read as `rest`.
    */
   source?: FeedSource;
+  /**
+   * An automatic close (source `webhook`) only: the turn it was decided after, the session's
+   * `lastTurnId` when the GitHub consumer read it (design 5.4, DL-15). The bridge carries the close
+   * out only while that is still the session's last turn, and otherwise puts it off or asks for the
+   * decision again. Absent on a close that was queued before this field existed and on one decided
+   * for a record without `lastTurnId`: both count as matching. A caller's delete never has it.
+   */
+  afterTurnId?: string;
 }
 
 export interface AdoptCommand extends CommandBase {

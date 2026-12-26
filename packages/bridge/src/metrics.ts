@@ -38,6 +38,8 @@ export const METRIC_NAMES = [
   "SessionsDeletedExternally",
   "SessionsReconciled",
   "TimeToDeleted",
+  "AutoCloseDeferred",
+  "AutoCloseDecidedAgain",
 ] as const;
 
 export type MetricName = (typeof METRIC_NAMES)[number];
@@ -76,6 +78,8 @@ const UNIT_FOR: Record<MetricName, MetricUnit> = {
   SessionsDeletedExternally: "Count",
   SessionsReconciled: "Count",
   TimeToDeleted: "Milliseconds",
+  AutoCloseDeferred: "Count",
+  AutoCloseDecidedAgain: "Count",
 };
 
 /** Thin recorder over a {@link MetricSink} that fills in the canonical unit. */
