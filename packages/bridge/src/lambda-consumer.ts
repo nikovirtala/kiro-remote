@@ -769,6 +769,15 @@ export class LambdaConsumer {
             await this.finishedAfterDelete(rt, turnId, { started: false });
             return;
           }
+          if (result === "deleting") {
+            // A delete was accepted while the sandbox started, and the write that starts the turn
+            // was refused with the Kiro id in it, so nothing names that Kiro session. Until a
+            // launch stores the id alone (task 1.3), it is removed here, as for `deleted`, and no
+            // turn starts. The queued prompt of the launch is left for the delete command to fail.
+            await this.deleteOrphanRemote(engine, id, kiroSessionId);
+            await this.stopForDeleting(rt, turnId);
+            return;
+          }
         }
         this.metrics.count("SessionsLaunched");
         this.metrics.count("LaunchPath", 1, { path: "engine" });
@@ -1014,6 +1023,12 @@ export class LambdaConsumer {
     const tid = turnId ?? ulid();
     const begun = await this.cloud.beginResume(rt, id, turnId, tid);
     if (begun === "duplicate") {
+      return;
+    }
+    if (begun === "deleting") {
+      // A delete was accepted: the repository refused the write that starts the turn. The turn does
+      // not start; the delete command behind this one ends the session.
+      await this.stopForDeleting(rt, tid, trigger);
       return;
     }
     if (
@@ -1757,6 +1772,27 @@ export class LambdaConsumer {
       );
     }
     await this.endInterruptedTurn(rt, item);
+  }
+
+  /**
+   * A turn was about to start and the repository refused it because a delete was accepted for the
+   * session (`deleting`). The turn does not start, and nothing is closed or failed here: the delete
+   * command is on its way and does that (it fails the queued prompts, ends the turn the row names,
+   * drops the pending wakes and closes the record). What is left to do is to leave nothing behind
+   * that the delete would not find: the runtime is forgotten (the delete reads the row afresh),
+   * and a wake's inbox items, claimed for this turn, go back to pending, where the delete drops
+   * them. No drain is asked for. The real behaviour of the bridge comes with tasks 1.2 and 1.3.
+   */
+  private async stopForDeleting(
+    rt: SessionRuntime,
+    turnId: string,
+    trigger?: TurnTrigger,
+  ): Promise<void> {
+    this.logger.info("turn_not_started_session_deleting", { sessionId: rt.id, turnId });
+    this.forget(rt.id, rt.kiroSessionId);
+    if (trigger?.inboxIds && trigger.inboxIds.length > 0) {
+      await this.repo.releaseInbox(rt.id, trigger.inboxIds, turnId);
+    }
   }
 
   /** {@link TurnSettler.settled}, and the late finish when the session turns out deleted. */

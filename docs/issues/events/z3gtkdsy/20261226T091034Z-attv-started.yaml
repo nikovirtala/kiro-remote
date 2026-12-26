@@ -1,0 +1,14 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARSVFJCNSA1QMK7RCT0ATTV
+subject: z3gtkdsy
+type: started
+at: 2026-12-26T09:10:34Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data: {}

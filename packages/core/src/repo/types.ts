@@ -53,6 +53,23 @@ export interface SessionMetaItem {
    * get to it. Never shown to clients: a deleted session's `activeTurnId` is null.
    */
   deletedTurnId?: string;
+  /**
+   * When a delete was accepted for the session (ISO-8601), beside the status, which goes on telling
+   * what the session does (ADR tdqj4fjt). Written once, by {@link Repository.markDeleteRequested}
+   * and by nothing else: no patch carries it, a second write leaves the first time, a deleted
+   * session refuses it, and nothing changes or clears it. A write that gives a marked session an
+   * `activeTurnId` is refused (`deleting`), so no turn starts after the mark. Not shown to clients
+   * in this version. Absent: no delete was accepted, which is every record from before it existed.
+   */
+  deleteRequestedAt?: string;
+  /**
+   * The turn the session last started: the repository sets it in the same write that gives
+   * `activeTurnId` a value (a launch's, a prompt's or a wake's turn), so no caller can forget it,
+   * and nothing clears it, so it stays when the turn ends. A later automatic close names the turn
+   * it was decided after and is carried out only while that is still this one. Not shown to
+   * clients. Absent on a record from before it existed, and on a session that never started a turn.
+   */
+  lastTurnId?: string;
 }
 
 /**

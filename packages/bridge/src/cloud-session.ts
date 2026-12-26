@@ -194,6 +194,9 @@ export class CloudSession {
    * Persist the runtime's current session status to the durable row. Says what the write did
    * ({@link SessionWrite}): `deleted` means the session was deleted since this worker read it, so
    * nothing was written and the worker must stop (the runtime then reads `deleted` too).
+   * `deleting` means a delete was accepted and the write gave the session an active turn, so
+   * nothing was written and no turn may start; the runtime is left as it is, for the caller to
+   * forget. A write that clears `activeTurnId` is never answered `deleting`.
    */
   async persistSessionStatus(rt: SessionRuntime): Promise<SessionWrite> {
     // Retries on a version conflict: a manual prompt or a wake drain bumps META
@@ -277,15 +280,17 @@ export class CloudSession {
    * Begin a follow-up cloud turn on the runtime: dedupe a redelivered turn id,
    * record the turn id, set the turn id/timing, and drive idle -> running +
    * persist. Returns `duplicate` when the turn is an idempotent no-op, `deleted`
-   * when the session was deleted since the caller read it (nothing began), and
-   * `begun` once the turn has begun (the caller then runs it on the engine).
+   * when the session was deleted since the caller read it (nothing began), `deleting` when a
+   * delete was accepted for it (the repository refuses a turn in a marked session; nothing began
+   * either, and the delete command is what ends the session), and `begun` once the turn has
+   * begun (the caller then runs it on the engine).
    */
   async beginResume(
     rt: SessionRuntime,
     id: string,
     turnId: string | undefined,
     tid: string,
-  ): Promise<"begun" | "duplicate" | "deleted"> {
+  ): Promise<"begun" | "duplicate" | "deleted" | "deleting"> {
     // Idempotency: a redelivered `prompt` command (SQS at-least-once, or a
     // visibility-timeout redelivery) must NOT start a second turn. When a turn
     // id is supplied (the command carries one) and we have already accepted it,
@@ -301,7 +306,21 @@ export class CloudSession {
     rt.activeTurnId = tid;
     rt.turnStartedAt = this.now();
     this.applyMachine(rt, { kind: "prompt.sent" });
-    return (await this.persistSessionStatus(rt)) === "deleted" ? "deleted" : "begun";
+    const written = await this.persistSessionStatus(rt);
+    switch (written) {
+      case "written":
+      case "missing": // As before the mark: a row that is gone is not a refusal.
+        return "begun";
+      case "deleted":
+        return "deleted";
+      case "deleting":
+        return "deleting";
+      default: {
+        // A new answer of the repository fails to compile here: read it before a turn begins.
+        const unhandled: never = written;
+        return unhandled;
+      }
+    }
   }
 
   /* ------------------------------ idempotency ------------------------------ */

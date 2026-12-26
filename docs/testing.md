@@ -209,6 +209,25 @@ KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-
 KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test deleted-emulator
 ```
 
+`packages/core/test/delete-mark.test.ts` and `packages/bridge/test/mark-turns.test.ts` cover the
+mark of an accepted delete (`deleteRequestedAt`, [design](./design/delete-during-a-turn.md), ADR
+`tdqj4fjt`) and the session's last turn (`lastTurnId`) the same way, on the in-memory fake and on
+the emulator. The first: the mark written once and left alone by a second write, refused on a
+deleted session and on one that is not there, a write that gives a marked session an `activeTurnId`
+answering `deleting` (also when the mark lands between the read and the write), the writes that
+pass (one that clears the field, the Kiro id alone, a status), the mark and a status write landing
+together in both orders, `lastTurnId` written with every `activeTurnId` and kept when the turn ends,
+and a patch that carries either field. The second runs the consumer: `lastTurnId` after a launch's,
+a prompt's and a wake's turn, and a launch, a prompt and a wake that are stopped by the mark without
+closing or failing anything. `packages/api/test/mark-hidden.test.ts` and
+`packages/mcp/test/mark-hidden.test.ts` hold that neither field shows in any REST or MCP answer.
+The two emulator files last ran on **AWS Emulator 1.0.1397 (2026.12.26)**, from `LTS/latest`:
+
+```bash
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-core test delete-mark
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test mark-turns
+```
+
 The tests create and delete their own table and refuse to run unless
 `AWS_ENDPOINT_URL` is a loopback address, so they cannot reach real AWS.
 

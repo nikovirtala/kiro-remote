@@ -22,8 +22,8 @@ function resolveName(token: string, names: Names): string {
 
 /**
  * True when the condition holds for `item` (undefined = no item). `OR` binds weaker than `AND`, as
- * in DynamoDB; there are no parentheses. Clauses: `attribute_not_exists(x)`, `attribute_exists(x)`,
- * and `name = | < | <= | > | >= :value`.
+ * in DynamoDB; there are no parentheses. Clauses: `attribute_not_exists(x)` and `attribute_exists(x)`
+ * (`x` may be an alias), and `name = | < | <= | > | >= :value`.
  */
 function holds(
   expr: string | undefined,
@@ -42,13 +42,15 @@ function holds(
 }
 
 function clauseHolds(c: string, item: Item | undefined, names: Names, values: Values): boolean {
-  let m = /^attribute_not_exists\((\w+)\)$/.exec(c);
+  // The attribute may be an alias (`#name`), as DynamoDB allows. A missing attribute, and a missing
+  // item, satisfy attribute_not_exists, as in DynamoDB.
+  let m = /^attribute_not_exists\(([#\w]+)\)$/.exec(c);
   if (m) {
-    return item === undefined || item[m[1]] === undefined;
+    return item === undefined || item[resolveName(m[1], names)] === undefined;
   }
-  m = /^attribute_exists\((\w+)\)$/.exec(c);
+  m = /^attribute_exists\(([#\w]+)\)$/.exec(c);
   if (m) {
-    return item !== undefined && item[m[1]] !== undefined;
+    return item !== undefined && item[resolveName(m[1], names)] !== undefined;
   }
   m = /^([#\w]+)\s*(=|<=|>=|<|>)\s*(:\w+)$/.exec(c);
   if (m) {
