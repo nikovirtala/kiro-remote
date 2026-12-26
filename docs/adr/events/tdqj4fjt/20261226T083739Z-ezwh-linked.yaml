@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARQZ64QQFSZTMNBTGHHEZWH
+subject: tdqj4fjt
+type: linked
+at: 2026-12-26T08:37:39Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  to: sfnv3ncg
+  rel: relates-to

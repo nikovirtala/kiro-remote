@@ -1,0 +1,24 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARR414STAMNSDWCG7BX52DV
+subject: 25z69sk5
+type: scoped
+at: 2026-12-26T08:40:17Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  set:
+    - packages/api/src/mcp-seam.ts
+    - packages/bridge/src/cloud-session.ts
+    - packages/bridge/src/kiro-keys.ts
+    - packages/bridge/src/lambda-consumer.ts
+    - packages/cdk/src/construct.ts
+    - packages/core/src/repo/repository.ts
+    - packages/core/src/repo/types.ts
+    - packages/core/src/schemas/index.ts
+    - packages/core/src/service/index.ts

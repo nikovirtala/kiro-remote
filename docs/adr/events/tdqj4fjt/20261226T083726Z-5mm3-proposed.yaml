@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MARQYSHSN45V8T9DVHAE5MM3
+subject: tdqj4fjt
+type: proposed
+at: 2026-12-26T08:37:26Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Mark an accepted delete beside the status, and send its command first
+  template: nygard
+  template_version: 1

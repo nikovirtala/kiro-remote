@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MARQZW3M1A7K4GRARWDWJM2V
+subject: gj7vt2te
+type: closed
+at: 2026-12-26T08:38:01Z
+actor:
+  kind: agent
+  name: claude
+  email: null
+  agent: claude
+  on_behalf_of: niko.virtala@hey.com
+reason: The design docs/design/delete-during-a-turn.md answers each point in the notes of jntc4zjb. A fresh reader reviewed it in four readings, the last one of the whole text's open parts, and it was accepted with the merge of pull request 70. Its decisions are tdqj4fjt and 25z69sk5.
+data:
+  resolution: done
