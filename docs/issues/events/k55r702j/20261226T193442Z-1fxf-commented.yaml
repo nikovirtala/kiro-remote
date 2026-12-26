@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MASXJ9HCWG4EEQHEKNRS1FXF
+subject: k55r702j
+type: commented
+at: 2026-12-26T19:34:42Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: "A second case, found in the review of the pull request of task 1.3: the first write after `session/new` throws while the worker lives. The id is lost when the write was not applied (nothing names the Kiro session), and the worker, which still holds the id, could delete that Kiro session itself, as the launch of task 1.3 does when the write of the id alone fails after a refusal for the mark. The same catch is missing around the first write of an unmarked launch (`patchSession` in `LambdaConsumer.launch`): the error leaves the handler, the message is delivered again, and `session/new` runs a second time."

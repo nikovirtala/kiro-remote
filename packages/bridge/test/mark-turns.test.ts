@@ -357,8 +357,10 @@ for (const [name, make, enabled] of backends) {
         expect(
           events.filter((e) => e.type === "turn.completed" || e.type === "turn.failed"),
         ).toEqual([]);
-        // The Kiro session that nothing names is removed, as for a launch that finds `deleted`.
-        expect(echoed(w.logLines, "fakeAgentDeleteParams")).toHaveLength(1);
+        // The Kiro session is named by the row (the id is written alone, task 1.3), and not deleted
+        // here: the delete command behind this one does that.
+        expect(s?.kiroSessionId).toBeTruthy();
+        expect(echoed(w.logLines, "fakeAgentDeleteParams")).toHaveLength(0);
         expectStoppedQuietly(w, sent);
       });
 

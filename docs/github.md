@@ -58,8 +58,9 @@ flowchart TD
   prompt turn and marks them `delivered` with the turn id. It takes an
   optimistic lock on the session's META row, and `sendPrompt` bumps the same
   version, so a manual prompt that lands first wins and the drain runs again
-  after that turn. Items for a `failed` or `deleted` session are dropped, with
-  the reason recorded (`dropReason`).
+  after that turn. Items for a `failed` or `deleted` session, and for one that is
+  being deleted (it carries the delete mark), are dropped, with the reason recorded
+  (`dropReason`: `session_failed` or `session_deleted`).
 - A wake turn is launch-class: if you already have `MAX_CLOUD_SESSIONS` (10)
   _other_ sessions running, the items stay pending and the next drain retries.
 
@@ -70,8 +71,8 @@ stateDiagram-v2
     [*] --> pending: route() writes a wake item
     pending --> pending: session busy, item not due yet (checks debounce), or session limit reached
     pending --> delivered: drainInbox folds it into one prompt turn
-    delivered --> pending: released, because the enqueue failed or the bridge found the session busy
-    pending --> dropped: session failed, deleted or missing
+    delivered --> pending: released, because the enqueue failed, the bridge found the session busy, or a delete was accepted before the turn started
+    pending --> dropped: session failed, deleted, being deleted or missing
     delivered --> [*]
     dropped --> [*]
 ```
@@ -583,7 +584,7 @@ and ordered. Read it with a cursor:
 | `wake.queued`        | `annotation` | A wake was written to the session's inbox, or folded into a pending one (`merged: true`). `{ itemId, kind, cause, merged }`.                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `wake.delivered`     | `annotation` | The wake was sent to the session as a prompt turn. `{ itemId, kind, cause, turnId }`.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `wake.released`      | `annotation` | The turn did not start, the wake is pending again. Same payload as delivered.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `wake.dropped`       | `annotation` | The wake was not sent (session failed or deleted, auto-closed). `{ itemId, kind, cause, reason }`.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `wake.dropped`       | `annotation` | The wake was not sent (session failed, deleted or being deleted, auto-closed). `{ itemId, kind, cause, reason }`.                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 `cause` is why the session was woken: `linked_pr_event` (its own PR merged, closed,
 was reviewed or commented on, or failed checks), `conflict` (its PR no longer merges

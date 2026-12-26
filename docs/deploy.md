@@ -468,6 +468,24 @@ the mark stops the same way (the same log line, with `stoppedIn: "catch_up"`),
 and a marked session is never handed to a catch-up. A read that fails counts as "no mark" and is logged once for the turn
 (`mark_read_failed`).
 
+Nothing starts in a marked session. The worker reads the mark three more times before a turn is
+running: before `session/new`, before `session/load` and right before it sends the prompt to
+Kiro (only code that does not wait stands between the last read and the prompt). When one finds it,
+the turn does not start, and the worker logs `turn_not_started_session_deleting` with the step
+(`at`: `session_new`, `session_load` or `prompt`; `turn_write` when the repository refused the write
+that gives the session its turn, `session_new_write` for a launch whose first write was refused).
+A read that fails is logged as `mark_read_failed` with the step, and the work goes on. A stopped wake turn puts its claimed items back to `pending`; when that fails at `session_load` or `prompt` it is logged as `wake_release_failed` (session, turn, step, error) and the item stays `delivered`, since the turn is recorded and the delete command ends it. A Kiro session that the worker deletes itself is logged as `orphan_kiro_session_deleted`, with its id; when the write of the id alone was the cause, `launch_kiro_id_not_stored` comes before it, with the answer of the write (`failed`, `deleted` or `missing`). A launch that finds its session deleted logs `orphan_kiro_session_deleted` without it. A delete that
+lands after the last read is seen by the 2-second read of a followed turn.
+What a stop leaves for the delete command: before `session/new` the session has no Kiro id and no
+turn row; the launch's prompt stays on the queue as `delivered` and the delete fails it. When the
+mark lands while `session/new` runs, the write that gives the session its first turn is refused, the
+Kiro id is written alone (`launch_kiro_id_kept_for_delete`) and the delete command deletes that Kiro
+session; when that write fails as well (`launch_kiro_id_write_failed`) or the session is deleted
+already, the worker deletes the Kiro session itself. After the turn was stored, the turn row stays
+`running` and the delete command ends it as `failed` with `session_deleted`. The drains of the
+prompt queue and of the wake inbox treat a marked session as a deleted one: queued prompts fail
+with `session_deleted`, and wakes are dropped with the reason `session_deleted`.
+
 The bridge writes the mark itself when it takes a caller's delete and the mark
 is missing, before it calls Kiro. A delete that finds the mark is never put off,
 whatever its source, and a delete delivered twice writes no second mark. When
