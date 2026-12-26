@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* Delivery board template from the plan-work skill. Reads plans.json, or <plan>.json with ?plan=<name>, beside it,
-   written by build-board.mjs. Wisteria Lily: day-lily cream ground, deep teal ink, wisteria purple accent.
+/* Delivery board template from the plan-work skill. Reads plans.json, or <plan>.json with ?plan=<name>, from
+   build-board.mjs, which serves this page and builds the data for each request. Wisteria Lily: day-lily cream ground, deep teal ink, wisteria purple accent.
    Layout: summary first (progress, the current gate, what needs attention), then
    the roadmap as one lane per phase ending in its gate, or the same tasks as a board. */
 :root {
@@ -462,7 +462,7 @@ function renderIndex(idx) {
     ${idx.plans.length ? "" : `<div class="empty">No plans yet.</div>`}
   </div>`;
   document.getElementById("foot").innerHTML =
-    `<span>Generated from the issue log and the repository's pull requests by <code>build-board.mjs</code>; never edit the JSON by hand.</span>`;
+    `<span>Built from the issue log and the repository's pull requests when the page was loaded. Reload it for fresh data.</span>`;
 }
 
 (plan ? load(`${encodeURIComponent(plan)}.json`).then(d => {
@@ -474,11 +474,11 @@ function renderIndex(idx) {
   window.addEventListener("hashchange", route);
   document.getElementById("foot").innerHTML =
     `<span>This board is generated from the issue log, the source of truth, and the repository's pull requests. A task is done when its issue is closed as done; one with a merged pull request whose issue is still open shows as "Merged, not marked".</span>
-     <span>It is rebuilt by <code>build-board.mjs</code>; never edit the JSON by hand.</span>`;
+     <span>It is built when the page is loaded. Reload it for fresh data.</span>`;
 }) : load("plans.json").then(renderIndex)).catch(err => {
   const fix = location.protocol === "file:"
-    ? `The page was opened as a file, and browsers won't load its data that way. Open it with a local static server: run <code>npx serve docs/delivery</code> and go to <code>/index.html${esc(location.search)}</code>.`
-    : "Reload the page; if it persists, rebuild it with build-board.mjs.";
+    ? `The page was opened as a file, and its data is built by <code>build-board.mjs</code>. Run the repository's board command, which serves the page and opens it.`
+    : "Reload the page. If it persists, look at what the board command printed, or start it again.";
   document.getElementById("view").innerHTML = `<div class="err">The board's data didn't load (${esc(err.message)}). ${fix}</div>`;
 });
 </script>
