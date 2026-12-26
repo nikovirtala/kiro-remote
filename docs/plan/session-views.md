@@ -48,10 +48,11 @@ What needs a person: opening the view in Claude for gates 1, 2 and 3, and accept
 - **A task starts when what it reads exists,** whatever its phase. `issues ready` gives the order. Parallel tasks each get a session and a branch from `main`. Pull requests are never stacked. Branches are named `session-views/<id>-<slug>`, and pull requests `<type>(session-views/<id>): …`.
 - **What runs side by side agrees on the data first.** The shape of `kiro_view_activity` in section 5.3 of the design is what 1.1, 1.2 and 2.5 are built against.
 - **One task, one prompt,** written with the `coding-agent-feature-prompts` skill as a feature already chosen. It names the task, the requirements (`SV-n`), the Done when and the section of the design.
-- **The pull request shows the evidence** that its Done when asks for, and closes the task's issue in the same change, with a reason that says how each condition was met. The board's data is rebuilt after the merge, in one change for all that merged, because pull requests that run side by side would conflict in it.
+- **The pull request shows the evidence** that its Done when asks for, and closes the task's issue in the same change, with a reason that says how each condition was met. The delivery board is built from the issues when someone looks, so no change rebuilds it.
+- **No pull request only for the records.** What changes in the issues travels with work: a task's close and the follow-ups its author or reviewer finds go in the task's own pull request. A gate that can only be checked after the deploy is closed in the plan's next pull request, and so is what someone notices in use. Only when no more work is coming do the last closes get one of their own.
 - **There is no CI on pull requests here,** and a failing check on `main` stops every deploy. Each pull request runs `pnpm check` in full, rebased on `main`, before it is merged.
 - **A gate is checked, not assumed.** When the last task of a phase merges, check the gate and close the phase with the evidence, or open the task that is missing.
 
 ## Board
 
-The delivery board in `docs/delivery/` is never served: rebuild its data with `pnpm board` after closing tasks, commit it with them, and open it locally with any static server (`npx serve docs/delivery`, then `/index.html?plan=session-views`).
+The delivery board in `docs/delivery/` is built from the issues and the pull requests when someone looks, and its data is never committed. `pnpm board` serves it for people and doesn't stop (`/index.html?plan=session-views`); agents run `node docs/delivery/build-board.mjs --repo nikovirtala/kiro-remote`, which prints where the plan stands and any warnings.
