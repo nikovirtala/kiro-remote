@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAW7J26ECTRYXS5TQ9MNR9GQ
+subject: zkat313y
+type: accepted
+at: 2026-12-27T17:07:49Z
+actor:
+  kind: human
+  name: Niko Virtala
+  email: niko.virtala@hey.com
+  agent: null
+  on_behalf_of: null
+data:
+  body_sha256: 9193318be8f1cf599516d37b40267799b32db4df38dbd06bdd5e7f190c449b60
