@@ -35,11 +35,13 @@ import {
   Coalescer,
   type MachineState,
   type NormalizedEvent,
+  type PromptMark,
   type Repository,
   type SessionInputs,
   type SessionMetaItem,
   type SessionWrite,
   sessionPk,
+  type TurnSend,
   type TurnTrigger,
   transition,
   turnSk,
@@ -230,15 +232,20 @@ export class CloudSession {
    * Write the TURN# row for a turn that is starting, with why it started. A
    * turn started by a GitHub wake also gets a `session.info` event
    * (`rawType: "turn_started"`), so a client reading the event log sees the
-   * trigger in place; user turns write the row only. Returns false, and writes
+   * trigger in place; user turns write the row only. Says `deleted`, and writes
    * nothing, when the session was deleted in the meantime.
+   *
+   * The row is written only when there is none (ADR 8kq404jn). A row that is there, open and still
+   * `not_sent`, is this worker's own: the put that the SDK sent again after an answer was lost. It
+   * is taken as written. Any other row (ended, or `sending`) was written by another delivery of the
+   * same turn, and the caller must not start it: `{ exists }` says what that row holds.
    */
   async recordTurnStart(
     rt: SessionRuntime,
     turnId: string,
     prompt: string,
     trigger: TurnTrigger,
-  ): Promise<boolean> {
+  ): Promise<"written" | "deleted" | { exists: TurnSend }> {
     const written = await this.repo.putTurn({
       PK: sessionPk(rt.id),
       SK: turnSk(turnId),
@@ -251,10 +258,23 @@ export class CloudSession {
       endedAt: null,
       metering: null,
       trigger,
+      // From the start the row says that Kiro has not got the prompt; `markPromptSending` changes
+      // it right before the prompt is sent.
+      sendState: "not_sent",
     });
     if (written === "deleted") {
       this.learnDeleted(rt);
-      return false;
+      return "deleted";
+    }
+    if (written === "exists") {
+      const row = await this.repo.getTurnSend(rt.id, turnId);
+      const own =
+        row !== null &&
+        (row.status === "queued" || row.status === "running") &&
+        row.sendState === "not_sent";
+      if (!own) {
+        return { exists: row ?? { status: "running", stopReason: null } };
+      }
     }
     if (trigger.source !== "user") {
       await this.writeEvent(
@@ -271,7 +291,24 @@ export class CloudSession {
         this.now(),
       );
     }
-    return true;
+    return "written";
+  }
+
+  /**
+   * Record, right before the prompt is sent, that it is about to be, with the turn's place in
+   * Kiro's history. This is the last write of the turn's start. It stands before the read of the
+   * delete mark that precedes the prompt, so that nothing slow comes between that read and the
+   * prompt (ADR tdqj4fjt, task 1.3). It costs one conditional `UpdateItem` of the turn row for each
+   * turn: 1.6 ms against the AWS Emulator (mean of 200 calls, about that of a `PutItem` or a
+   * `GetItem` there) and one write unit for a row under 1 KB (a row with a prompt inline, up to
+   * 32 KB, costs one unit for each KB).
+   */
+  async markPromptSending(
+    rt: SessionRuntime,
+    turnId: string,
+    turnOrdinal: number,
+  ): Promise<PromptMark> {
+    return this.repo.markPromptSending(rt.id, turnId, turnOrdinal);
   }
 
   /* -------------------------- follow-up turn (resume) ---------------------- */
@@ -306,7 +343,17 @@ export class CloudSession {
     rt.activeTurnId = tid;
     rt.turnStartedAt = this.now();
     this.applyMachine(rt, { kind: "prompt.sent" });
-    const written = await this.persistSessionStatus(rt);
+    let written: SessionWrite;
+    try {
+      written = await this.persistSessionStatus(rt);
+    } catch (err) {
+      // The write that gives the session its turn failed, and the command is delivered again. The
+      // turn id must not stay in `issuedTurns`: the redelivery would take it for a turn that began
+      // and skip it, and the prompt would be lost without a word. The session is read afresh by the
+      // redelivery (`refresh`), so the machine needs no undoing here.
+      rt.issuedTurns.delete(tid);
+      throw err;
+    }
     switch (written) {
       case "written":
       case "missing": // As before the mark: a row that is gone is not a refusal.
@@ -479,6 +526,25 @@ export interface CloudLaunchArgs {
   mode?: string;
   model?: string;
   effort?: string;
+}
+
+/**
+ * What the stored record says about a turn's prompt when its command is delivered again, as far as
+ * the bridge can tell (ADR 8kq404jn on what is stored for a turn before its prompt is sent):
+ *
+ *  - `never_sent`: there is no row, or the row says `not_sent`. Kiro never got the prompt.
+ *  - `may_be_sent`: the row says `sending`. The worker was about to send it, with the turn's place
+ *    in Kiro's history (`turnOrdinal`), and may have. A catch-up looks for the turn at that place.
+ *  - `unknown`: an open row without the field, written by a worker of the version before. Nothing
+ *    is known, and the turn is caught up as before: the replay's last turn.
+ *
+ * A row that has ended says nothing about its prompt here: the caller reads its status.
+ */
+export function sendOf(turn: TurnSend | null): "never_sent" | "may_be_sent" | "unknown" {
+  if (turn === null || turn.sendState === "not_sent") {
+    return "never_sent";
+  }
+  return turn.sendState === "sending" ? "may_be_sent" : "unknown";
 }
 
 export function stateOf(item: SessionMetaItem): MachineState {

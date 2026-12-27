@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVPZM28WTT051GCNR72RE24
+subject: w2d84w8s
+type: closed
+at: 2026-12-27T12:18:08Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+reason: "Settled in #92 (fix/turn-never-sent) once #93 was in. 1. A prompt failed while its turn is being stored does not run in a session that is not being deleted, and the session is not left running: queuedPromptStarted, now inside the try that ends a turn whose prompt Kiro never got (once in launch, once in prompt), reads the entry when startQueuedPrompt answers false in an unmarked session and throws when it has failed, so endUnsentTurn ends the turn as not_sent and gives the session back (idle, or failed for a launch). 2. The turn has one end: its row says failed/not_sent and the log holds only the prompt's queued_prompt_failed. 3. delete-whole-way.test.ts, 'a prompt failed in the window of a session that is not marked does not run, and its turn ends once (w2d84w8s)', for a launch and a queued prompt, on the fake and the emulator; it replaced the test that pinned the two ends, and its exemption is gone."
+data:
+  resolution: done

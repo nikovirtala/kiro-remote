@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVFH1A18MFDH8FVVXYVZAN7
+subject: 0yf65jvh
+type: commented
+at: 2026-12-27T10:07:50Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  text: "Brought up to date after the second review of #92: an end that stopped after the session was given back is now finished for every kind, so the next queued prompt starts (or, for a failed launch, fails): steer reads the turn's row when the session does not hold the turn, before the queue's entry and issuedTurns, and a launch that was issued already reads it too. The wait task reads a wake whose turn failed with not_sent and whose items are still delivered as working, not failed. Tests: turn-never-sent.test.ts, 'with P2 on the queue', and mcp/test/tasks-wait.test.ts."

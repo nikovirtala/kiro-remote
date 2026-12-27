@@ -21,7 +21,9 @@ export async function putTurn(
   status: Status,
   over: { stopReason?: string | null; endedAt?: string | null } = {},
 ) {
-  await h.repo.putTurn({
+  // Seeded on the fake table as it is: `putTurn` writes a turn's row once (ADR 8kq404jn), and
+  // these tests move the row from running to its end.
+  h.ddb.put({
     PK: sessionPk(sessionId),
     SK: turnSk(id),
     id,
@@ -32,7 +34,7 @@ export async function putTurn(
     startedAt: "2026-11-26T12:00:01.000Z",
     endedAt: over.endedAt ?? null,
     metering: null,
-  });
+  } as never);
 }
 
 /** The event a worker writes when a turn completes, before it ends the turn's record. */

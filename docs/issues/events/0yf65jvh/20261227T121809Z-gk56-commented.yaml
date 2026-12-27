@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVPZN68EY9B819A9YDYGK56
+subject: 0yf65jvh
+type: commented
+at: 2026-12-27T12:18:09Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  text: "Rebased on #93 (cabde83): #93's queuedPromptStarted stands inside this change's try in launch and prompt; an error in an unmarked session ends the turn as not_sent, and a prompt that the API failed in that window no longer runs (w2d84w8s, closed). endTurnOfDeleted keeps #93's order (the prompt is asked before the row is ended) and then looks at the log for a turn with no row; endedByItsPrompt counts only a turn.failed. The wait task fails a wake whose turn ended with not_sent when the session is deleted."

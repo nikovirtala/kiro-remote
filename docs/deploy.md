@@ -419,9 +419,12 @@ the turn's position among the replay's turns (1 for a launch; for a follow-up,
 the number of turns in the load replay taken before the prompt, plus 1), so a
 replay that does not hold the turn yet writes nothing and is retried. A
 redelivered command that finds its own turn still running (its first delivery
-died before it could detach) also starts a catch-up (the same execution name makes this idempotent); that one has no
-position, uses the replay's last turn, and writes nothing if that turn's text
-diverges from the log (`catch_up_segment_mismatch`). Text chunks are matched by prefix,
+died before it could detach) reads the turn's row first, and starts a catch-up
+only when Kiro may have the prompt; the same execution name makes this
+idempotent, and [the next section](#a-turn-whose-prompt-kiro-never-got) says what
+the row decides. A row from a worker of the version before the mark has no
+position: its catch-up uses the replay's last turn, and writes nothing if that
+turn's text diverges from the log (`catch_up_segment_mismatch`). Text chunks are matched by prefix,
 tool calls by `(toolCallId, status)`, other events by count, so only missing
 events are appended and a repeated catch-up writes nothing twice. When the
 replay contains `turn_end`, the turn settles (`prompt.response`, session back
@@ -450,6 +453,97 @@ fields are an internal, unversioned kiro-cli interface. They were verified
 against kiro-cli 3.8.0; bumping `KIRO_CLI_VERSION` needs the engine smoke in
 [testing.md](testing.md#building-the-bridge-image-and-the-engine-smoke) to
 pass again.
+
+#### A turn whose prompt Kiro never got
+
+A worker gives the session its turn (`status: running` and `activeTurnId`), writes
+the turn's row, starts the engine, loads the Kiro session and sends the prompt.
+The command that started it is delivered again when the worker dies or one of
+its writes fails, and the stored record has to say whether Kiro got the prompt.
+The turn's row says it ([ADR 8kq404jn](adr/decisions/8kq404jn-record-on-a-turns-row-whether-its-prompt-was-sent-and-end-an.md)).
+It is written once, only when there is none, with `sendState: "not_sent"`. Right
+before the prompt (and before the read of the delete mark, which stays the last
+thing before the prompt) the worker writes `sendState: "sending"` with
+`turnOrdinal`, the turn's place among the turns of Kiro's history, and `sendingAt`.
+That is one conditional write of the turn's row for each turn, refused for a row
+that has ended, and since a row is never written again, a turn that has ended stays ended.
+A worker of the version before still writes the row without that condition while a deploy runs.
+
+A command that carries a turn id and finds that the session does not hold that turn
+reads the turn's row: a prompt command in `steer`, before the queue's entry and the
+runtime's own list of turns are looked at, and a launch that was issued already. A row
+that is there means an earlier delivery started the turn, and its end may have stopped
+after it gave the session back, before the settle that ends the row and starts or fails
+the next queued prompt. The worker logs `turn_already_recorded` (with the row's `status`
+and `stopReason`), starts nothing, and finishes what that end left undone
+(`turn_finished_by_redelivery`; for a turn that Kiro never got, `turn_not_sent` as
+below). That finish can run more than once, which is harmless: the turn row's first
+ending stands, the event of the turn's end is written only when the log has none, the
+session is given back only while it holds the turn, a queued prompt is claimed by one
+drain only, and the harvest of pull requests is idempotent. A launch that failed before
+its turn had a row is settled again, which fails the prompts that wait on its queue. A
+wake starts only while its inbox items are still claimed for it; otherwise it logs
+`wake_items_not_held` and starts nothing. Every prompt that the API accepts has an entry
+on the queue (a `steer` or `reject` prompt to an idle session one that is claimed for its
+command), so an entry that has failed or started keeps a later delivery from starting
+the prompt even when no row could be written.
+
+A command that is delivered again and finds its turn active logs `turn_redelivered`
+with what the row says:
+
+| `send`        | The row                                  | What the second delivery does                                                                                                                                                                     |
+| ------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `never_sent`  | none, or `sendState: "not_sent"`         | Kiro never got the prompt. The turn ends once, as failed with `stopReason: "not_sent"`, and the session takes the next prompt. Nothing starts the turn again.                                     |
+| `may_be_sent` | `sendState: "sending"` and `turnOrdinal` | A catch-up looks for the turn at that place in Kiro's history, and only there. A replay that does not hold it leaves the round pending, and the turn ends at the 6 h limit as `catch_up_expired`. |
+| `unknown`     | an open row without `sendState`          | A worker of the version before wrote it. Caught up as it was: no place, the replay's last turn. Such a row can be open for up to 4 days after the deploy (the command queue's retention).         |
+
+A row that has ended while the session still runs the turn (its worker stopped before it
+gave the session back) is finished at once, as for `turn_already_recorded`.
+
+The end of a turn whose prompt Kiro never got (`turn_not_sent`, an error line with
+`launch`, `by` (`worker` when the worker that did not send it knows, `redelivery`
+when the row says so), the row's state and the `error`; it counts `CloudTurnFailed`, or
+`CloudLaunchFailed` for a launch) is the same everywhere:
+
+- The row is `failed` with `not_sent`. A redelivery ends the row with a condition on
+  `not_sent`, so that of a worker that marks the row `sending` and a redelivery that
+  ends it, one write stands: a slow first worker whose write of `sending` is refused
+  logs `prompt_not_sent_turn_already_ended` and sends nothing. The command queue's
+  visibility timeout is 15 minutes, the consumer's own timeout, so a second delivery
+  does not come while the first worker still runs; the conditions make that true without it.
+  A turn that had no row gets a failed one, with the command's prompt; when that write
+  fails the worker logs `unsent_turn_row_not_written` and goes on.
+- The queued prompt is failed with `not_sent` (its `turn.failed` is the turn's one end,
+  `rawType: "queued_prompt_failed"`); one that had `started` is ended by the turn's own
+  `turn.failed` (`rawType: "prompt_not_sent"`, payload `reason: "not_sent"`).
+- A queued prompt that was failed while its turn was being stored, in a session that is not
+  marked (the API failed it as `not_sent` after a send that it took for lost), does not run: the
+  write that marks it started finds it `failed`, and the turn ends here, as a turn that Kiro never
+  got. The prompt's own `turn.failed` (`queued_prompt_failed`) is the turn's one end (issue
+  `w2d84w8s`). In a marked session the delete ends it, as above.
+- A wake's items go back to `pending`, counted and not due for 1, 2, 4, 8 and then 14
+  minutes; the sixth such turn drops them with `not_sent`
+  ([ADR zkat313y](adr/decisions/zkat313y-retry-a-wake-whose-prompt-kiro-never-got-a-bounded-number-of.md)).
+  The worker sends a delayed `drain` message on the GitHub queue for that time plus 2
+  seconds (`wake_drain_scheduled`, with `delaySeconds`) before it gives the session back;
+  a later delivery that finishes the same end sends it again. The settle's drain takes
+  the session's other pending items at once. The waits add up to 29 minutes, and each
+  try takes its own time on top: up to the command queue's 15 minutes when its worker
+  stops and the command comes back.
+- The session goes back to `idle` with no active turn, when it still holds the turn. A launch's session goes to `failed`.
+- A marked or deleted session keeps its own way: the worker logs `turn_not_started_session_deleting`
+  with `at: "turn_not_sent"` (or `turn_recorded`) and the delete ends the turn once (`session_deleted`).
+- A Kiro error at the load (`session/load` answers an error), or a login without a Kiro key, is
+  not this case: the turn fails with that error (`turn_failed`, `kiro_key_unavailable`), and a
+  wake's items are consumed and not tried again (issue `sep15a8f`).
+
+A launch command that is delivered again long after its own turn, while another turn runs, ends
+and catches up nothing (`launch_redelivered_for_another_turn`).
+
+The write that gives a launch its first turn can fail while the worker lives: the launch fails
+(`launch_first_write_failed`, with the `kiroSessionId` that `session/new` made and nothing names) and the
+session is `failed`, not `provisioning` for ever. Looking for that Kiro session is issue `k55r702j`.
+A launch that cannot even write `failed` is launched again by its redelivery, in the same container too.
 
 #### Deleting a session while a turn runs
 

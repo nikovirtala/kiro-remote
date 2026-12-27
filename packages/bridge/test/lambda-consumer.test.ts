@@ -437,7 +437,8 @@ describe("LambdaConsumer prompt (follow-up)", () => {
     expect(first.batchItemFailures).toEqual([]);
     const second = await w.consumer.handleEvent(event(promptCmd("sdd", "t-7"), "m-2"));
     expect(second.batchItemFailures).toEqual([]);
-    expect(w.logLines.some((l) => l.includes("prompt_idempotent_skip"))).toBe(true);
+    // The turn's row says that it ran (ADR 8kq404jn): read before the turn ids this runtime keeps.
+    expect(w.logLines.some((l) => l.includes("turn_already_recorded"))).toBe(true);
     expect(w.spawner.specs).toHaveLength(2);
   });
 });
@@ -720,6 +721,9 @@ describe("LambdaConsumer detach + catch-up", () => {
       afterSeq: 0,
       attempt: 1,
       detachedAt: expect.any(Number),
+      // The turn's row says where its prompt was placed; a catch-up without that place is only for
+      // the rows of the version before (see legacy-turn-row.test.ts).
+      turnOrdinal: 2,
     });
 
     // The replay only holds the launch turn: nothing written, still running.
@@ -779,12 +783,13 @@ describe("LambdaConsumer detach + catch-up", () => {
       afterSeq: 0,
       attempt: 1,
       detachedAt: expect.any(Number),
+      turnOrdinal: 1,
     });
     if (!leftover) {
       throw new Error("no leftover catch-up");
     }
 
-    // The leftover catch-up (no ordinal, whole log) settles the turn.
+    // The leftover catch-up (the place the row records, the whole log) settles the turn.
     expect((await w.consumer.catchUpOnce(leftover)).state).toBe("completed");
     const events = (await w.repo.queryEvents("sw", 0, { limit: 100 })).filter(
       (e) => e.turnId === leftover.turnId,

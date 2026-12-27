@@ -61,6 +61,19 @@ flowchart TD
   after that turn. Items for a `failed` or `deleted` session, and for one that is
   being deleted (it carries the delete mark), are dropped, with the reason recorded
   (`dropReason`: `session_failed` or `session_deleted`).
+- A wake turn that ends with `not_sent` (a write failed, or the worker stopped,
+  before the prompt; see [deploy.md](./deploy.md#a-turn-whose-prompt-kiro-never-got))
+  gives its items back as `pending`, counted (`unsentAttempts`) and not due for
+  1, 2, 4, 8 and then 14 minutes. The bridge asks for a delayed drain for that time
+  (plus 2 seconds) on the GitHub queue; other pending items are taken at once by the
+  settle's drain. The sixth such turn drops the item with `dropReason: "not_sent"`.
+  The waits add up to 29 minutes, and each try takes its own time on top: up to the
+  command queue's 15 minutes when its worker stops and the command comes back. A
+  dropped wake with `autoClose` leaves the session open, since no turn ran to decide
+  the close after. A wake turn that fails for another reason before Kiro gets its
+  prompt (the session cannot be loaded, the login's key cannot be read, the engine
+  cannot be started) is consumed and not
+  tried again ([issue sep15a8f](./issues/items/sep15a8f-decide-whether-a-wake-whose-session-cannot-be-loaded-or.md)).
 - A wake turn is launch-class: if you already have `MAX_CLOUD_SESSIONS` (10)
   _other_ sessions running, the items stay pending and the next drain retries.
 
@@ -71,8 +84,9 @@ stateDiagram-v2
     [*] --> pending: route() writes a wake item
     pending --> pending: session busy, item not due yet (checks debounce), or session limit reached
     pending --> delivered: drainInbox folds it into one prompt turn
-    delivered --> pending: released, because the enqueue failed, the bridge found the session busy, or a delete was accepted before the turn started
+    delivered --> pending: released, because the enqueue failed, the bridge found the session busy, a delete was accepted before the turn started, or the turn ended with not_sent (not due for a while)
     pending --> dropped: session failed, deleted, being deleted or missing
+    delivered --> dropped: the sixth turn that ended with not_sent
     delivered --> [*]
     dropped --> [*]
 ```
@@ -358,9 +372,11 @@ the merge (or close) caused has finished, with the outcome and the turn's text
 any client can read too: `{ sessionId, pr, sessionStatus, waiting, wake }`, where
 `waiting` says whether the wait is still registered and `wake` is the wake item
 the wait fired, created at or after `since` (`outcome`, `status` pending,
-delivered or dropped, `turnId` once a drain claimed it, `dropReason`). A wake
-that cannot start goes back to `pending` and runs later under a new turn id, so
-the state follows the item rather than a turn id.
+delivered or dropped, `turnId` once a drain claimed it, `dropReason`,
+`unsentAttempts`, `notBefore`). A wake that cannot start goes back to `pending`
+and runs later under a new turn id, so the state follows the item rather than a
+turn id. A wake whose turn ended with `not_sent` is `pending` with `unsentAttempts` above 0
+until it is sent again at `notBefore`, and `dropped` with `not_sent` after the sixth.
 
 **What is stored.** One item per wait: `SESSION#<id>` / `WAIT#<owner>/<repo>#<n>`
 with the source (`mcp`, `rest` or `trailer`) and the time, and
@@ -634,8 +650,8 @@ and ordered. Read it with a cursor:
 | `prompt.failed`      | `annotation` | A prompt the API accepted will not run (not a wake): its session was deleted or failed, it could not be sent, or a `reject` prompt found the session busy. `{ turnId, whenBusy, reason }` (`whenBusy` is `queue`, `steer` or `reject`; a session's first turn has `launch: true` instead): `session_deleted`, `session_failed`, `not_sent`, `session_busy`. `pr` is null; `source` is `rest` or `mcp` (a caller's delete or call) or `bridge`. See [the prompt queue](./mcp.md#the-prompt-queue-kiro_send_prompt-with-whenbusy). |
 | `wake.queued`        | `annotation` | A wake was written to the session's inbox, or folded into a pending one (`merged: true`). `{ itemId, kind, cause, merged }`.                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `wake.delivered`     | `annotation` | The wake was sent to the session as a prompt turn. `{ itemId, kind, cause, turnId }`.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `wake.released`      | `annotation` | The turn did not start, the wake is pending again. Same payload as delivered.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `wake.dropped`       | `annotation` | The wake was not sent (session failed, deleted or being deleted, auto-closed). `{ itemId, kind, cause, reason }`.                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `wake.released`      | `annotation` | The turn did not start, or ended with `not_sent`; the wake is pending again (in the second case not due for 1 to 14 minutes). Same payload as delivered.                                                                                                                                                                                                                                                                                                                                                                         |
+| `wake.dropped`       | `annotation` | The wake was not sent (session failed, deleted or being deleted, auto-closed, or `not_sent`: six turns that ended with `not_sent`). `{ itemId, kind, cause, reason }`.                                                                                                                                                                                                                                                                                                                                                           |
 
 `cause` is why the session was woken: `linked_pr_event` (its own PR merged, closed,
 was reviewed or commented on, or failed checks), `conflict` (its PR no longer merges

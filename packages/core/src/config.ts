@@ -119,6 +119,18 @@ export const QUEUED_PROMPT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  */
 export const QUEUED_PROMPT_CLAIM_STALE_MS = 30 * 60 * 1000;
 
+/**
+ * How long a wake item waits before it is due again after a turn that ended with `not_sent`
+ * (ADR zkat313y): after the first such turn 1 minute, then 2, 4, 8 and 14. The sixth drops the
+ * item with the reason `not_sent` ({@link WAKE_UNSENT_MAX_ATTEMPTS}). The waits add up to 29
+ * minutes; each try takes its own time on top, up to the command queue's visibility timeout of 15
+ * minutes when its worker stops and the command comes back.
+ */
+export const WAKE_UNSENT_DELAYS_MS: readonly number[] = [1, 2, 4, 8, 14].map((m) => m * 60 * 1000);
+
+/** The turn that is not sent for the item this many times drops it (`dropReason: "not_sent"`). */
+export const WAKE_UNSENT_MAX_ATTEMPTS = WAKE_UNSENT_DELAYS_MS.length + 1;
+
 /** How long a GitHub webhook delivery id is remembered for dedupe (and its raw body kept). */
 export const GITHUB_DELIVERY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 

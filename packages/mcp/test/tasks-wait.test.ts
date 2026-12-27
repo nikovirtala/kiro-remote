@@ -73,7 +73,9 @@ function setWake(h: InProcHarness, patch: Record<string, unknown>, id = "wake-1"
 }
 
 async function putTurn(h: InProcHarness, status: string, stopReason: string | null = null) {
-  await h.repo.putTurn({
+  // Seeded on the fake table as it is: `putTurn` writes a turn's row once (ADR 8kq404jn), and
+  // these tests move the row from running to its end.
+  h.ddb.put({
     PK: sessionPk(SESSION),
     SK: turnSk(WAKE_TURN),
     id: WAKE_TURN,
@@ -85,7 +87,7 @@ async function putTurn(h: InProcHarness, status: string, stopReason: string | nu
     endedAt: status === "running" ? null : "2026-11-29T21:00:09.000Z",
     metering: null,
     trigger: { source: "github", deliveryIds: [] },
-  });
+  } as never);
 }
 
 async function openOverMcp(h: InProcHarness, who = P) {
@@ -214,6 +216,61 @@ describe("kiro_wait_for_pull_request over /mcp", () => {
       expect(outcome.error.message).toBe(
         `${PR} can no longer be read, but the wake was dropped: session_failed.`,
       );
+    }
+    await session.close();
+  });
+
+  it("a wake that was not sent waits to be sent again, and fails the task with not_sent at the sixth try", async () => {
+    const h = harness();
+    const { session, execution, snapshot } = await openOverMcp(h);
+    fire(h);
+    // Its turn ended without Kiro getting the prompt (the bridge's end of an unsent turn).
+    // The turn has failed with not_sent and its items are still delivered: the wait goes on.
+    setWake(h, { status: "delivered", deliveredTurnId: WAKE_TURN });
+    await putTurn(h, "failed", "not_sent");
+    expect(await snapshot()).toMatchObject({
+      status: "working",
+      statusMessage: `${PR} merged; the wake could not be sent to the session and is tried again.`,
+    });
+    setWake(h, {
+      status: "pending",
+      deliveredTurnId: null,
+      unsentAttempts: 2,
+      notBefore: "2026-12-26T12:03:00.000Z",
+    });
+    expect(await snapshot()).toMatchObject({
+      status: "working",
+      statusMessage: `${PR} merged; the wake could not be sent to the session (try 2 of 6) and is sent again after 2026-12-26T12:03:00.000Z.`,
+    });
+    setWake(h, { status: "dropped", dropReason: "not_sent", unsentAttempts: 6 });
+    const { outcome } = await execution.settle();
+    expect(outcome.status).toBe("failed");
+    if (outcome.status === "failed") {
+      expect(outcome.error.message).toBe(
+        `${PR} merged, but the wake was dropped: its prompt could not be sent to the session in 6 tries. The session stays open.`,
+      );
+      expect(outcome.error.data).toMatchObject({ reason: "not_sent" });
+    }
+    await session.close();
+  });
+
+  it("a wake whose turn failed with not_sent fails the task when the session is deleted", async () => {
+    const h = harness();
+    const { session, execution } = await openOverMcp(h);
+    fire(h);
+    // The worker died between the row's end and the release of the items, and a delete came first.
+    setWake(h, { status: "delivered", deliveredTurnId: WAKE_TURN });
+    await putTurn(h, "failed", "not_sent");
+    const meta = h.ddb.items.get(key("META"));
+    if (!meta) throw new Error("no session");
+    h.ddb.put({ ...meta, status: "deleted", activeTurnId: null });
+    const { outcome } = await execution.settle();
+    expect(outcome.status).toBe("failed");
+    if (outcome.status === "failed") {
+      expect(outcome.error.message).toBe(
+        `${PR} merged, but the wake could not be sent to the session, and the session was deleted.`,
+      );
+      expect(outcome.error.data).toMatchObject({ reason: "not_sent", turnId: WAKE_TURN });
     }
     await session.close();
   });

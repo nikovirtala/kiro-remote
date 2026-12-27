@@ -860,8 +860,9 @@ for (const [name, make, enabled] of backends) {
     /* ------------------------ a wake whose items cannot be put back ------------------------ */
 
     describe("a stopped wake whose items cannot be put back", () => {
-      const touchesInbox = (_n: string, input: Record<string, unknown>) =>
-        JSON.stringify(input).includes("INBOX#");
+      // A write of an inbox item (the release), not the read of the wake's items before its turn.
+      const touchesInbox = (n: string, input: Record<string, unknown>) =>
+        !/^(Get|Query)/.test(n) && JSON.stringify(input).includes("INBOX#");
       const refuse = () => {
         throw new Error("the table refused the release");
       };

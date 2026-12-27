@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAV9QVM2WJ9T1CHHTG81ZDYE
+subject: q9q48kas
+type: closed
+at: 2026-12-27T08:26:42Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+reason: "1. delete-command-mark.test.ts: a session without the mark, with an active turn that has no row and a prompt on the queue, gets one turn.failed (queued_prompt_failed) when Kiro no longer has the session; endTurnOfDeleted leaves the end of a turn with no row to its prompt (endedByItsPrompt, now also without the mark) or to an end already in the log (endedInLog). 2. The test that pinned three events says one. The second case of the comment (a wake's turn with no row, delete delivered twice) has its own test, with and without the mark: one turn.failed."
+data:
+  resolution: done

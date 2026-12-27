@@ -8,7 +8,11 @@
  * KIRO_REMOTE_EMULATOR_TEST=1; see docs/testing.md). Time is a {@link ManualClock}.
  */
 
-import { type Command, failOpenQueuedPrompts } from "@nikovirtala/kiro-remote-core";
+import {
+  type Command,
+  failOpenQueuedPrompts,
+  failQueuedPrompt,
+} from "@nikovirtala/kiro-remote-core";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { MARK_POLL_MS } from "../src/lambda-consumer.ts";
 import { echoed } from "./fake-agent-spawn.ts";
@@ -618,19 +622,61 @@ for (const [name, make, enabled] of backends) {
         expect(await w.endings("T-wake")).toEqual([["turn.failed", "session_deleted"]]);
       });
 
-      test("without the mark nothing changes: Kiro no longer has the session, and the turn with no row gets both events, as before", async () => {
-        const w = await world([LAUNCH, DETACHED_GONE]);
-        w.exempt = {
-          reason:
-            "pins today's three events of a turn with no row in a session without the mark (q9q48kas)",
-          ends: {
-            "T-lost": [
-              ["turn.failed", "session_deleted_externally"],
-              ["turn.failed", "queued_prompt_failed"],
-              ["turn.failed", "session_deleted_externally"],
-            ],
+      test("the prompt is asked before the row is ended: a read of it that fails leaves the row open, and the redelivery gives the turn its one end", async () => {
+        const w = await idle();
+        await b.repo.patchSession(w.id, { status: "running", activeTurnId: "T-q" });
+        await b.repo.putTurn({
+          PK: `SESSION#${w.id}`,
+          SK: "TURN#T-q",
+          id: "T-q",
+          sessionId: w.id,
+          prompt: "x",
+          status: "running",
+          stopReason: null,
+          startedAt: new Date(b.clock.t).toISOString(),
+          endedAt: null,
+          metering: null,
+          sendState: "sending",
+        });
+        // The prompt failed and its event was never written.
+        await b.repo.putQueuedPrompt({
+          sessionId: w.id,
+          id: "T-q",
+          prompt: "x",
+          sentAs: "queue",
+          claimed: true,
+        });
+        await b.repo.failQueuedPrompt(w.id, "T-q", { reason: "not_sent", source: "rest" });
+        await b.other.markDeleteRequested(w.id);
+        b.client.interleave(
+          (n, i) => n === "GetCommand" && String((i.Key as { SK?: string }).SK) === "QPROMPT#T-q",
+          () => {
+            throw Object.assign(new Error("injected"), { name: "InternalServerError" });
           },
-        };
+        );
+        expect((await w.send(del(), "m-1")).batchItemFailures).toHaveLength(1);
+        expect(await b.repo.getTurn(w.id, "T-q")).toMatchObject({ status: "running" });
+        expect((await w.send(del(), "m-2")).batchItemFailures).toEqual([]);
+        expect(await w.endings("T-q")).toEqual([["turn.failed", "session_deleted"]]);
+      });
+
+      test("a delete delivered twice leaves one turn.failed for a turn with no row, with the mark or without it (q9q48kas)", async () => {
+        for (const marked of [true, false]) {
+          const w = await idle();
+          await b.repo.patchSession(w.id, { status: "running", activeTurnId: "T-wake" });
+          if (marked) {
+            await b.other.markDeleteRequested(w.id);
+          }
+
+          await w.send(del(), "m-1");
+          await w.send(del(), "m-2");
+
+          expect(await w.endings("T-wake")).toEqual([["turn.failed", "session_deleted"]]);
+        }
+      });
+
+      test("without the mark: Kiro no longer has the session, and the turn with no row gets one turn.failed (q9q48kas)", async () => {
+        const w = await world([LAUNCH, DETACHED_GONE]);
         await b.repo.putQueuedPrompt({
           sessionId: w.id,
           id: "T-first",
@@ -660,15 +706,147 @@ for (const [name, make, enabled] of backends) {
         });
 
         expect((await b.repo.getSession(w.id))?.deletedReason).toBe("external");
-        // Three, in fact: the turn is ended twice (by the close and by the delete it finishes) and
-        // its prompt once. That is left as it is until the same fix is made for a session without
-        // the mark (see "Next" in the pull request of task 1.2).
-        expect((await w.endings("T-lost")).map((e) => e[1]).sort()).toEqual([
-          "queued_prompt_failed",
-          "session_deleted_externally",
-          "session_deleted_externally",
-        ]);
+        // One: the prompt's own end is the turn's end, and the close and the delete it finishes
+        // find it in the log. (It was three before issue q9q48kas: the turn ended twice, its prompt once.)
+        expect(await w.endings("T-lost")).toEqual([["turn.failed", "queued_prompt_failed"]]);
       });
+    });
+
+    /* ------- endedByItsPrompt in a session without the mark: one end for each entry ------- */
+
+    describe("Kiro no longer has an unmarked session: one end for each state of the turn's entry", () => {
+      type Entry = "none" | "queued" | "delivered" | "started" | "failed" | "failed, no event";
+      type Log = "nothing" | "turn.completed";
+      const ENTRIES: Entry[] = [
+        "none",
+        "queued",
+        "delivered",
+        "started",
+        "failed",
+        "failed, no event",
+      ];
+      for (const row of ["a row", "no row"] as const) {
+        for (const entry of ENTRIES) {
+          // A completion in the log beside an open row (or no row) is a worker that died between
+          // the event and the row's end. Its prompt had started, or it has no entry (a wake, a
+          // launch or a prompt of the version before): a prompt still queued or delivered never
+          // runs, and one that failed does not since issue w2d84w8s. A prompt that failed without
+          // its event and ran anyway is that issue's state from before; it keeps the rule that only
+          // a `turn.failed` says that the prompt owned the end.
+          const logs: Log[] =
+            entry === "none" || entry === "started" || entry === "failed, no event"
+              ? ["nothing", "turn.completed"]
+              : ["nothing"];
+          for (const logged of logs) {
+            test(`${row}, entry ${entry}, log ${logged}`, async () => {
+              const w = await world([LAUNCH, DETACHED_GONE]);
+              await b.repo.putQueuedPrompt({
+                sessionId: w.id,
+                id: "T-first",
+                prompt: "first",
+                sentAs: "launch",
+                claimed: true,
+              });
+              await w.send({ ...launch(), turnId: "T-first" });
+              await b.repo.patchSession(w.id, { status: "running", activeTurnId: "T-x" });
+              if (row === "a row") {
+                await b.repo.putTurn({
+                  PK: `SESSION#${w.id}`,
+                  SK: "TURN#T-x",
+                  id: "T-x",
+                  sessionId: w.id,
+                  prompt: "x",
+                  status: "running",
+                  stopReason: null,
+                  startedAt: new Date(b.clock.t).toISOString(),
+                  endedAt: null,
+                  metering: null,
+                  sendState: "sending",
+                });
+              }
+              if (entry !== "none") {
+                await b.repo.putQueuedPrompt({
+                  sessionId: w.id,
+                  id: "T-x",
+                  prompt: "x",
+                  sentAs: "queue",
+                  claimed: entry !== "queued",
+                });
+                if (entry === "started") {
+                  await b.repo.startQueuedPrompt(w.id, "T-x");
+                }
+                if (entry === "failed") {
+                  await failQueuedPrompt({ repo: b.other, now: b.clock.now }, w.id, "T-x", {
+                    reason: "not_sent",
+                    source: "rest",
+                  });
+                }
+                if (entry === "failed, no event") {
+                  await b.repo.failQueuedPrompt(w.id, "T-x", {
+                    reason: "not_sent",
+                    source: "rest",
+                  });
+                }
+              }
+              if (logged === "turn.completed") {
+                await b.repo.appendEvent(w.id, {
+                  turnId: "T-x",
+                  ts: new Date(b.clock.t).toISOString(),
+                  type: "turn.completed",
+                  rawType: "turn_completion",
+                  replay: false,
+                  payload: {},
+                });
+              }
+
+              await w.consumer.catchUpOnce({
+                kind: "catchUp",
+                sessionId: w.id,
+                kiroSessionId: CLOUD,
+                turnId: "T-x",
+                afterSeq: 0,
+                attempt: 1,
+                detachedAt: b.clock.t,
+              });
+
+              expect((await b.repo.getSession(w.id))?.deletedReason).toBe("external");
+              const ends = await w.endings("T-x");
+              const turn = await b.repo.getTurn(w.id, "T-x");
+              if (logged === "turn.completed" && row === "a row") {
+                // The completion does not say that the prompt owned the end, so the delete ends the
+                // open row as it ends any turn it finds running (ADR sfnv3ncg: an event written just
+                // before the delete stays ahead of the delete's own failure), and no row says that
+                // its prompt failed.
+                w.exempt = {
+                  reason: "sfnv3ncg: a completion written before the delete, then the delete's end",
+                  ends: {
+                    "T-x": [
+                      ["turn.completed", "turn_completion"],
+                      ["turn.failed", "session_deleted_externally"],
+                    ],
+                  },
+                };
+                return;
+              }
+              expect(ends, JSON.stringify(ends)).toHaveLength(1);
+              if (logged === "turn.completed") {
+                // No row: the log is the only record of the end. It stands, and nothing is added.
+                expect(ends).toEqual([["turn.completed", "turn_completion"]]);
+              } else if (entry === "queued" || entry === "delivered" || entry === "failed") {
+                expect(ends).toEqual([["turn.failed", "queued_prompt_failed"]]);
+              } else {
+                expect(ends).toEqual([["turn.failed", "session_deleted_externally"]]);
+              }
+              if (turn !== null && logged === "nothing") {
+                expect(turn).toMatchObject({
+                  status: "failed",
+                  stopReason: "session_deleted_externally",
+                });
+              }
+            });
+          }
+        }
+      }
     });
 
     /* ------------------------------------- the reason ------------------------------------- */

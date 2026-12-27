@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVDT2KMZNH7HMER8ZMGJRYT
+subject: gacbsfvb
+type: closed
+at: 2026-12-27T09:37:49Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+reason: "1. turn-never-sent.test.ts delivers a wake command and a prompt command that isn't queued twice more after the turn completed, to another worker and to the same one: Kiro gets the prompt once (prompt read of the turn row before beginResume, putTurn only when there is no row, ADR 8kq404jn). 2. A turn that ended as never sent and had no row now gets a failed row with its prompt ('a turn with no row ended by a redelivery gets a failed row'); when that row cannot be written, a wake starts only while its items are still claimed for it ('an unsent wake whose last write's answer is lost: the redelivery does not run it while a drain claims its items for another turn'). The one case left, a prompt command to an idle session whose failed row could not be written and that SQS delivers again after it was acknowledged, is said in ADR 8kq404jn."
+data:
+  resolution: done

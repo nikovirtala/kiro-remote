@@ -583,10 +583,23 @@ for (const [name, make, enabled] of backends) {
             const { w, command } = await setup(kind, scenarios);
             void gate;
             const del = () => deleteSession(api(w), CALLER, w.id, { source: "rest" });
+            // A worker that dies answers nothing from there on: one failed write alone is a worker
+            // that lives, which ends a turn whose prompt Kiro never got itself (ADR 8kq404jn).
+            const send = b.client.send.bind(b.client);
+            let dead = false;
             if (fault === "the worker dies before startQueuedPrompt") {
               // What a worker that died there leaves: the turn's row, the session running, the
               // prompt still `delivered`. The delete comes any time later.
-              b.client.interleave(marksStarted, boom("the worker died"));
+              b.client.send = (async (cmd: {
+                constructor: { name: string };
+                input: Record<string, unknown>;
+              }) => {
+                if (dead || marksStarted(cmd.constructor.name, cmd.input)) {
+                  dead = true;
+                  throw new Error("the worker died");
+                }
+                return send(cmd);
+              }) as typeof b.client.send;
             } else {
               b.client.interleave(marksStarted, async () => {
                 if (fault === "the prompt's event is never written") {
@@ -612,6 +625,7 @@ for (const [name, make, enabled] of backends) {
             }
 
             const res = await w.send(command, "m-turn");
+            b.client.send = send as typeof b.client.send;
             if (fault === "the worker dies before startQueuedPrompt") {
               expect(res.batchItemFailures).toHaveLength(1);
               await del();
@@ -670,34 +684,34 @@ for (const [name, make, enabled] of backends) {
         },
       );
 
-      test("a queued prompt failed in the window of a session that is not marked: the turn goes on, as on main, and the session is not left running", async () => {
-        const { scenarios } = await scenariosFor("queued prompt", "g");
-        const { w, command } = await setup("queued prompt", scenarios);
-        b.client.interleave(marksStarted, async () => {
-          await failQueuedPrompt({ repo: b.other, now: b.clock.now }, w.id, T, {
-            reason: "not_sent",
-            source: "rest",
+      for (const kind of ["launch", "queued prompt"] as const) {
+        test(`${kind}: a prompt failed in the window of a session that is not marked does not run, and its turn ends once (w2d84w8s)`, async () => {
+          const { scenarios } = await scenariosFor(kind, "g");
+          const { w, command } = await setup(kind, scenarios);
+          b.client.interleave(marksStarted, async () => {
+            await failQueuedPrompt({ repo: b.other, now: b.clock.now }, w.id, T, {
+              reason: "not_sent",
+              source: "rest",
+            });
           });
+
+          const res = await w.send(command, "m-turn");
+
+          expect(res.batchItemFailures).toEqual([]);
+          expect(w.said("turn_not_started_session_deleting")).toEqual([]);
+          expect(kiroCalls(w.logLines)).not.toContain(PROMPT);
+          expect(await b.repo.getSession(w.id)).toMatchObject({
+            status: kind === "launch" ? "failed" : "idle",
+            activeTurnId: null,
+          });
+          expect(await b.repo.getTurn(w.id, T)).toMatchObject({
+            status: "failed",
+            stopReason: "not_sent",
+          });
+          // The prompt's own failure is the turn's one end.
+          expect(await w.endings(T)).toEqual(FAILED_PROMPT);
         });
-
-        const res = await w.send(command, "m-turn");
-
-        expect(res.batchItemFailures).toEqual([]);
-        expect(w.said("turn_not_started_session_deleting")).toEqual([]);
-        expect(kiroCalls(w.logLines)).toContain(PROMPT);
-        expect(await b.repo.getSession(w.id)).toMatchObject({ status: "idle", activeTurnId: null });
-        expect(await b.repo.getTurn(w.id, T)).toMatchObject({ status: "completed" });
-        // Issue w2d84w8s: the prompt's caller was told that it failed, and the turn ran.
-        w.exempt = {
-          reason: "w2d84w8s: a prompt failed in an unmarked session still runs",
-          ends: {
-            [T]: [
-              ["turn.failed", "queued_prompt_failed"],
-              ["turn.completed", "session_info_update"],
-            ],
-          },
-        };
-      });
+      }
     });
 
     describe("what the API leaves when it dies, and the bridge finishes", () => {

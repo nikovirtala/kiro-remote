@@ -84,7 +84,9 @@ export type WakeCause = z.infer<typeof WakeCauseSchema>;
  *   outside kiro-remote, in the Kiro Web console for instance), so kiro-remote closed its own record
  *   while the prompt waited (added within v: 1, under the rule on enum values above).
  * - `session_failed`: the session failed (it never provisioned), so nothing can run.
- * - `not_sent`: the prompt was stored but could not be sent to the bridge; the caller got an error.
+ * - `not_sent`: the prompt did not reach Kiro. Either it was stored but could not be sent to the
+ *   bridge (the caller got an error), or the bridge took it and a write failed, or its worker
+ *   stopped, before it sent the prompt (the turn reads `failed` with `stopReason: "not_sent"`).
  * - `session_busy`: a prompt sent with whenBusy "reject" found the session busy when its turn was
  *   about to start (another prompt got there first).
  */
@@ -168,10 +170,16 @@ export const FEED_TYPES = {
     effect: "annotation",
     payload: z.strictObject({ ...wakeItem, turnId: z.string().min(1) }),
   },
+  /**
+   * The wake's turn did not start, or ended with `not_sent`, and the item is pending again. After a
+   * turn that ended with `not_sent` it is not due for a while, by how many such turns it had
+   * (ADR zkat313y; the waits are `WAKE_UNSENT_DELAYS_MS` in config.ts).
+   */
   "wake.released": {
     effect: "annotation",
     payload: z.strictObject({ ...wakeItem, turnId: z.string().min(1) }),
   },
+  /** `reason` `not_sent`: the last try the item has (`WAKE_UNSENT_MAX_ATTEMPTS`) ended with `not_sent`. */
   "wake.dropped": {
     effect: "annotation",
     payload: z.strictObject({ ...wakeItem, reason: z.string().min(1).max(60) }),

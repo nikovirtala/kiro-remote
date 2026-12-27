@@ -18,7 +18,7 @@ import type {
   TaskV2,
 } from "@modelcontextprotocol/ext-tasks/core/v2";
 import type { ClientTurn, ClientWaitState } from "@nikovirtala/kiro-remote-api";
-import type { Principal } from "@nikovirtala/kiro-remote-core";
+import { type Principal, WAKE_UNSENT_MAX_ATTEMPTS } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "../client.ts";
 import {
   readTranscript,
@@ -304,9 +304,22 @@ export function taskForWait(
   const fired = `${state.pr} ${OUTCOME_WORDS[wake.outcome]}`;
   if (wake.status === "dropped") {
     const reason = wake.dropReason ?? "dropped";
+    if (reason === "not_sent") {
+      return failed(
+        ref,
+        state,
+        reason,
+        `${fired}, but the wake was dropped: its prompt could not be sent to the session in ${wake.unsentAttempts ?? WAKE_UNSENT_MAX_ATTEMPTS} tries. The session stays open.`,
+      );
+    }
     return failed(ref, state, reason, `${fired}, but the wake was dropped: ${reason}.`);
   }
   if (wake.status === "pending") {
+    if ((wake.unsentAttempts ?? 0) > 0) {
+      return working(
+        `${fired}; the wake could not be sent to the session (try ${wake.unsentAttempts} of ${WAKE_UNSENT_MAX_ATTEMPTS}) and is sent again${wake.notBefore ? ` after ${wake.notBefore}` : ""}.`,
+      );
+    }
     return working(`${fired}; the wake waits for the session to be idle.`);
   }
   if (!turn) {
@@ -321,6 +334,22 @@ export function taskForWait(
     case "failed":
     case "refused": {
       const reason = turn.stopReason ?? turn.status;
+      if (reason === "not_sent" && state.sessionStatus !== "deleted") {
+        // Kiro never got the wake turn's prompt, and its items are about to go back to pending
+        // for another try (or to be dropped at the last): not the end of the wait yet. In a deleted
+        // session nothing tries again (the worker may have died before it released the items, and
+        // the delete came first), so that is the end.
+        return working(`${fired}; the wake could not be sent to the session and is tried again.`);
+      }
+      if (reason === "not_sent") {
+        return failed(
+          ref,
+          state,
+          reason,
+          `${fired}, but the wake could not be sent to the session, and the session was deleted.`,
+          turn,
+        );
+      }
       // A deleted session reports a turn that had completed as failed too: say which it was.
       const message =
         reason === "session_deleted"

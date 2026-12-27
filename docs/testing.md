@@ -262,6 +262,24 @@ KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-
 KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test delete-command-mark
 ```
 
+`packages/core/test/turn-send.test.ts` and `packages/bridge/test/turn-never-sent.test.ts` cover what a turn's
+row says about its prompt (issues `0yf65jvh` and `77fyvpsa`, [ADR 8kq404jn](adr/decisions/8kq404jn-record-on-a-turns-row-whether-its-prompt-was-sent-and-end-an.md)). The core
+file proves the two conditional writes, a worker's `sending` and a redelivery's end of an unsent turn, against
+the real conditional-write behavior, with both at once twenty times. The bridge file stops the first delivery of a
+queued prompt, a wake, a prompt to an idle session and a launch at each place from the write that gives the
+session its turn to the first event after the prompt, once with a worker that dies there (every write from there on
+fails, and the redelivery goes to a fresh worker) and once with one write that fails (the worker lives); the fake
+engine holds a previous turn whose answer must never be found under the new turn. `PRINT_TABLE=1` prints the table of
+those cells. The same file covers a turn row that is written once (a command delivered again after its turn ended, the
+SDK's second put after a lost answer, a row that ended while the session still runs it), a launch in a warm container
+whose reads fail, and the bounded retry of a wake that was not sent ([ADR zkat313y](adr/decisions/zkat313y-retry-a-wake-whose-prompt-kiro-never-got-a-bounded-number-of.md)),
+on the manual clock: six tries, then the item is dropped. Run them on the emulator the same way:
+
+```bash
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-core test turn-send
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test turn-never-sent
+```
+
 `packages/bridge/test/start-nothing.test.ts` covers task 1.3 (issue `qwdgfdf4`, design sections 5.2
 and 5.3): after an accepted delete no launch, queued prompt or wake reaches Kiro with its prompt, and
 a launch keeps the id of its Kiro session. Each of the three kinds of turn is run with the mark landing

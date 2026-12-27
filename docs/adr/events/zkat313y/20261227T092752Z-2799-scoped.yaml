@@ -1,0 +1,20 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAVD7VY7P1B39ABZZSRE2799
+subject: zkat313y
+type: scoped
+at: 2026-12-27T09:27:52Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  set:
+    - packages/core/src/config.ts
+    - packages/core/src/repo/repository.ts
+    - packages/core/src/repo/types.ts
+    - packages/core/src/service/waits.ts
+    - packages/mcp/src/tasks/wait-store.ts

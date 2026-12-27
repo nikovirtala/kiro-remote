@@ -86,8 +86,11 @@ export class Commands implements CommandQueue {
 }
 export class GithubQ implements GithubQueue {
   sent: GithubQueueMessage[] = [];
-  async send(m: GithubQueueMessage) {
+  /** The delay each message was sent with, in seconds (0 for none), in the order of `sent`. */
+  delays: number[] = [];
+  async send(m: GithubQueueMessage, delaySeconds?: number) {
     this.sent.push(m);
+    this.delays.push(delaySeconds ?? 0);
   }
 }
 export class Scheduler implements CatchUpScheduler {
