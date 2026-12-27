@@ -123,13 +123,17 @@ export function buildWorld(
       replay: false,
       payload: ev.payload,
     });
-  const turn = (
+  /**
+   * A turn's row, as the bridge leaves it. A row is written only when there is none (`putTurn`), so
+   * a turn that is there already is ended with `finishTurn`, as the bridge's own fixtures do.
+   */
+  const turn = async (
     sessionId: string,
     id: string,
     status: TurnStatus,
     over: { prompt?: string; github?: boolean } = {},
-  ) =>
-    repo.putTurn({
+  ) => {
+    const written = await repo.putTurn({
       PK: sessionPk(sessionId),
       SK: turnSk(id),
       id,
@@ -142,6 +146,11 @@ export function buildWorld(
       metering: null,
       ...(over.github ? { trigger: { source: "github" as const, deliveryIds: ["d1"] } } : {}),
     });
+    if (written === "exists" && status !== "running" && status !== "queued") {
+      await repo.finishTurn(sessionId, id, { status, stopReason: null });
+    }
+    return written;
+  };
   /** Change fields of a session's record, such as its status, and keep the rest (its event counter too). */
   const patch = (id: string, fields: Record<string, unknown>) => {
     const key = `${sessionPk(id)}\u0000META`;

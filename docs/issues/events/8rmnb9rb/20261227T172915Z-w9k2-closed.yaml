@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAW8SA9THG4A59EXC678W9K2
+subject: 8rmnb9rb
+type: closed
+at: 2026-12-27T17:29:15Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: "view-note.test.ts and discuss-note.test.ts: basic-host receives the note after each kind of action with the last ten and no text from a session or a person; after one refusal no more are sent and the action stands; the kiro_show_sessions description tells the model to read the saved state or the session first (mcp-apps.test.ts)."
+data:
+  resolution: done

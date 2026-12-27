@@ -76,6 +76,8 @@ export class World {
   /** The prompts that `kiro_send_prompt` took, in order, with the text exactly as it arrived. */
   readonly prompts: Array<{ sessionId: string; prompt: string; key: string; turnId: string }> = [];
   private readonly answers = new Map<string, { turn: { id: string; status: string } }>();
+  /** The id of the nth prompt of a session. `Q1`, `Q2`… unless a test needs ids that look like the server's. */
+  promptId: (n: number) => string = (n) => `Q${n}`;
   /** What `kiro_capabilities` says about the GitHub feature: on, off, or no `server` section at all. */
   github: "on" | "off" | "missing" = "on";
   /** The pull requests that have merged or closed already, as lower-case keys: a wait for one fires at once and is never stored. */
@@ -232,7 +234,7 @@ export class World {
     if (before) {
       return before;
     }
-    const turnId = `Q${this.prompts.filter((p) => p.sessionId === id).length + 1}`;
+    const turnId = this.promptId(this.prompts.filter((p) => p.sessionId === id).length + 1);
     // The server keeps the first 200 characters of what was asked, cut by UTF-16 units.
     this.queuePrompt(id, turnId, prompt.slice(0, 200));
     this.prompts.push({ sessionId: id, prompt, key, turnId });

@@ -13,7 +13,9 @@ import {
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
 import { parsePr, pullForm } from "./actions/index.ts";
+import { DISCUSS_WORDS, Discuss } from "./discuss.ts";
 import { rowTitle } from "./list.ts";
+import { NoteSender } from "./note.ts";
 import {
   clearSession,
   enterSends,
@@ -161,6 +163,12 @@ async function main(): Promise<void> {
     },
   };
 
+  // The note for the model (task 2.3). A host that does not declare it is never sent one.
+  const notes = new NoteSender({
+    available: () => app.getHostCapabilities()?.updateModelContext !== undefined,
+    send: (text) => app.updateModelContext({ content: [{ type: "text", text }] }),
+  });
+
   const views = new Views({
     clock,
     callTool: async (name, callArgs) =>
@@ -169,13 +177,23 @@ async function main(): Promise<void> {
     // more time than the host's own limit of a minute (design section 5.5, "When the answer is lost").
     callAction: async (name, callArgs, timeout) =>
       outcomeOf(await app.callServerTool({ name, arguments: callArgs }, { timeout })),
-    // Task 2.3 gives `onAccepted` here, which is where an accepted action is known.
+    // Where an accepted action is known: the note for the model is sent from here, for every kind
+    // of action, and its words are in `actions/words.ts`.
+    onAccepted: (click, state) => notes.accepted(click, state),
     onList: (state) => renderList(refs, state, clock.now()),
     onSession: (state) => {
       renderSession(refs, state, clock.now(), handlers);
       refs.back.hidden = !views.canLeave;
     },
   });
+
+  /** Draw the session on screen again, for a change that no read made. */
+  const redraw = () => {
+    const state = views.sessionState;
+    if (state) {
+      renderSession(refs, state, clock.now(), handlers);
+    }
+  };
 
   /** Show a session, drawing into empty elements, and put the focus on its title when a person opened it. */
   const openFromList = (id: string) => {
@@ -277,6 +295,26 @@ async function main(): Promise<void> {
   });
   refs.composeCopy.addEventListener("click", () => {
     void copyText(refs, refs.composeText.value, refs.composeText, refs.composeCopy);
+  });
+  // Discuss in chat: one button. One click makes one message (SV-59): the button is inert for a
+  // while after a press, so a double click, a double tap and a held key send one. A key that is
+  // held makes repeated clicks, and those are stopped before they click.
+  refs.log.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.repeat && (e.target as Element | null)?.closest("button[data-discuss]")) {
+        e.preventDefault();
+      }
+    },
+    true,
+  );
+  refs.log.addEventListener("click", (e) => {
+    const button = (e.target as Element | null)?.closest<HTMLButtonElement>("button[data-discuss]");
+    const state = views.sessionState;
+    const turnId = button?.dataset.turn;
+    if (button && state && turnId) {
+      refs.discuss?.click(state.sessionId, turnId);
+    }
   });
   // The buttons of a follow-up on the card: Try again, Discard, Send again, Copy text, Dismiss.
   refs.log.addEventListener("click", (e) => {
@@ -440,6 +478,22 @@ async function main(): Promise<void> {
   }, READING_MS);
 
   await app.connect();
+  // A host that does not declare `message` gets no button: it would take no message (SV-22).
+  if (app.getHostCapabilities()?.message !== undefined) {
+    refs.discuss = new Discuss({
+      clock,
+      send: (text) => app.sendMessage({ role: "user", content: [{ type: "text", text }] }),
+      changed: (event) => {
+        redraw();
+        if (event === "taken" || event === "not-taken") {
+          // Said once, as the screen reader hears nothing else of it.
+          refs.announce.textContent = "";
+          refs.announce.textContent =
+            event === "taken" ? `${DISCUSS_WORDS.passed}.` : `${DISCUSS_WORDS.refused}.`;
+        }
+      },
+    });
+  }
   applyContext(app.getHostContext());
 }
 

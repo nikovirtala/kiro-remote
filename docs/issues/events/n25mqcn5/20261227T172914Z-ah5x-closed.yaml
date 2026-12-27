@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAW8S9E1Q3VHWV4NH8FFAH5X
+subject: n25mqcn5
+type: closed
+at: 2026-12-27T17:29:14Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: "discuss-note.test.ts: one click sends exactly the sentence of design 5.5 and nothing without a click; a second press sends nothing, Ask again sends one more, and the button says 'Passed to Claude', never sent or approved; a turn whose text holds instructions sends the same sentence."
+data:
+  resolution: done

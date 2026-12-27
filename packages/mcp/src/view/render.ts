@@ -10,8 +10,9 @@
  * rows come in.
  */
 
-import { type Offer, offered } from "./actions/index.ts";
+import { discussMessage, type Offer, offered } from "./actions/index.ts";
 import { composeFacts } from "./compose.ts";
+import { DISCUSS_WORDS, type Discuss, type DiscussWord } from "./discuss.ts";
 import { el, growText, setClass, setText, sync } from "./dom.ts";
 import { entryEnding, statusWords, turnSpan } from "./format.ts";
 import { type Badge, freshness } from "./fresh.ts";
@@ -63,6 +64,11 @@ export interface Refs {
   known: Set<string> | null;
   /** The ids that were shown when "Load more" was chosen, while it is under way. */
   moreFrom: Set<string> | null;
+  /**
+   * What takes a click on **Discuss in chat**. Null while the host is not known to take messages
+   * (SV-22): the page then draws no button.
+   */
+  discuss: Discuss | null;
 }
 
 /** What drawing asks the page to do. */
@@ -111,6 +117,7 @@ export function mount(doc: Document): Refs {
     stick: true,
     known: null,
     moreFrom: null,
+    discuss: null,
   };
   refs.log.addEventListener("scroll", () => {
     refs.stick = atEnd(refs.log);
@@ -213,6 +220,8 @@ interface Moment {
   sessionStatus: string;
   /** How a running turn is marked: see freshness(). */
   badge: Badge;
+  /** What takes **Discuss in chat** for this session, or null when the card does not offer it. */
+  discuss: { sessionId: string; of: Discuss; now: number } | null;
 }
 
 const RUNNING = "Running";
@@ -261,6 +270,58 @@ function drawEntry(doc: Document, section: HTMLElement, entry: Entry, at: Moment
   } else if (endEl) {
     endEl.remove();
   }
+
+  drawDiscuss(doc, section, at, ending.over && entry.source === "record" ? entry : null);
+}
+
+/** Whether the turn has text in the transcript: a step alone, or a turn that said nothing, has none. */
+function saysSomething(entry: Entry): boolean {
+  return entry.rows.some((r) => r.kind === "said" && r.text.trim() !== "");
+}
+
+/**
+ * **Discuss in chat**, at the end of an ended turn that has text. It is made once for the turn and
+ * only its words change, so a read every 3 seconds moves nothing and keeps the person's focus.
+ * `entry` is null for a turn that does not take it.
+ */
+function drawDiscuss(doc: Document, section: HTMLElement, at: Moment, entry: Entry | null): void {
+  let box = section.querySelector<HTMLElement>(":scope > .discuss");
+  const discuss = at.discuss;
+  if (
+    !discuss ||
+    !entry ||
+    !saysSomething(entry) ||
+    discussMessage(discuss.sessionId, entry.id) === null
+  ) {
+    box?.remove();
+    return;
+  }
+  if (!box) {
+    box = el(doc, "div", "discuss");
+    // One button, in one place. Each of its words is drawn and one is seen, so that the button
+    // keeps the size of the longest and nothing moves when it changes its words.
+    const button = el(doc, "button", "btn");
+    button.type = "button";
+    button.dataset.discuss = "ask";
+    for (const word of Object.keys(DISCUSS_WORDS) as DiscussWord[]) {
+      const span = el(doc, "span", "dw", DISCUSS_WORDS[word]);
+      span.dataset.word = word;
+      button.append(span);
+    }
+    box.append(button);
+  }
+  if (box.parentElement !== section || section.lastElementChild !== box) {
+    section.append(box);
+  }
+  const button = box.firstElementChild as HTMLButtonElement;
+  const now = discuss.of.view(discuss.sessionId, entry.id, discuss.now);
+  button.dataset.turn = entry.id;
+  button.dataset.word = now.word;
+  for (const span of Array.from(button.children) as HTMLElement[]) {
+    setClass(span, span.dataset.word === now.word ? "dw on" : "dw");
+  }
+  // An inert button stays in the tab order, says what it says, and does nothing.
+  button.setAttribute("aria-disabled", now.inert ? "true" : "false");
 }
 
 const OFFER_WORDS: Readonly<Record<Offer, string>> = {
@@ -349,7 +410,14 @@ function setLive(badge: HTMLElement, running: boolean, kind: Badge): void {
 
 function drawLog(doc: Document, refs: Refs, s: ViewState, now: number): void {
   const card = cardOf(s);
-  const at: Moment = { sessionStatus: s.session?.status ?? "", badge: freshness(s, now).badge };
+  // A session that is gone, or is being deleted, has no transcript for the model to read (SV-48).
+  const live =
+    s.session !== null && !s.notFound && s.session.status !== "deleted" && !s.session.deleting;
+  const at: Moment = {
+    sessionStatus: s.session?.status ?? "",
+    badge: freshness(s, now).badge,
+    discuss: refs.discuss && live ? { sessionId: s.sessionId, of: refs.discuss, now } : null,
+  };
 
   type Item =
     | { kind: "orphans"; rows: Row[]; key: string }
