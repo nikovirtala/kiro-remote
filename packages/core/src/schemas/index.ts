@@ -251,6 +251,13 @@ export const SessionSchema = z.object({
    * kiro-remote closed its own record. Present in a session list for such a session.
    */
   deletedReason: z.literal("external").optional(),
+  /**
+   * Present, and `true`, only while the session is being deleted: a delete was accepted and the
+   * session is not `deleted` yet. It goes on telling what the session does (`status`), and it takes
+   * no new prompt, link or wait (409, reason `session_deleting`). Left out otherwise, as
+   * `deletedReason` is.
+   */
+  deleting: z.literal(true).optional(),
   /** Linked pull requests. Present on GET /v1/sessions/{id} only. */
   links: z.array(LinkSchema).optional(),
   /** Pull requests the session waits for (present when the session is fetched by id). */

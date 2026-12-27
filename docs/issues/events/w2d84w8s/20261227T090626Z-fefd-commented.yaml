@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVC0KPF9Q3Q7FZGP2H2FEFD
+subject: w2d84w8s
+type: commented
+at: 2026-12-27T09:06:26Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: 'From the review of task 1.4 (pull request 93): what this issue describes is still so after its fix. In a session that is not marked, `LambdaConsumer.queuedPromptStarted` goes on with the turn when `startQueuedPrompt` answers false (`queued_prompt_failed_before_start` is no longer logged; the turn simply runs, as on main), and throws when the call throws. A test pins it: `delete-whole-way.test.ts`, "a queued prompt failed in the window of a session that is not marked", exempt from endsAgree with the two ends the log holds. Pull request 92 (`fix/turn-never-sent`) adds a try around `startQueuedPrompt` and `endUnsentTurn`, which ends a turn whose prompt Kiro never got. Once 92 and 93 are both in, this closes with a few lines: `queuedPromptStarted` takes the place of `startQueuedPrompt` inside 92''s try, once in the launch and once in the follow-up, and in a session that is not marked, with the prompt failed, it throws there instead of going on, so that `endUnsentTurn` ends the turn and puts the session back to `idle`; the test above then loses its exemption.'

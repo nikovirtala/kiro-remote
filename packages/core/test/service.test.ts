@@ -48,6 +48,15 @@ class FakeRepo {
     }
     s.version += 1;
   }
+  /** The mark of a delete: the real one is covered in delete-mark.test.ts. */
+  async markDeleteRequested(id: string): Promise<{ result: string; deleteRequestedAt: string }> {
+    const s = this.sessions.get(id);
+    if (s && s.deleteRequestedAt === undefined) {
+      s.deleteRequestedAt = new Date(1_000_000).toISOString();
+      return { result: "written", deleteRequestedAt: s.deleteRequestedAt };
+    }
+    return { result: "already", deleteRequestedAt: s?.deleteRequestedAt ?? "" };
+  }
   async queryLinks(): Promise<never[]> {
     return [];
   }

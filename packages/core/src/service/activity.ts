@@ -24,6 +24,7 @@ import type { SessionStatus, TurnStatus } from "../domain.ts";
 import type { Repository } from "../repo/repository.ts";
 import { firstChars } from "../repo/text.ts";
 import type { EventItem, QueuedPromptItem, SessionMetaItem } from "../repo/types.ts";
+import { isDeleting } from "./deleting.ts";
 import { SessionNotFoundError } from "./errors.ts";
 import { untilGap } from "./event-gap.ts";
 import { KEPT_WHEN_DELETED, queuedPromptTurnStatus, type ServiceDeps } from "./index.ts";
@@ -91,6 +92,11 @@ export interface ViewQueued {
 
 /** The answer of {@link readActivity}: what the view shows of a session. */
 export interface ViewActivity {
+  /**
+   * `deleting` is always there, `false` unless the session is being deleted (the mark is on it and
+   * it is not `deleted`): the field the view has read from the start. The session answers of the
+   * other reads leave it out instead of saying `false`.
+   */
   session: { status: SessionStatus; deleting: boolean };
   rows: Array<ViewStep | ViewSaid>;
   turns: ViewTurn[];
@@ -114,14 +120,6 @@ export interface ActivityArgs {
 export function activityWireSize(answer: ViewActivity): number {
   const json = JSON.stringify(answer);
   return json.length + JSON.stringify(json).length;
-}
-
-/**
- * Whether the session is being deleted. False until issue jntc4zjb marks one: this is the only
- * place that reads the mark.
- */
-export function isDeleting(_session: SessionMetaItem): boolean {
-  return false;
 }
 
 /* ------------------------------ from the events ----------------------------- */

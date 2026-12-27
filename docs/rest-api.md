@@ -33,12 +33,12 @@ delete needs `sessions:delete`. A session is visible only to its creator's sub.
 | POST   | `/v1/sessions`                                            | Launch a session. Returns **202** `{ sessionId, turnId }`; `turnId` is the id the first turn runs under.                                                                                                                                                                                                                                                                                         |
 | POST   | `/v1/sessions/adopt`                                      | Adopt an existing Kiro session. Body `{ kiroSessionId }`.                                                                                                                                                                                                                                                                                                                                        |
 | GET    | `/v1/sessions/{id}`                                       | Fetch one session, with `links`, `waits`, its prompt `queue` and `closesOnMerge` (expect the server to delete it after a merge; see below).                                                                                                                                                                                                                                                      |
-| DELETE | `/v1/sessions/{id}`                                       | Delete a session (needs `sessions:delete`).                                                                                                                                                                                                                                                                                                                                                      |
+| DELETE | `/v1/sessions/{id}`                                       | Delete a session (needs `sessions:delete`). **202** at once, whatever the turn is doing; the running turn ends within about a minute ([what a delete does](#deleting-a-session)).                                                                                                                                                                                                                |
 | POST   | `/v1/sessions/{id}/turns`                                 | Send a prompt. Returns **202**.                                                                                                                                                                                                                                                                                                                                                                  |
 | GET    | `/v1/sessions/{id}/turns/{turnId}`                        | Fetch a turn. Also of your own deleted session: [see below](#a-deleted-sessions-turns).                                                                                                                                                                                                                                                                                                          |
 | GET    | `/v1/sessions/{id}/state`                                 | The session's `{ id, status, updatedAt }`, a deleted session included: what a delete task reads. **404** for a missing session and for another user's alike.                                                                                                                                                                                                                                     |
 | GET    | `/v1/sessions/{id}/waits/{owner}/{repo}/{n}/state?since=` | Where the session's wait for the PR stands, a deleted session included: `{ sessionId, pr, sessionStatus, waiting, wake }`, the wake created at or after `since` (ISO-8601, the wait's `createdAt`). What a wait task reads. **404** for a missing session and for another user's alike.                                                                                                          |
-| GET    | `/v1/sessions/{id}/events`                                | Long-poll the event log. Query: `after=<seq>`, `wait=<0..20s>`, `types`. Returns `{ events, nextCursor, turnStatus }`, and `held: true` when later events are stored but held back (see [the events log and gaps](#the-events-log-and-gaps)).                                                                                                                                                    |
+| GET    | `/v1/sessions/{id}/events`                                | Long-poll the event log. Query: `after=<seq>`, `wait=<0..20s>`, `types`. Returns `{ events, nextCursor, turnStatus }`, `held: true` when later events are stored but held back (see [the events log and gaps](#the-events-log-and-gaps)), and `deleting: true` while the session is being deleted.                                                                                               |
 | GET    | `/v1/sessions/{id}/activity`                              | What the session view reads: steps, texts, turns, queue, status and a cursor, in one bounded read that does not wait. Query: `after=<seq>`, `turns` (repeat it). The owner's deleted session included. See [the session view's read](#the-session-views-read).                                                                                                                                   |
 | POST   | `/v1/sessions/{id}/cancel`                                | Cancel the active turn.                                                                                                                                                                                                                                                                                                                                                                          |
 | GET    | `/v1/sessions/{id}/permissions`                           | List permission requests. Query: `status=pending`.                                                                                                                                                                                                                                                                                                                                               |
@@ -147,12 +147,57 @@ so a delete and the turn's own end in the same second leave `completed` (`true`)
 (`false`) as the first of them wrote it. Design:
 [section 5.6](./design/delete-during-a-turn.md#56-what-the-records-say).
 
-`DELETE /v1/sessions/{id}` first fails each queued prompt (`session_deleted`),
-then queues the delete. A session with queued prompts is never deleted or
-closed automatically: an automatic close (`GITHUB_AUTO_CLOSE_ON_MERGE`) waits until
-the queue is empty and is then decided again. It also waits while a turn runs, and is
-decided again when a later turn has ended
-([how](./github.md#a-close-is-carried-out-for-the-turn-it-was-decided-after)).
+A session with queued prompts is never closed automatically: an automatic close
+(`GITHUB_AUTO_CLOSE_ON_MERGE`) waits until the queue is empty and is then decided again. It also
+waits while a turn runs, and is decided again when a later turn has ended
+([how](./github.md#a-close-is-carried-out-for-the-turn-it-was-decided-after)). A delete by the
+caller is another call, described next.
+
+#### Deleting a session
+
+`DELETE /v1/sessions/{id}` answers **202** `{ sessionId, status: "deleting" }` at once and does not wait
+for a turn. It sends the delete command, then writes the mark (`deleteRequestedAt`, a time on the
+session, written once and never shown), then fails each queued prompt (`session_deleted`). A second
+`DELETE` answers the same and leaves the first time. A session that is deleted already answers
+**404**, as any deleted session does. After an error (a **5xx**, or no answer at all) the delete may
+or may not be under way: the queue may have taken the command and lost only its answer, or the
+error came from the write of the mark, after the command. Send the call again. A call that answered
+an error gives its key up, so the call sent again sends a second command, which harms nothing. A
+**404** to it means that the delete has been carried out. An error while the prompts are failed is
+not reported: the delete is accepted, and the bridge fails what is still open.
+
+- **The running turn ends** as `failed` with `stopReason: "session_deleted"` within about a minute,
+  and the session reads `deleted`. Work in progress is lost, and a command that was running is stopped
+  in the middle. What the turn pushed or opened before stays, and a push that was under way when the
+  delete landed may still have reached GitHub.
+- **Every reader says `deleting: true`**, only while it is being deleted: `GET /v1/sessions/{id}`,
+  each session of `GET /v1/sessions` and `GET /v1/sessions/{id}/events`. The field is left out
+  otherwise, as `deletedReason` is, and for a `deleted` session. `status` goes on saying what the
+  session does. `GET /v1/sessions/{id}/activity` has had the field from the start, always there:
+  `true` while the session is being deleted, `false` otherwise.
+- **An events poll that was waiting** when the delete was accepted answers at once, with what it had
+  (`events: []` and `nextCursor` as sent when nothing was new) and `deleting: true`: the mark moves
+  neither the session's version nor its event log. A poll that starts after it waits as usual.
+- **Every call that changes the session is refused** with **409**, `type: invalid-state` and
+  `reason: "session_deleting"`: `POST /v1/sessions/{id}/turns`, `POST` of a link or of a wait,
+  `PATCH` of the config, `POST` of a cancel and of a permission answer. Accepted: another `DELETE`,
+  `DELETE` of a link and `DELETE` of a wait, so that a pull request is never stuck with a session
+  that is on its way out. A retry with the key of a prompt that was accepted before the delete gets
+  its answer, the prompt failed with `session_deleted`, and is not refused.
+- **The session counts toward the limit** of 10 active sessions until it is `deleted`, and the
+  **429** message counts it (`cloud session limit reached (10/10)`).
+
+```text
+DELETE /v1/sessions/01JABC          Idempotency-Key: k-1
+202 {"sessionId":"01JABC","status":"deleting"}
+
+POST /v1/sessions/01JABC/turns      {"prompt":"go on","whenBusy":"queue"}
+409 application/problem+json
+{"type":"https://kiro-remote.nikovirtala.dev/problems/invalid-state","title":"Conflict","status":409,"detail":"session_deleting: session 01JABC is being deleted, so nothing else can change it","reason":"session_deleting"}
+```
+
+Sources: [design](./design/delete-during-a-turn.md) sections 5.1, 5.3 and 5.6, and ADR
+[`tdqj4fjt`](./adr/decisions/tdqj4fjt-mark-an-accepted-delete-beside-the-status-and-send-its.md).
 
 `GET /v1/capabilities` answers `server` next to `capabilities`, the server's own
 facts (not part of `CONFIG#CAPS`): `{ github: { enabled, autoCloseOnMerge } }`.
@@ -277,8 +322,9 @@ stateDiagram-v2
   again.
 - `failed` means the cloud session could not be created, so there is nothing to
   prompt; delete the session and launch a new one.
-- `DELETE /v1/sessions/{id}` answers `status: "deleting"`; the row reads
-  `deleted` once the bridge has deleted the cloud session.
+- `DELETE /v1/sessions/{id}` answers `status: "deleting"` at once. The session goes on saying
+  what it does and adds `deleting: true`; the row reads `deleted` once the bridge has deleted
+  the cloud session, within about a minute ([how](#deleting-a-session)).
 - `deleted` is final: nothing a worker writes later changes it, not a turn that finishes
   after the delete nor a launch that was still starting its sandbox. A turn that was running
   when the delete landed ends as `failed` with `stopReason: "session_deleted"` (or
@@ -294,8 +340,8 @@ Kiro session ([design](./design/session-views.md), section 5.3). The stdio MCP c
 through this route, and the API's own `/mcp` reads the same function in process. It answers
 `{ session, rows, turns, queue, nextCursor, more, earlier }`:
 
-- `session`: `{ status, deleting }`. `deleting` is `false` until a session can be marked as being
-  deleted.
+- `session`: `{ status, deleting }`. `deleting` is `true` while the session is being deleted (a
+  delete was accepted and the session is not `deleted` yet), and `false` otherwise.
 - `rows`: what happened, in order. A `step` (from `tool.call` and `tool.update`) has the tool
   call's `id`, `title`, Kiro's `status` and the first 200 characters of its `command`; a step that
   changes is sent again with the same `id`, and an empty `title` or `status` means that the events

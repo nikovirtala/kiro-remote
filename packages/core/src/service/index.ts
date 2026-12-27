@@ -54,6 +54,7 @@ import type {
 } from "../schemas/index.ts";
 import { matchesAllowList } from "./allowlist.ts";
 import type { CommandQueue } from "./commands.ts";
+import { deletingField, isDeleting, refuseWhenDeleting } from "./deleting.ts";
 import {
   ConcurrencyLimitError,
   InvalidStateError,
@@ -192,6 +193,8 @@ function toSessionView(item: SessionMetaItem): SessionView {
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     ...(item.deletedReason ? { deletedReason: item.deletedReason } : {}),
+    // Only while it is being deleted, as `deletedReason` is only there for a session that has one.
+    ...deletingField(item),
   };
 }
 
@@ -222,6 +225,24 @@ export async function loadOwned(
         : undefined;
     throw new SessionNotFoundError(id, why);
   }
+  return item;
+}
+
+/**
+ * {@link loadOwned} for a call that changes the session: a session that is being deleted is refused
+ * with 409 and the reason `session_deleting` ({@link refuseWhenDeleting}, the one check). A call
+ * that may change such a session (a delete, an unlink, the end of a wait) loads it with
+ * {@link loadOwned} or reads it itself; `ACCEPTED_WHEN_DELETING` lists them. The refusal is a
+ * politeness: the mark does not change `version`, so a call that read the session just before it
+ * is caught by the repository or the bridge (`REFUSED_WHEN_DELETING` says which, for each call).
+ */
+export async function loadOwnedForChange(
+  deps: ServiceDeps,
+  principal: Principal,
+  id: string,
+): Promise<SessionMetaItem> {
+  const item = await loadOwned(deps, principal, id);
+  refuseWhenDeleting(item);
   return item;
 }
 
@@ -508,6 +529,18 @@ export async function sendPrompt(
   if (ownTurnId && own && own.status !== "queued" && own.status !== "delivered") {
     return ownPromptView(sessionId, ownTurnId, own);
   }
+  // A session that is being deleted takes no new prompt (DL-12). A prompt this key already stored
+  // is not refused for the state it met since: it is failed with `session_deleted`, as a deleted
+  // session's is, and the answer says so.
+  if (isDeleting(session)) {
+    if (ownTurnId && own) {
+      const view = await deletedOwnPromptView(deps, sessionId, ownTurnId, opts.source ?? "rest");
+      if (view) {
+        return view;
+      }
+    }
+    refuseWhenDeleting(session);
+  }
 
   const queued = (await openQueuedPrompts(deps, sessionId)).filter((q) => q.id !== ownTurnId);
   const running = session.status === "running" || session.status === "awaiting_permission";
@@ -607,7 +640,7 @@ export async function steer(
   content: string,
   run?: IdempotentRun,
 ): Promise<void> {
-  const session = await loadOwned(deps, principal, sessionId);
+  const session = await loadOwnedForChange(deps, principal, sessionId);
   authorize(principal, "steer", { createdBy: session.createdBy });
   await deps.queue.enqueue({
     kind: "steer",
@@ -624,7 +657,7 @@ export async function cancelTurn(
   sessionId: string,
   run?: IdempotentRun,
 ): Promise<void> {
-  const session = await loadOwned(deps, principal, sessionId);
+  const session = await loadOwnedForChange(deps, principal, sessionId);
   authorize(principal, "cancel", { createdBy: session.createdBy });
   await deps.queue.enqueue({
     kind: "cancel",
@@ -645,7 +678,7 @@ export async function answerPermission(
   },
   run?: IdempotentRun,
 ): Promise<void> {
-  const session = await loadOwned(deps, principal, sessionId);
+  const session = await loadOwnedForChange(deps, principal, sessionId);
   authorize(principal, "answerPermission", { createdBy: session.createdBy });
 
   const perm = await deps.repo.getPermission(sessionId, requestId);
@@ -681,7 +714,7 @@ export async function setConfig(
   args: { model?: string; effort?: string; mode?: string },
   run?: IdempotentRun,
 ): Promise<void> {
-  const session = await loadOwned(deps, principal, sessionId);
+  const session = await loadOwnedForChange(deps, principal, sessionId);
   authorize(principal, "config", { createdBy: session.createdBy });
   await deps.queue.enqueue({
     kind: "setConfig",
@@ -694,6 +727,34 @@ export async function setConfig(
   });
 }
 
+/**
+ * Delete a session the caller owns, at once: the call does not wait for a turn (DL-1). In this
+ * order (DL-2, ADR tdqj4fjt), so that a death between two steps leaves a state the bridge or a
+ * retry with the same key finishes:
+ *
+ *  1. the delete command goes on the session's queue: it is the work, and from here on the delete
+ *     happens. An error here is thrown; the queue may still have taken the command and lost only
+ *     its answer, so the delete may or may not be under way.
+ *  2. the mark (`deleteRequestedAt`) is written, so that every reader says `deleting` and nothing
+ *     new starts (DL-4: once, never changed). What {@link Repository.markDeleteRequested} answers:
+ *     `written` and `already` (a second delete leaves the first time) go on; `deleted` (the command
+ *     ran before the mark) and `missing` (no row) are an accepted delete as well, since the session
+ *     is gone or on its way and nothing is left to mark. `not_idle` and `later_turn` answer only to
+ *     an automatic close's conditions, which this call does not pass. An error is thrown: the
+ *     command is sent, so the delete happens, but without the mark it waits behind a followed turn
+ *     as it did before this change, and the caller is not told that it is being deleted.
+ *  3. the queued prompts are failed (`session_deleted`), visibly, now instead of when the command
+ *     is carried out. An error here is logged and not thrown: the delete is accepted and visible,
+ *     and the bridge fails whatever is still open when it carries the command out.
+ *
+ * What a caller can rely on: after any error the delete may or may not be under way, and the call
+ * is to be sent again. A call that answered an error gives its key up, so the call sent again mints
+ * a new command id and sends a second command; that harms nothing, since a delete that finds the
+ * mark or the session deleted only finishes what is left. When the delete has been carried out by
+ * then, the call answers "not found", which means that it is done. A retry whose first run died
+ * (its key is taken over, with its command id) and finds the session deleted by this service is
+ * done and answers success.
+ */
 export async function deleteSession(
   deps: ServiceDeps,
   principal: Principal,
@@ -715,13 +776,7 @@ export async function deleteSession(
     throw err;
   }
   authorize(principal, "delete", { createdBy: session.createdBy });
-  // A deleted session runs nothing, so each prompt still waiting fails now, visibly, instead of
-  // when the delete command reaches the bridge (which can be after a long turn). The bridge fails
-  // whatever was queued meanwhile.
-  await failOpenQueuedPrompts(deps, sessionId, {
-    reason: "session_deleted",
-    source: opts.source ?? "rest",
-  });
+  const source = opts.source ?? "rest";
   await deps.queue.enqueue({
     kind: "delete",
     sub: principal.sub,
@@ -729,6 +784,50 @@ export async function deleteSession(
     commandId: idSource(deps, opts.run)(),
     ...(opts.source ? { source: opts.source } : {}),
   });
+  let mark: Awaited<ReturnType<Repository["markDeleteRequested"]>>;
+  try {
+    mark = await deps.repo.markDeleteRequested(sessionId);
+  } catch (err) {
+    console.warn(
+      JSON.stringify({
+        level: "WARN",
+        message: "delete_mark_not_written",
+        sessionId,
+        source,
+        error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+      }),
+    );
+    throw err;
+  }
+  switch (mark.result) {
+    case "written":
+    case "already":
+    case "deleted":
+    case "missing":
+      break;
+    case "not_idle":
+    case "later_turn":
+      // Only an automatic close's conditions give these answers, and none were passed.
+      throw new Error(`the mark of session ${sessionId} was refused as ${mark.result}`);
+    default: {
+      // A new answer of the repository fails to compile here: read it before the delete answers.
+      const unhandled: never = mark.result;
+      return unhandled;
+    }
+  }
+  try {
+    await failOpenQueuedPrompts(deps, sessionId, { reason: "session_deleted", source });
+  } catch (err) {
+    console.warn(
+      JSON.stringify({
+        level: "WARN",
+        message: "delete_prompts_not_failed",
+        sessionId,
+        source,
+        error: err instanceof Error ? { name: err.name, message: err.message } : String(err),
+      }),
+    );
+  }
 }
 
 export async function getSession(
@@ -948,6 +1047,11 @@ export interface EventsPage {
   nextCursor: number;
   turnStatus: string | null;
   /**
+   * Present (and true) only while the session is being deleted: the delete is accepted and the
+   * session is not `deleted` yet. A poll that began before the mark returns at once when it lands.
+   */
+  deleting?: true;
+  /**
    * Present (and true) when events after this page are stored but held back: one before them took
    * its number and is not stored yet. Poll again with `nextCursor`; the held events come when the
    * missing one is stored, or when the event after it is EVENT_GAP_WAIT_MS old.
@@ -996,7 +1100,12 @@ const defaultSleep = (ms: number): Promise<void> =>
  * `after`.
  *
  * The session row is re-read on every iteration, so `turnStatus` is current
- * and a session deleted mid-wait surfaces as {@link SessionNotFoundError}.
+ * and a session deleted mid-wait surfaces as {@link SessionNotFoundError}. The delete mark does not
+ * move the session's `version` and writes no event, so a poll would not learn of it before its
+ * deadline: a poll that found no mark when it began answers as soon as it finds one, with what it
+ * has (an empty page when nothing is new) and `deleting: true`. A poll that began on a marked
+ * session waits as usual and says `deleting: true` in its answer: its caller was told already, and
+ * the turn's end, which the delete writes, wakes it.
  * The poll keeps waiting whatever the session status is (an idle session can
  * still receive events from a prompt the bridge has not picked up yet).
  */
@@ -1017,9 +1126,12 @@ export async function readEvents(
   // Every event up to `place` was looked at and passed; the next look starts after it.
   let place = args.after;
   let pagesRead = 0;
+  let markedAtStart: boolean | undefined;
 
   for (let sleeps = 0; ; sleeps++) {
     const session = await loadOwned(deps, principal, sessionId);
+    markedAtStart ??= isDeleting(session);
+    const markLanded = !markedAtStart && isDeleting(session);
     let items: EventItem[] = [];
     let waiting = false;
     let bounded = false;
@@ -1049,7 +1161,7 @@ export async function readEvents(
       }
     }
     const remaining = deadline - now();
-    if (items.length > 0 || bounded || remaining <= 0 || sleeps >= maxSleeps) {
+    if (items.length > 0 || bounded || markLanded || remaining <= 0 || sleeps >= maxSleeps) {
       // Only what is given is read from S3.
       const events: EventView[] = await Promise.all(
         items.map(async (e) => ({
@@ -1069,6 +1181,7 @@ export async function readEvents(
         events,
         nextCursor,
         turnStatus: deriveTurnStatus(session.status),
+        ...deletingField(session),
         ...(waiting ? { held: true as const } : {}),
       };
     }

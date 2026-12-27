@@ -1,0 +1,23 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVCYPAKKBQ1E1FSYPST8A2F
+subject: 9gb0zaa7
+type: closed
+at: 2026-12-27T09:22:51Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: |-
+  Each condition, and the comment on the issue, met in this change (pull request 93, after its review):
+  - Each row of the table in section 5.1 is a test, for the function that dies before the command, after it and after the mark: packages/api/test/delete-accepted.test.ts sends DELETE with a key, holds the call at each of four points (before the command, after the command, after the mark, before the result is stored), lets the reservation run out and sends the same call again: one command id, the mark, the prompt failed, the answer of an undisturbed call; for the last three, a retry after the bridge carried the delete out answers 202. packages/core/test/delete-accepted.test.ts covers a first run that died after the command and after the mark, with each answer of markDeleteRequested (written, already, deleted, missing, an error) and an error while the prompts are failed, on the in-memory fake and on the AWS Emulator. packages/bridge/test/delete-whole-way.test.ts runs what the API leaves (a command without the mark, a mark without the failed prompts) through the real consumer to deleted. After any error the delete may or may not be under way; the docs and the docstring say to send it again, and that not found then means it is done.
+  - deleting: true in kiro_get_session, kiro_list_sessions, kiro_wait_for_events, the activity read and their REST routes, only while it is being deleted. The session answers and the events page have it as an optional true, left out otherwise and for a deleted session, as deletedReason is; the activity read keeps its field, always there and true only while being deleted. Tests in core (both backends), api (REST routes, OpenAPI) and mcp (both clients, and the card's state from the activity field). An events poll that began before the mark answers when it lands.
+  - A table of every call that changes a session: REFUSED_WHEN_DELETING and ACCEPTED_WHEN_DELETING in packages/core/src/service/deleting.ts. Each refused call loads the session through loadOwnedForChange, the one check, and the table says what catches a call that read the session just before the mark. The test reads the exports of every module in packages/core/src/service/ and fails for a function in none of the lists; each refused call is also called for a marked session and gets 409 with the reason session_deleting. A keyed launch retried after its session was marked or deleted is issue 7rg9wmsg.
+  - The names and input schemas in tools/list are the same: a test pins the hash of both, taken from main before the change, and the fixtures differ in the description of kiro_delete_session alone.
+  - The delete task says "The session is being deleted.", and a marked session counts toward the limit until it is deleted: a launch and an adopt at the cap are refused with the same message with and without a mark, and the slot is free once the session is deleted.
+  - From the comment: one end for a turn. LambdaConsumer.queuedPromptStarted ends nothing: when startQueuedPrompt answers false or throws, it reads the session (a read that fails counts as no mark), and a deleted session finishes late, a marked one stops the turn and leaves the row running for the delete, and otherwise the turn goes on or the error is thrown, as on main. endTurnOfDeleted asks endedByItsPrompt before it ends the row, whether the row is there or not, and when the prompt owns the end it ends the row with no event. delete-whole-way.test.ts holds the 14 cases (a launch and a queued prompt; no fault, startQueuedPrompt, the read of the mark, finishTurn and the read of the prompt each throwing, a worker that dies before startQueuedPrompt, a prompt whose event was never written): one end in each, and no failed message but the killed worker's. The first version of this change fails 12 of them and main 12. A transaction that meets another on one of its items (TransactionConflict) is tried again in FeedWriter.transact, and a plain write of a queued prompt that meets one is sent again a few times. What is left: a caller that has written a prompt's status and not yet its event at the moment the delete command looks gives the turn two ends.
+data:
+  resolution: done

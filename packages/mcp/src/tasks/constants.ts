@@ -29,8 +29,8 @@ export const TASK_TTL_MS = 24 * 60 * 60 * 1000;
  * client may poll less often than this.
  *
  * - `turn`: {@link TASK_TTL_MS} and {@link TASK_POLL_INTERVAL_MS}, as above.
- * - `delete`: a delete waits at most behind the turn in front of it on the
- *   command queue and then takes seconds, so an hour covers it with room; 5 s,
+ * - `delete`: a delete ends the running turn and is done within about a minute,
+ *   or 15 minutes when a worker was killed, so an hour covers it with room; 5 s,
  *   the same as a turn, since it settles about as fast.
  * - `wait`: a wait lasts as long as the pull request stays open, which is days
  *   rather than hours, so 7 days (the queue row's own retention,

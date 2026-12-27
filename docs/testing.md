@@ -284,6 +284,27 @@ KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-
 KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test mark-world
 ```
 
+`packages/core/test/delete-accepted.test.ts` and `packages/bridge/test/delete-whole-way.test.ts` cover
+task 1.4 (issue `9gb0zaa7`, design sections 5.1, 5.3, 5.6 and 7). The first runs the service's
+`deleteSession` on both backends: the order of its three steps, what each answer of the mark does to
+the call, the refusal of every other call that changes a session, the table in `service/deleting.ts`
+(a test fails for an exported call of `packages/core/src/service/` that is in none of its lists), the
+limit, and what the readers say. The second runs the API's `deleteSession` on a client of its own
+at each moment of a launch, a queued prompt and a wake (the six of task 1.3, and two more: before the
+turn is stored, and after it is stored and before the prompt is marked started) and in a followed
+turn, then the delete command it sent through the real consumer, with a drain that finds the mark as
+the other way to mark, and a prompt that read the session just before the mark. It also holds the
+fourteen cases of a prompt that is failed between its turn's row and the call that marks it started
+(a launch and a queued prompt; no fault, each call there that throws, a worker that dies there, and a
+prompt whose event was never written): one end in each. Every case ends with `endsAgree`. `packages/api/test/delete-accepted.test.ts`
+and `packages/mcp/test/delete-accepted.test.ts` hold the REST and tool answers and a retry with the same
+key after the function died at each step.
+
+```bash
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-core test delete-accepted
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test delete-whole-way
+```
+
 The tests create and delete their own table and refuse to run unless
 `AWS_ENDPOINT_URL` is a loopback address, so they cannot reach real AWS.
 

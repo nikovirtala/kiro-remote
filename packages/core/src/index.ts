@@ -43,6 +43,7 @@ export * from "./schemas/jsonschema.ts";
 export * from "./service/activity.ts";
 export * from "./service/allowlist.ts";
 export * from "./service/commands.ts";
+export * from "./service/deleting.ts";
 export * from "./service/errors.ts";
 export * from "./service/event-gap.ts";
 export * from "./service/feed.ts";

@@ -23,7 +23,11 @@ import type {
   TaskV2,
 } from "@modelcontextprotocol/ext-tasks/core/v2";
 import type { ClientTurn } from "@nikovirtala/kiro-remote-api";
-import { type Principal, SessionNotFoundError } from "@nikovirtala/kiro-remote-core";
+import {
+  isSessionDeletingRefusal,
+  type Principal,
+  SessionNotFoundError,
+} from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "../client.ts";
 import {
   readTranscript,
@@ -249,7 +253,16 @@ export class TurnTaskStore implements TaskStore {
       return false;
     }
     if (snapshot.turn.status === "running") {
-      await this.#client.cancelTurn(this.#principal(), ref.sessionId);
+      try {
+        await this.#client.cancelTurn(this.#principal(), ref.sessionId);
+      } catch (err) {
+        // A session that is being deleted refuses the cancel (`session_deleting`), and its running
+        // turn is ended by the delete. The cancel is acknowledged as before, and nothing is sent
+        // (design 5.3).
+        if (!isSessionDeletingRefusal(err)) {
+          throw err;
+        }
+      }
     }
     return true;
   }

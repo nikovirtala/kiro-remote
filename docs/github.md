@@ -183,7 +183,14 @@ queued, the bridge sends a plain harvest (no close), starts the next queued prom
 and records that a close is owed (`closeAfterQueue` on the session). The
 settle of the turn that leaves the queue empty asks for the close again, and the
 decision above (open PRs keep the session) is made then. A delete by the caller is
-different: it fails each queued prompt first.
+different: it answers at once and does not wait for a turn or for the queue. The session says
+`deleting: true`, each queued prompt fails (`session_deleted`), a running turn is ended within
+about a minute, and the work it had under way may still have reached GitHub: a push in flight can
+land, and a pull request that the turn opened before stays open (it is not harvested, since a turn of a deleted session sends no harvest message, and a trailer is accepted until the session is `deleted`). Between the call and
+the end of the delete the session takes no new link and no new wait (**409**, `session_deleting`);
+unlinking and stopping a wait are accepted, as for a deleted session, and the wakes that arrive are
+dropped (`session_deleted`). See
+[the delete](./rest-api.md#deleting-a-session).
 
 #### A close is carried out for the turn it was decided after
 

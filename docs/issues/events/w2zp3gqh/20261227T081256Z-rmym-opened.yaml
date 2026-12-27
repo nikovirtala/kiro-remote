@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAV8YN4PNMKKAFC2NXMRRMYM
+subject: w2zp3gqh
+type: opened
+at: 2026-12-27T08:12:56Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: The card reads a session_deleting refusal as not confirmed
+  template: task
+  template_version: 1
+  parent: qe3v0kb7

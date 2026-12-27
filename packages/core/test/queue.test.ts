@@ -306,7 +306,7 @@ describe("a steer and a queue together", () => {
 });
 
 describe("deleting a session with a queue", () => {
-  it("fails each queued prompt first, visibly, and only then sends the delete", async () => {
+  it("sends the delete, writes the mark, and then fails each queued prompt, visibly", async () => {
     const w = await setup();
     const a = await w.send("queue");
     const b = await w.send("queue");
@@ -336,7 +336,7 @@ describe("deleting a session with a queue", () => {
       ["mcp", { turnId: a.id, whenBusy: "queue", reason: "session_deleted" }],
       ["mcp", { turnId: b.id, whenBusy: "queue", reason: "session_deleted" }],
     ]);
-    // The delete follows.
+    // The delete went first (delete-accepted.test.ts holds the order).
     expect(w.queue.commands.map((c) => c.kind)).toEqual(["delete"]);
   });
 

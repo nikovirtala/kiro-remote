@@ -56,7 +56,7 @@ describe("kiro_delete_session over /mcp", () => {
     if (execution.kind !== "task") throw new Error("expected a task");
     expect(await session.task(execution.handle.taskId).snapshot()).toMatchObject({
       status: "working",
-      statusMessage: "The delete is queued behind any turn the session is running.",
+      statusMessage: "The session is being deleted.",
     });
     expect(h.queue.commands.map((c) => c.kind)).toEqual(["delete"]);
 

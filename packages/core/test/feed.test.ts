@@ -516,6 +516,100 @@ describe("the sequence", () => {
     },
   );
 
+  /** A table that cancels the first transactions with these reasons, then commits. */
+  const cancelling = (...answers: Array<Array<{ Code: string }>>) => {
+    let sends = 0;
+    return {
+      get sends() {
+        return sends;
+      },
+      async send(cmd: { constructor: { name: string } }) {
+        if (cmd.constructor.name !== "TransactWriteCommand") {
+          return {};
+        }
+        const reasons = answers[sends++];
+        if (reasons) {
+          throw Object.assign(new Error("cancelled"), {
+            name: "TransactionCanceledException",
+            CancellationReasons: reasons,
+          });
+        }
+        return {};
+      },
+    };
+  };
+  const OP = { Put: { TableName: "t", Item: { PK: "p", SK: "s" } } };
+  const DRAFT = {
+    sessionId: "S1",
+    pr: null,
+    type: "prompt.failed" as const,
+    source: "rest" as const,
+    payload: {},
+  };
+
+  it.each([
+    ["with the feed", "owner", [DRAFT]],
+    ["without the feed", null, []],
+  ] as const)(
+    "a conflict on an item of the operations (another writer holds the prompt) is tried again, %s",
+    async (_name, owner, drafts) => {
+      // DynamoDB cancels a transaction that meets another one on the same item with the reason
+      // TransactionConflict at that item's place, and the SDK does not try it again.
+      const conflict =
+        owner === null
+          ? [{ Code: "TransactionConflict" }]
+          : [{ Code: "TransactionConflict" }, { Code: "None" }, { Code: "None" }];
+      const ddb = cancelling(conflict, conflict);
+      vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void) => {
+        fn();
+        return 0;
+      }) as never);
+      try {
+        await new FeedWriter(ddb as never, "t", () => T0).transact(owner, [OP], [...drafts]);
+      } finally {
+        vi.restoreAllMocks();
+      }
+      expect(ddb.sends).toBe(3);
+    },
+  );
+
+  it("a failed condition of an operation stays a FeedConflictError, also beside a conflict elsewhere", async () => {
+    const ddb = cancelling([
+      { Code: "ConditionalCheckFailed" },
+      { Code: "TransactionConflict" },
+      { Code: "None" },
+    ]);
+    await expect(
+      new FeedWriter(ddb as never, "t", () => T0).transact("owner", [OP], [DRAFT]),
+    ).rejects.toMatchObject({ name: "FeedConflictError", index: 0 });
+    expect(ddb.sends).toBe(1);
+  });
+
+  it("a conflict on an operation that does not end gives up after 12 attempts", async () => {
+    const conflict = [{ Code: "TransactionConflict" }, { Code: "None" }, { Code: "None" }];
+    const ddb = cancelling(...Array.from({ length: 20 }, () => conflict));
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void) => {
+      fn();
+      return 0;
+    }) as never);
+    try {
+      await expect(
+        new FeedWriter(ddb as never, "t", () => T0).transact("owner", [OP], [DRAFT]),
+      ).rejects.toMatchObject({ name: "TransactionCanceledException" });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(ddb.sends).toBe(12);
+  });
+
+  it("another reason on an operation (throttling, validation) is not tried again", async () => {
+    const ddb = cancelling([{ Code: "ThrottlingError" }, { Code: "None" }, { Code: "None" }]);
+    await expect(
+      new FeedWriter(ddb as never, "t", () => T0).transact("owner", [OP], [DRAFT]),
+    ).rejects.toMatchObject({ name: "TransactionCanceledException" });
+    expect(ddb.sends).toBe(1);
+  });
+
   it("a transaction whose own condition fails writes no event and does not burn a sequence number", async () => {
     const w = await setup();
     await w.repo.createWait({ sessionId: "S1", pr: "octo/repo#1", source: "mcp" });
