@@ -189,6 +189,12 @@ describe("what a failed call means", () => {
       "refused",
       "session-not-found",
     ],
+    [
+      "session being deleted",
+      toolError(`session_deleting: session ${S1} is being deleted, so nothing else can change it`),
+      "refused",
+      "session-deleting",
+    ],
     ["not the owner", toolError("forbidden"), "refused", "forbidden"],
     ["not signed in", toolError("unauthorized"), "refused", "unauthorized"],
     [

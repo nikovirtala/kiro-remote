@@ -219,7 +219,7 @@ const placesOf = (view: FrameLocator) =>
     add("title", document.getElementById("title"));
     add("summary", document.getElementById("pr-summary"));
     for (const b of Array.from(document.querySelectorAll("button"))) {
-      if (!b.closest("#log") && !b.closest("#prs")) {
+      if (!b.closest("#log") && !b.closest("#prs") && !b.closest("#del")) {
         add(`button#${b.id}`, b);
       }
     }
@@ -397,7 +397,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
       "https://github.com/another-owner/another-repository-with-a-long-name/pull/99",
     );
     await pw(narrow.view.locator("#pr-hint")).toHaveText(
-      "Reads as another-owner/another-repository-with-a-long-name#99. Already linked.",
+      "Already linked. Reads as another-owner/another-repository-with-a-long-name#99.",
     );
     const lines = await narrow.view.locator("#pr-hint").evaluate((el) => {
       const lh = Number.parseFloat(getComputedStyle(el).lineHeight);
@@ -440,7 +440,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     await trigger(second.view, "link", "me/tool#8");
     await expectEffect(second.view, "link", 10_000, "me/tool#8");
     await field(second.view).fill("https://github.com/ME/TOOL/pull/8");
-    await pw(second.view.locator("#pr-hint")).toHaveText("Reads as ME/TOOL#8. Already linked.");
+    await pw(second.view.locator("#pr-hint")).toHaveText("Already linked. Reads as ME/TOOL#8.");
     await pw(second.view.locator("#pr-link")).toHaveAttribute("aria-disabled", "true");
     await second.context.close();
   }, 60_000);

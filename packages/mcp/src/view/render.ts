@@ -10,12 +10,13 @@
  * rows come in.
  */
 
-import { discussMessage, type Offer, offered } from "./actions/index.ts";
+import { discussMessage, isDeleting, type Offer, offered } from "./actions/index.ts";
 import { composeFacts } from "./compose.ts";
 import { DISCUSS_WORDS, type Discuss, type DiscussWord } from "./discuss.ts";
 import { el, growText, setClass, setText, sync } from "./dom.ts";
 import { entryEnding, statusWords, turnSpan } from "./format.ts";
 import { type Badge, freshness } from "./fresh.ts";
+import { clearDelete, type DeleteRefs, mountDelete, renderDelete } from "./render-delete.ts";
 import { clearPulls, mountPulls, type PullRefs, renderPulls } from "./render-pulls.ts";
 import { isBusy, type StopReason, stopFor } from "./schedule.ts";
 import { cardOf, type Entry, type Follow, type Row, titleOf, type ViewState } from "./state.ts";
@@ -31,6 +32,8 @@ export interface Refs {
   repos: HTMLElement;
   /** Pull requests: the panel, the changes under way and the list. */
   pr: PullRefs;
+  /** The delete: the last part of the page. */
+  del: DeleteRefs;
   notice: HTMLElement;
   logBox: HTMLElement;
   log: HTMLElement;
@@ -93,6 +96,7 @@ export function mount(doc: Document): Refs {
     status: need(doc, "status"),
     repos: need(doc, "repos"),
     pr: mountPulls(doc),
+    del: mountDelete(doc),
     notice: need(doc, "notice"),
     logBox: need(doc, "logbox"),
     log: need(doc, "log"),
@@ -412,7 +416,11 @@ function drawLog(doc: Document, refs: Refs, s: ViewState, now: number): void {
   const card = cardOf(s);
   // A session that is gone, or is being deleted, has no transcript for the model to read (SV-48).
   const live =
-    s.session !== null && !s.notFound && s.session.status !== "deleted" && !s.session.deleting;
+    s.session !== null &&
+    !s.notFound &&
+    s.session.status !== "deleted" &&
+    !s.session.deleting &&
+    !isDeleting(s.actions);
   const at: Moment = {
     sessionStatus: s.session?.status ?? "",
     badge: freshness(s, now).badge,
@@ -502,7 +510,7 @@ export function noticeFor(s: ViewState, stop: StopReason | undefined): string {
   if (stop?.kind === "quiet") {
     return "Stopped reading because nothing has changed for an hour. Touch the card or choose Refresh to read again.";
   }
-  if (s.session?.deleting) {
+  if (s.session?.deleting || isDeleting(s.actions)) {
     return "This session is being deleted.";
   }
   return "";
@@ -551,6 +559,7 @@ export function clearSession(refs: Refs): void {
   refs.announced = null;
   refs.log.replaceChildren();
   clearPulls(refs.pr);
+  clearDelete(refs.del);
   refs.stick = true;
   refs.jump.hidden = true;
   refs.log.scrollTop = 0;
@@ -580,10 +589,12 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
 
   setText(refs.title, s.notFound && !deleted ? "Session not found" : titleOf(s));
 
-  const status = s.session ? statusWords(s.session.status, s.session.deleting) : "";
+  // A delete that the server has taken says so at once, before a read shows it.
+  const deleting = s.session !== null && isDeleting(s.actions);
+  const status = s.session ? statusWords(s.session.status, deleting) : "";
   setText(refs.status, status);
   refs.status.hidden = status === "" || (s.notFound && !deleted);
-  const tone = s.session ? statusTone(s.session.status, s.session.deleting) : "neutral";
+  const tone = s.session ? statusTone(s.session.status, deleting) : "neutral";
   setClass(refs.status, `status tone-${tone}`);
 
   const repos = s.record?.repos.join(", ") ?? "";
@@ -591,6 +602,7 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
   refs.repos.hidden = repos === "" || deleted;
 
   renderPulls(doc, refs.pr, refs.announce, s, on);
+  renderDelete(doc, refs.del, refs.announce, s);
 
   // A session that is gone shows no log, unless a follow-up of the person's is still on the card:
   // its text is kept there to copy.
@@ -631,6 +643,7 @@ export function renderMessage(refs: Refs, title: string, message: string): void 
   refs.status.hidden = true;
   refs.repos.hidden = true;
   refs.pr.root.hidden = true;
+  refs.del.root.hidden = true;
   refs.logBox.hidden = true;
   refs.compose.hidden = true;
   refs.composeNote.hidden = true;

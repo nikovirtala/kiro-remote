@@ -42,6 +42,8 @@ import { openingOf, outcomeOf, type ToolResultLike } from "./wire.ts";
 const CLOCK_MS = 5_000;
 /** How often the page looks whether a read has taken long, to say so on Refresh. It changes nothing else. */
 const READING_MS = 1_000;
+/** How long the card's height must stay the same before Delete now takes a pointer press. */
+const DELETE_STILL_MS = 700;
 /** The least time between two touches that the follower hears of. */
 const TOUCH_MS = 1_000;
 
@@ -419,6 +421,86 @@ async function main(): Promise<void> {
         break;
     }
     renderPullForm(refs.pr, follower.state);
+  });
+
+  // The delete. The line opens it and closes it, Delete now makes the one call, and Keep it closes
+  // it. Only the rules say whether it is open (`deleteArmed`), so a tap that comes after what would
+  // be lost has changed, or after the delete is closed, finds nothing to press. The focus stays on
+  // the line when it opens, and returns to it when the buttons go.
+  // A touch click lands on what is under the finger when it lifts, and Delete now stands below
+  // parts that change height. So Delete now takes a pointer press only when the press began on it
+  // and the card's height has not changed for DELETE_STILL_MS; opening the box starts that time too.
+  // A click from the keyboard (detail 0) has no finger to land and passes. Nothing shows the wait.
+  let cardChangedAt = performance.now();
+  let pressOnNow = false;
+  let lastHeight = -1;
+  new ResizeObserver((entries) => {
+    const h = entries.at(-1)?.contentRect.height ?? -1;
+    if (h !== lastHeight) {
+      lastHeight = h;
+      cardChangedAt = performance.now();
+    }
+  }).observe(refs.card);
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      pressOnNow = e.target instanceof Node && refs.del.now.contains(e.target);
+    },
+    { capture: true },
+  );
+  refs.del.summary.addEventListener("click", () => {
+    const follower = views.follower;
+    if (!follower) {
+      return;
+    }
+    cardChangedAt = performance.now();
+    if (follower.actions.deleteArmed) {
+      follower.disarmDelete();
+    } else {
+      follower.armDelete();
+    }
+    focusHere(refs.del.summary, { preventScroll: true });
+  });
+  // A button held down with Enter or Space does not press again.
+  for (const button of [refs.del.now, refs.del.keep]) {
+    button.addEventListener("keydown", (e) => {
+      if (e.repeat && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+      }
+    });
+  }
+  refs.del.now.addEventListener("click", (e) => {
+    const follower = views.follower;
+    const fromKeyboard = e.detail === 0;
+    const aimed = pressOnNow && performance.now() - cardChangedAt >= DELETE_STILL_MS;
+    pressOnNow = false;
+    if (follower?.actions.deleteArmed && (fromKeyboard || aimed)) {
+      follower.delete();
+    }
+  });
+  refs.del.keep.addEventListener("click", () => {
+    views.follower?.disarmDelete();
+    focusHere(refs.del.summary, { preventScroll: true });
+  });
+  // The place under the line: Try again, Discard and Dismiss of the one delete.
+  refs.del.placeButtons.addEventListener("click", (e) => {
+    const button = (e.target as Element | null)?.closest<HTMLButtonElement>("button[data-act]");
+    const follower = views.follower;
+    const clickId = button?.dataset.click;
+    if (!button || !follower || !clickId) {
+      return;
+    }
+    switch (button.dataset.act) {
+      case "retry":
+        follower.retry(clickId);
+        break;
+      case "discard":
+        follower.discard(clickId);
+        break;
+      case "dismiss":
+        follower.dismiss(clickId);
+        break;
+    }
   });
 
   refs.refresh.addEventListener("click", () => {

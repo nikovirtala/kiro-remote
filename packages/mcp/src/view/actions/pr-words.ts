@@ -123,15 +123,17 @@ export function pullForm(state: ActionsState, typed: string): PullFormFacts {
   const name = prShort(ref);
   const linked = state.record?.links.includes(key) ?? false;
   const waiting = state.record?.waits.includes(key) ?? false;
+  // What blocks a button comes first: the hint is one line that is cut at its end, and a long
+  // name would cut it off.
   const parts: string[] = [];
-  if (name !== text) {
-    parts.push(`Reads as ${name}.`);
-  }
   if (linked) {
     parts.push("Already linked.");
   }
   if (waiting) {
     parts.push("Already waited for.");
+  }
+  if (name !== text) {
+    parts.push(`Reads as ${name}.`);
   }
   return {
     reading: "readable",
@@ -222,6 +224,8 @@ export function prRefusalWords(action: ActionKind, code: string | null, pr: stri
       return "it is not a pull request.";
     case "session-not-found":
       return "the session is not found.";
+    case "session-deleting":
+      return "the session is being deleted.";
     default:
       return null;
   }

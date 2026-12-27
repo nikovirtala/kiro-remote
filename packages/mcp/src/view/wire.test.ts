@@ -4,6 +4,7 @@ import {
   decodeSession,
   decodeSessions,
   errorOf,
+  hasDeleting,
   isNotFound,
   openingOf,
   outcomeOf,
@@ -267,4 +268,16 @@ describe("decodeSessions: what kiro_list_sessions answered", () => {
       expect(() => decodeSessions(payload)).toThrow("The answer is not a list of sessions");
     },
   );
+});
+
+describe("whether the activity says that a session is being deleted (SV-53)", () => {
+  it("is so only for a `deleting` that is a boolean", () => {
+    expect(hasDeleting({ session: { status: "idle", deleting: false } })).toBe(true);
+    expect(hasDeleting({ session: { status: "idle", deleting: true } })).toBe(true);
+    expect(hasDeleting({ session: { status: "idle" } })).toBe(false);
+    expect(hasDeleting({ session: { status: "idle", deleting: "true" } })).toBe(false);
+    expect(hasDeleting({ session: { status: "idle", deleting: null } })).toBe(false);
+    expect(hasDeleting(null)).toBe(false);
+    expect(hasDeleting({})).toBe(false);
+  });
 });

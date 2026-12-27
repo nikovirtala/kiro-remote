@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAW8QPJVTWBWTGT40AYD77CD
+subject: w2zp3gqh
+type: closed
+at: 2026-12-27T17:28:22Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "A refusal with session_deleting is classified as refused (rule session-deleting in errors.ts), with the words 'The session is being deleted.' for a follow-up and a pull request (words.ts, pr-words.ts). Tests: test/view-actions-words.test.ts, test/view-actions-delete.test.ts, and delete.test.ts in basic-host."
+data:
+  resolution: done

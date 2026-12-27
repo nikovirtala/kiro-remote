@@ -265,6 +265,16 @@ export function decodeActivity(payload: unknown): ViewActivity {
   };
 }
 
+/**
+ * Whether the activity says if the session is being deleted: a `deleting` that is a boolean.
+ * A server from before issue `jntc4zjb` has none, and the page then offers no delete (SV-53).
+ */
+export function hasDeleting(payload: unknown): boolean {
+  return (
+    isRecord(payload) && isRecord(payload.session) && typeof payload.session.deleting === "boolean"
+  );
+}
+
 function decodePull(v: unknown): PullRef | undefined {
   if (!isRecord(v) || typeof v.repo !== "string" || typeof v.number !== "number") {
     return undefined;

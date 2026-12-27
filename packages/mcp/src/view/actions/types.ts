@@ -41,7 +41,8 @@ export interface ActivityQueued {
 export interface ActivityFacts {
   readonly session: { readonly status: string; readonly deleting: boolean };
   readonly turns: readonly ActivityTurn[];
-  readonly queue: { readonly items: readonly ActivityQueued[] };
+  /** `omitted`: prompts that wait and are not listed. A prompt that is not listed is lost by a delete too. */
+  readonly queue: { readonly items: readonly ActivityQueued[]; readonly omitted?: number };
 }
 
 /** The part of the session's record (`kiro_get_session`) that the rules read. */
@@ -189,10 +190,28 @@ export interface NoteEntry {
   readonly ref: string | null;
 }
 
+/**
+ * What a delete would end, as the card knows it: the work of a running turn (Kiro stops at once),
+ * the prompts that wait in the queue, and the waits for pull requests. The transcript is always
+ * lost. A link is not: it stays tied to the session.
+ */
+export interface Lost {
+  readonly turn: boolean;
+  readonly prompts: number;
+  readonly waits: number;
+}
+
 export interface SessionFacts {
   /** The session's status, or `not-found`. */
   readonly status: string;
   readonly deleting: boolean;
+  /**
+   * The server's activity says whether the session is being deleted (SV-53). False for a server
+   * whose answer has no `deleting`: it cannot show a delete that was accepted, so none is offered.
+   */
+  readonly deletes: boolean;
+  /** The prompts that wait in the queue, listed or not. */
+  readonly prompts: number;
   /** The start time of the read that said so. */
   readonly at: number;
 }
@@ -230,8 +249,23 @@ export interface ActionsState {
   /** Every click id and key ever used, so that none is used twice. */
   readonly usedClickIds: readonly string[];
   readonly usedKeys: readonly string[];
-  /** The first click on Delete has been made: the second one may go. */
+  /** The line that opens the delete is open: the click on Delete now may go. */
   readonly deleteArmed: boolean;
+  /**
+   * What the person is shown: what would be lost, from an activity read and a record read that
+   * were both sent after the line was opened. Null while it is not open, and while those reads
+   * have not both answered: the box then says that it is reading, and offers no Delete now.
+   */
+  readonly deleteLost: Lost | null;
+  /** When the line was opened, on the page's clock. Null when it is not open. */
+  readonly deleteSince: number | null;
+  /** A read sent after the line was opened failed, and what would be lost is not known yet. */
+  readonly deleteFailed: boolean;
+  /**
+   * The line was closed by the card, because what would be lost changed while it was open. Said
+   * until the person opens or closes it. False otherwise.
+   */
+  readonly deleteChanged: boolean;
   /** The last ten accepted actions, oldest first. */
   readonly log: readonly NoteEntry[];
 }
@@ -293,7 +327,16 @@ export type ClickEvent =
 export type ActionEvent =
   | ClickEvent
   | { readonly type: "github"; readonly feature: GithubFeature }
-  | { readonly type: "arm-delete" }
+  | {
+      readonly type: "arm-delete";
+      /**
+       * When the line was opened. What would be lost is then taken only from reads sent after it.
+       * Without it, from the reads the card has (a test of the rules alone).
+       */
+      readonly now?: number;
+    }
+  /** A read of the session, sent at `startedAt`, failed. */
+  | { readonly type: "read-failed"; readonly startedAt: number }
   | { readonly type: "disarm-delete" }
   | {
       readonly type: "answered";
@@ -323,6 +366,8 @@ export type ActionEvent =
       readonly record?: RecordFacts;
       /** The read was answered "not found". */
       readonly notFound?: boolean;
+      /** The activity had a `deleting` field. Absent means that it had. */
+      readonly deletes?: boolean;
     }
   | { readonly type: "tick"; readonly now: number }
   | { readonly type: "retry"; readonly clickId: string; readonly now: number }

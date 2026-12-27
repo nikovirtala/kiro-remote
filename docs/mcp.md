@@ -705,6 +705,26 @@ note the card sends no more, and a host without the `updateModelContext` capabil
 description of `kiro_show_sessions` tells the model to read the view's saved state or the session
 (`kiro_get_session`) before it acts on a session that was shown.
 
+The card can delete the session. The last line of the page, below the pull requests, is a quiet
+**Delete this session**, on every session that still exists, a failed one too. Opened, it says what
+is lost and only what is there: "Kiro stops at once." while a turn runs, then "The transcript, one
+waiting prompt and one wait for a pull request are lost.", and in smaller type "What Kiro has
+pushed to GitHub stays there." Its two buttons are **Delete now** and **Keep it**. Opening it
+changes nothing on the server: it reads the activity and the record at once, and says "Reading
+what would be lost…" with Keep it alone until both have answered, or that they could not be read,
+so Delete now never stands beside facts from before the box opened. After that the card learns
+only what its ordinary reads bring, and a wait or a turn made elsewhere meanwhile may not be among
+it. Delete now takes a pointer press only when the press began on it and the card's height has not
+changed for 700 ms; a click from the keyboard passes. Closing it, leaving the session, or a change of what would be lost
+(a turn starts, a prompt is queued, a wait is made or removed) closes it, and the card says so
+under the line. **Delete now** makes one `kiro_delete_session` call with an `idempotencyKey` of its
+own and needs `sessions:delete`. The status then says "Being deleted", every action goes, and the
+card says that the session is deleted once it is, and then shows no click of the delete. A refusal is said in words, and a call whose
+answer is lost is not confirmed, with **Try again** (the same key) and **Discard**: the next read
+says what is so. The card offers no delete on a server whose `kiro_view_activity` has no
+`session.deleting`. A call refused with `session_deleting` is said as that, for a follow-up and a
+pull request too.
+
 | Tool                 | Scope           | Annotation | Who calls it | What it answers                                                                                                                                                                         |
 | -------------------- | --------------- | ---------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kiro_show_sessions` | `sessions:read` | RO         | the model    | Opens the page in the conversation. `{ sessionId? }`; the result is what `kiro_get_session` (with an id) or the first page of `kiro_list_sessions` (without) returns. Names the page.   |

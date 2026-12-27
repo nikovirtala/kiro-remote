@@ -24,7 +24,14 @@ import {
   touched,
   type ViewState,
 } from "./state.ts";
-import { decodeActivity, decodeSession, errorOf, ReadError, type ToolOutcome } from "./wire.ts";
+import {
+  decodeActivity,
+  decodeSession,
+  errorOf,
+  hasDeleting,
+  ReadError,
+  type ToolOutcome,
+} from "./wire.ts";
 
 /** The clock the follower uses, in milliseconds. */
 export interface Clock {
@@ -95,6 +102,8 @@ export class Follower {
   close(): void {
     this.closed = true;
     this.runner.detach(this.links);
+    // Leaving the session closes the delete: it is opened again by a person, never by a return.
+    this.runner.disarmDelete();
     this.clear();
   }
 
@@ -111,6 +120,26 @@ export class Follower {
   /** The person chose Link, Unlink, Wait or Stop. True when a call was made. */
   pull(action: "link" | "unlink" | "wait" | "stop", pr: string): boolean {
     return this.runner.pull(action, pr) === null;
+  }
+
+  /** The person opened the line that deletes. True when it is open now. */
+  armDelete(): boolean {
+    const ignored = this.runner.armDelete();
+    if (ignored === null) {
+      // Opening the box reads the activity and the record at once: it speaks from nothing older.
+      this.change(acted(this.state, this.opts.clock.now()));
+    }
+    return ignored === null || ignored === "duplicate";
+  }
+
+  /** The person closed it. */
+  disarmDelete(): void {
+    this.runner.disarmDelete();
+  }
+
+  /** The person chose Delete now. True when a call was made. */
+  delete(): boolean {
+    return this.runner.delete() === null;
   }
 
   /** The person chose Try again on a follow-up that was not confirmed. */
@@ -243,7 +272,10 @@ export class Follower {
     const now = this.opts.clock.now();
     if (kind === "activity") {
       const activity = decodeActivity(outcome.payload);
-      this.runner.read({ startedAt: sentAt, activity }, false);
+      this.runner.read(
+        { startedAt: sentAt, activity, deletes: hasDeleting(outcome.payload) },
+        false,
+      );
       this.change({ ...answered(this.state, activity, now), actions: this.runner.state });
       return;
     }
@@ -261,6 +293,8 @@ export class Follower {
     // The record of a deleted session is "not found" too, and the activity says it is deleted.
     if (notFound && kind === "activity") {
       this.runner.read({ startedAt: sentAt, notFound: true }, false);
+    } else {
+      this.runner.readFailed(sentAt, false);
     }
     this.change({
       ...failed(this.state, kind, message, notFound, this.opts.clock.now()),
