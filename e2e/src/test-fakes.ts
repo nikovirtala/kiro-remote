@@ -11,7 +11,7 @@ import type {
 } from "@nikovirtala/kiro-remote-api";
 import { HttpClientError, TOOL_NAMES } from "@nikovirtala/kiro-remote-mcp";
 import type { McpSession, ToolCallResult } from "./mcp-client.ts";
-import type { HarnessDeps } from "./steps.ts";
+import { type HarnessDeps, LONG_COMMAND_SECONDS } from "./steps.ts";
 import type { TasksCall, TasksOutcome, TasksSession } from "./tasks-client.ts";
 import type { ViewSession } from "./view-client.ts";
 
@@ -97,7 +97,18 @@ export interface FakeKiroOptions {
   deleteNoTask?: boolean;
   /** The delete task never completes (its settle times out). */
   deleteNeverCompletes?: boolean;
+  /** A delete of a session with a running long command waits for the command to end, as it did before the mark. */
+  deleteWaitsForTurn?: boolean;
+  /** A delete of a session with a running long command lets the turn complete, then deletes. */
+  turnCompletesOnDelete?: boolean;
+  /** A session with a running long command accepts a prompt after a delete was accepted. */
+  acceptsPromptWhileDeleting?: boolean;
+  /** A session with a running long command never says `deleting: true`. */
+  hidesDeleting?: boolean;
 }
+
+/** How long after the delete the fake's worker ends a running turn and Kiro confirms. */
+const FAKE_DELETE_MS = 3000;
 
 interface ScriptStep {
   add: Array<Pick<ClientEvent, "type" | "turnId" | "payload">>;
@@ -109,6 +120,17 @@ interface FakeSession {
   log: ClientEvent[];
   script: ScriptStep[];
   deleted: boolean;
+  /** A turn that runs one long command (the step that deletes during a turn), until a delete ends it. */
+  long?: { turnId: string; commandStartedAt?: number; deleteRequestedAt?: number };
+}
+
+/** A refusal with a stable reason, as a 409 body carries it. */
+class FakeRefusal extends Error {
+  readonly reason: string;
+  constructor(reason: string, message: string) {
+    super(message);
+    this.reason = reason;
+  }
 }
 
 const MARKER = /KIRO_E2E_\w+/;
@@ -119,6 +141,8 @@ export class FakeKiro {
   readonly calls: string[] = [];
   private seq = 0;
   private readonly opts: FakeKiroOptions;
+  /** The harness's clock in ms; `fakeDeps` points it at the fake clock. */
+  now: () => number = () => 0;
 
   constructor(opts: FakeKiroOptions = {}) {
     this.opts = opts;
@@ -131,14 +155,83 @@ export class FakeKiro {
 
   private find(id: string): FakeSession {
     const s = this.sessions.get(id);
+    if (s) {
+      this.advanceDelete(s);
+    }
     if (!s || (s.deleted && !this.opts.deleteNeverConfirms)) {
       throw new Error(`session not found: ${id}`);
     }
     return s;
   }
 
+  private append(s: FakeSession, e: Pick<ClientEvent, "type" | "turnId" | "payload">): void {
+    this.seq++;
+    s.log.push({
+      seq: this.seq,
+      sessionId: s.row.id,
+      turnId: e.turnId,
+      type: e.type,
+      rawType: e.type,
+      replay: false,
+      ts: new Date(0).toISOString(),
+      payload: e.payload,
+    });
+  }
+
+  /** What time did to a session with a long command and a delete: the worker's end of the turn, then Kiro's confirmation. */
+  private advanceDelete(s: FakeSession): void {
+    const long = s.long;
+    if (
+      !long ||
+      long.deleteRequestedAt === undefined ||
+      s.deleted ||
+      this.opts.deleteNeverConfirms
+    ) {
+      return;
+    }
+    const now = this.now();
+    if (this.opts.deleteWaitsForTurn) {
+      const endsAt =
+        (long.commandStartedAt ?? long.deleteRequestedAt) + LONG_COMMAND_SECONDS * 1000;
+      if (now < endsAt) {
+        return;
+      }
+      this.append(s, { type: "turn.completed", turnId: long.turnId, payload: {} });
+    } else {
+      if (now < long.deleteRequestedAt + FAKE_DELETE_MS) {
+        return;
+      }
+      this.append(
+        s,
+        this.opts.turnCompletesOnDelete
+          ? { type: "turn.completed", turnId: long.turnId, payload: {} }
+          : {
+              type: "turn.failed",
+              turnId: long.turnId,
+              payload: { failureReason: "error", payload: { error: "session_deleted" } },
+            },
+      );
+    }
+    s.deleted = true;
+    s.row.status = "deleted";
+    delete s.row.deleting;
+  }
+
   private scriptTurn(s: FakeSession, turnId: string, prompt: string, launch: boolean): void {
     const marker = MARKER.exec(prompt)?.[0] ?? "";
+    if (launch && marker.endsWith("_REST_DELETE_TURN")) {
+      // The sandbox starts, then the command runs; nothing ends the turn but a delete.
+      s.long = { turnId };
+      s.script.push(
+        { add: [], status: "running" },
+        {
+          add: [{ type: "tool.call", turnId, payload: { title: `sleep ${LONG_COMMAND_SECONDS}` } }],
+          status: "running",
+        },
+      );
+      s.row.status = "running";
+      return;
+    }
     const middle: ScriptStep =
       launch && this.opts.failLaunchTurn
         ? {
@@ -201,7 +294,13 @@ export class FakeKiro {
 
   createTurn(id: string, prompt: string): ClientTurn {
     const s = this.find(id);
-    if (s.row.status !== "idle") {
+    if (s.long?.deleteRequestedAt !== undefined && !this.opts.acceptsPromptWhileDeleting) {
+      throw new FakeRefusal(
+        "session_deleting",
+        `session_deleting: session ${id} is being deleted, so nothing else can change it`,
+      );
+    }
+    if (s.row.status !== "idle" && !s.long) {
       throw new Error("session busy");
     }
     const turnId = `turn-${id}-${s.log.length + 2}`;
@@ -221,23 +320,41 @@ export class FakeKiro {
     const step = s.script.shift();
     if (step) {
       for (const e of step.add) {
-        this.seq++;
-        s.log.push({
-          seq: this.seq,
-          sessionId: id,
-          turnId: e.turnId,
-          type: e.type,
-          rawType: e.type,
-          replay: false,
-          ts: new Date(0).toISOString(),
-          payload: e.payload,
-        });
+        this.append(s, e);
+        if (s.long && e.type === "tool.call") {
+          s.long.commandStartedAt = this.now();
+        }
       }
       s.row.status = step.status;
     }
     const events = s.log.filter((e) => e.seq > after);
     const turnStatus = s.deleted ? null : s.row.status;
-    return { events, nextCursor: events.at(-1)?.seq ?? after, turnStatus };
+    return {
+      events,
+      nextCursor: events.at(-1)?.seq ?? after,
+      turnStatus,
+      ...(s.row.deleting ? { deleting: true as const } : {}),
+    };
+  }
+
+  /** A turn row; a deleted session's turn is read too, as the real route does for its owner. */
+  turn(id: string, turnId: string): ClientTurn | null {
+    const s = this.sessions.get(id);
+    if (!s) {
+      return null;
+    }
+    this.advanceDelete(s);
+    const base = { id: turnId, sessionId: id, startedAt: null, endedAt: null };
+    if (!s.deleted) {
+      return { ...base, status: "running", stopReason: null };
+    }
+    const completed = s.log.some((e) => e.turnId === turnId && e.type === "turn.completed");
+    return {
+      ...base,
+      status: "failed",
+      stopReason: "session_deleted",
+      endedBeforeDelete: completed,
+    };
   }
 
   transcript(id: string) {
@@ -254,6 +371,14 @@ export class FakeKiro {
 
   remove(id: string): void {
     const s = this.find(id);
+    if (s.long) {
+      // Answers at once; the mark shows, the turn goes on until the worker ends it.
+      s.long.deleteRequestedAt ??= this.now();
+      if (!this.opts.hidesDeleting) {
+        s.row.deleting = true;
+      }
+      return;
+    }
     s.deleted = true;
     s.row.status = "deleting";
   }
@@ -426,7 +551,10 @@ export class FakeKiro {
       } catch (err) {
         const message = (err as Error).message;
         const status = message.startsWith("session not found") ? 404 : 409;
-        return Promise.reject(new HttpClientError(status, JSON.stringify({ detail: message })));
+        const reason = err instanceof FakeRefusal ? { reason: err.reason } : {};
+        return Promise.reject(
+          new HttpClientError(status, JSON.stringify({ detail: message, ...reason })),
+        );
       }
     };
     const unsupported = () => Promise.reject(new Error("not used by the harness"));
@@ -445,7 +573,7 @@ export class FakeKiro {
       adoptSession: unsupported,
       deleteSession: (_p, id) => wrap("deleteSession", () => this.remove(id)),
       createTurn: (_p, id, args) => wrap("createTurn", () => this.createTurn(id, args.prompt)),
-      getTurn: unsupported,
+      getTurn: (_p, id, turnId) => wrap("getTurn", () => this.turn(id, turnId)),
       getSessionState: unsupported,
       getWaitState: unsupported,
       getEvents: (_p, id, args) => wrap("getEvents", () => this.read(id, args.after)),
@@ -488,6 +616,7 @@ export function fakeDeps(
   over: Partial<HarnessDeps> = {},
 ): Partial<HarnessDeps> {
   let t = 0;
+  kiro.now = () => t;
   return {
     fetch: discoveryFetch(base),
     inspector: async () => [...TOOL_NAMES],

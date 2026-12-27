@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVPH2ZKVST1X60BXWTAK931
+subject: hy8ej22d
+type: closed
+at: 2026-12-27T12:10:11Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Step rest-delete-turn (e2e/src/steps.ts, listed in docs/testing.md). Condition 1: it launches a session whose prompt runs sleep 900, reads events until the turn has a tool.call and the session is running, deletes over REST, then checks deleting: true at once, a prompt refused with 409 session_deleting, the session 404 within 60 s of the accepted call (read every 5 s, so within 65 s), no turn.completed in the events read on the way, and the turn failed with stopReason session_deleted and not endedBeforeDelete. It deletes its own session when a check fails. Condition 2: run.test.ts (l) passes it against the fake; (l2) fails it when the fake never deletes, deletes only after the turn has ended, completes the turn, accepts the prompt, or hides deleting."
+data:
+  resolution: done

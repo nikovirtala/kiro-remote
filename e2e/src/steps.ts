@@ -129,7 +129,8 @@ export type MarkerKind =
   | "MCP_TASK_STEER_SECOND"
   | "MCP_NO_TASK"
   | "REST_LAUNCH"
-  | "REST_FOLLOWUP";
+  | "REST_FOLLOWUP"
+  | "REST_DELETE_TURN";
 
 export function markerFor(runId: string, kind: MarkerKind): string {
   return `KIRO_E2E_${runId}_${kind}`;
@@ -137,6 +138,22 @@ export function markerFor(runId: string, kind: MarkerKind): string {
 
 export function promptFor(marker: string): string {
   return `This is an automated kiro-remote end-to-end check. Do not change any files, do not open a pull request, and do not run any commands. Reply with exactly this line and nothing else: ${marker}`;
+}
+
+/**
+ * How long the command of the delete-during-a-turn step runs: 15 minutes. A delete that waits for the
+ * turn took up to 13.5 minutes before the mark, and the consumer detaches a turn at 15, so such a
+ * delete cannot pass for a prompt one by finishing inside the minute. A slow sandbox only moves the
+ * start of the command, and the minute is counted from the delete.
+ */
+export const LONG_COMMAND_SECONDS = 900;
+
+/** DL-9: a session whose prompt Kiro has taken is `deleted` within a minute of the accepted call. */
+export const DELETE_WITHIN_MS = 60_000;
+
+/** A prompt for a turn that runs one long command (the only prompt of the harness that runs one). */
+export function longCommandPromptFor(marker: string): string {
+  return `This is an automated kiro-remote end-to-end check. Do not change any files and do not open a pull request. Run exactly one shell command, \`sleep ${LONG_COMMAND_SECONDS}\`, and wait for it to end. Do not run any other command. Then reply with exactly this line and nothing else: ${marker}`;
 }
 
 export function titleFor(runId: string, via: "mcp" | "rest"): string {
@@ -1048,12 +1065,12 @@ const restLaunch: Step<HarnessContext> = {
   },
 };
 
-function restEventReader(ctx: HarnessContext, sessionId: string) {
+function restEventReader(ctx: HarnessContext, sessionId: string, wait = REST_WAIT_SECONDS) {
   const client = restOf(ctx);
   return async (after: number): Promise<EventPage> => {
     const page = (await client.getEvents(REST_PRINCIPAL, sessionId, {
       after,
-      wait: REST_WAIT_SECONDS,
+      wait,
     })) as unknown;
     const what = "GET /v1/sessions/{id}/events";
     if (!isObj(page)) {
@@ -1138,6 +1155,220 @@ const restDelete: Step<HarnessContext> = {
     });
     ctx.state.created.delete(s.id);
     return { sessionId: s.id, goneMs };
+  },
+};
+
+/** The `reason` of a 409 answer, or null for anything else. */
+function conflictReason(err: unknown): string | null {
+  if (!(err instanceof HttpClientError) || err.status !== 409) {
+    return null;
+  }
+  try {
+    const reason = (JSON.parse(err.body) as { reason?: unknown }).reason;
+    return typeof reason === "string" ? reason : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read the turn's events until it is seen running a command (a `tool.call` of the turn while the
+ * session is `running`). A turn that ends, fails or leaves the active states first throws. The wait
+ * is the turn timeout: a slow sandbox start is not what this step tests.
+ */
+async function waitUntilCommandRuns(
+  ctx: HarnessContext,
+  sessionId: string,
+  turnId: string,
+  types: Set<string>,
+): Promise<{ cursor: number; waitedMs: number }> {
+  const read = restEventReader(ctx, sessionId);
+  const start = ctx.deps.now();
+  let cursor = 0;
+  for (;;) {
+    if (ctx.signal?.aborted) {
+      throw new Error("aborted");
+    }
+    if (ctx.deps.now() - start > ctx.deps.turnTimeoutMs) {
+      throw new Error(
+        `the turn was not seen running a command within ${Math.round(ctx.deps.turnTimeoutMs / 1000)} s`,
+      );
+    }
+    const page = await read(cursor);
+    let sawCommand = false;
+    for (const ev of page.events) {
+      cursor = Math.max(cursor, ev.seq);
+      if (ev.turnId !== turnId) {
+        continue;
+      }
+      types.add(ev.type);
+      sawCommand = sawCommand || ev.type === "tool.call";
+    }
+    if (types.has("turn.failed") || types.has("turn.completed")) {
+      throw new Error(
+        `the turn ended (${types.has("turn.failed") ? "turn.failed" : "turn.completed"}) before the delete: the command did not keep it running`,
+      );
+    }
+    if (page.turnStatus === null) {
+      throw new Error("session left the active states before the delete (turnStatus is null)");
+    }
+    if (sawCommand || types.has("tool.call")) {
+      if (page.turnStatus !== "running") {
+        throw new Error(`the turn is ${page.turnStatus} after its command started, not running`);
+      }
+      return { cursor, waitedMs: ctx.deps.now() - start };
+    }
+    if (page.events.length === 0) {
+      await ctx.deps.sleep(1000);
+    }
+  }
+}
+
+const restDeleteTurn: Step<HarnessContext> = {
+  id: "rest-delete-turn",
+  name: "REST DELETE /v1/sessions/{id} during a running turn: deleting at once, a prompt refused, deleted within a minute, the turn failed with session_deleted",
+  requires: ["baseUrl", "repo"],
+  needs: ["login"],
+  async run(ctx) {
+    const client = restOf(ctx);
+    let sessionId: string | undefined;
+    let deleteSent = false;
+    try {
+      const marker = markerFor(ctx.deps.runId, "REST_DELETE_TURN");
+      const launched = (await client.launchSession(REST_PRINCIPAL, {
+        prompt: longCommandPromptFor(marker),
+        repos: [repoOf(ctx)],
+        title: titleFor(ctx.deps.runId, "rest"),
+      })) as unknown;
+      if (!isObj(launched)) {
+        throw new Error("POST /v1/sessions is not an object");
+      }
+      const id = str(launched, "sessionId", "POST /v1/sessions");
+      sessionId = id;
+      ctx.state.created.add(id);
+      const turnId = str(launched, "turnId", "POST /v1/sessions");
+
+      // The turn is running a command. Only now does the delete have a turn to end.
+      const types = new Set<string>();
+      const running = await waitUntilCommandRuns(ctx, id, turnId, types);
+
+      await client.deleteSession(REST_PRINCIPAL, id);
+      deleteSent = true;
+      const deletedAt = ctx.deps.now();
+
+      // 1. deleting: true at once, with the turn still running.
+      const at = await client.getSession(REST_PRINCIPAL, id).catch((err: unknown) => {
+        throw new Error(
+          `the session was not readable right after the delete: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+      if (at.deleting !== true) {
+        throw new Error(
+          `GET /v1/sessions/{id} right after the delete does not say deleting: true (status ${at.status})`,
+        );
+      }
+
+      // 2. A prompt sent in between is refused with session_deleting.
+      try {
+        await client.createTurn(REST_PRINCIPAL, id, {
+          prompt: promptFor(markerFor(ctx.deps.runId, "REST_DELETE_TURN")),
+          whenBusy: "queue",
+        });
+        throw new Error("a prompt sent to a session being deleted was accepted");
+      } catch (err) {
+        if (err instanceof HttpClientError) {
+          const reason = conflictReason(err);
+          if (reason !== "session_deleting") {
+            throw new Error(
+              `a prompt sent to a session being deleted was refused with ${err.status}${reason ? ` ${reason}` : ""}, not 409 session_deleting`,
+            );
+          }
+        } else {
+          throw err;
+        }
+      }
+
+      // 3. Deleted within a minute (counted from the accepted call, and read every deletePollMs).
+      // The events are read on the way: the log is not readable once the session is deleted.
+      const read = restEventReader(ctx, id, 0);
+      let cursor = running.cursor;
+      const limit = DELETE_WITHIN_MS + ctx.deps.deletePollMs;
+      let lastSeen = `status ${at.status}`;
+      let goneMs: number;
+      for (;;) {
+        try {
+          const page = await read(cursor);
+          for (const ev of page.events) {
+            cursor = Math.max(cursor, ev.seq);
+            if (ev.turnId === turnId) {
+              types.add(ev.type);
+            }
+          }
+        } catch (err) {
+          if (!(err instanceof HttpClientError && err.status === 404)) {
+            throw err;
+          }
+        }
+        const gone = await restGone(client, id);
+        goneMs = ctx.deps.now() - deletedAt;
+        if (gone === true) {
+          break;
+        }
+        lastSeen = gone;
+        if (goneMs >= limit) {
+          throw new Error(
+            `session ${id} still readable ${Math.round(goneMs / 1000)} s after the delete, over the ${Math.round(DELETE_WITHIN_MS / 1000)} s of DL-9 (last: ${lastSeen})`,
+          );
+        }
+        await abortableSleep(ctx, ctx.deps.deletePollMs);
+      }
+      ctx.state.created.delete(id);
+
+      // 4. The turn failed with session_deleted, and no turn.completed came.
+      if (types.has("turn.completed")) {
+        throw new Error("the turn's events hold a turn.completed: the delete did not end the turn");
+      }
+      const turn = await client.getTurn(REST_PRINCIPAL, id, turnId);
+      if (turn === null) {
+        throw new Error(
+          "GET /v1/sessions/{id}/turns/{turnId} does not answer for the deleted session",
+        );
+      }
+      if (turn.status !== "failed" || turn.stopReason !== "session_deleted") {
+        throw new Error(
+          `the turn is ${turn.status} with stopReason ${turn.stopReason ?? "none"}, not failed with session_deleted`,
+        );
+      }
+      if (turn.endedBeforeDelete === true) {
+        throw new Error("the turn had ended by itself before the delete (endedBeforeDelete)");
+      }
+      return {
+        sessionId: id,
+        turnId,
+        commandSeenMs: running.waitedMs,
+        goneMs,
+        eventTypes: [...types].sort().join(","),
+      };
+    } finally {
+      // A failed check must not leave the session or its 15-minute command behind. A delete that
+      // was accepted is waited for, as one that was not sent yet is sent first.
+      if (sessionId !== undefined && ctx.state.created.has(sessionId)) {
+        const id = sessionId;
+        if (!deleteSent) {
+          try {
+            await client.deleteSession(REST_PRINCIPAL, id);
+          } catch {
+            // The run's cleanup tries again and reports what is left.
+          }
+        }
+        try {
+          await waitUntilGone(ctx, id, () => restGone(client, id), { honorAbort: false });
+          ctx.state.created.delete(id);
+        } catch {
+          // Left for the run's cleanup, which reports it.
+        }
+      }
+    }
   },
 };
 
@@ -2445,6 +2676,7 @@ export const STEPS: readonly Step<HarnessContext>[] = [
   restLaunchTurn,
   restFollowup,
   restDelete,
+  restDeleteTurn,
 ];
 
 export const CLEANUP_ID = "cleanup";
