@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAWA2806AM100RMVDCWFVP04
+subject: 25z69sk5
+type: noted
+at: 2026-12-27T17:51:36Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: "The last consequence, that the Lambda event source keeps a visibility timeout set for one message, was checked on 2026-12-27 on the AWS Emulator 1.0.1407 (packages/bridge/test/esm-visibility/run.sh): a function behind an event source mapping with batch size 1 and ReportBatchItemFailures on a FIFO queue set a message's timeout to 5 s and reported it failed, and it came back after 5 s and not after the queue's 30 s; the rest of its group waited, and other groups did not. The AWS documentation says that the new timeout counts from the call (SQS ChangeMessageVisibility) and says only that a failed message returns after the queue's timeout (Lambda), so it is not stated for AWS itself: the first real failure shows it (docs/deploy.md). Built as the decision says, with the queue's 15 minutes when the call fails."

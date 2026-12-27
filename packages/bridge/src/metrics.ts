@@ -40,6 +40,10 @@ export const METRIC_NAMES = [
   "TimeToDeleted",
   "AutoCloseDeferred",
   "AutoCloseDecidedAgain",
+  "DeleteNotConfirmed",
+  "DeleteRetryWaitNotSet",
+  "DeletesUnconfirmed",
+  "DeletesResent",
 ] as const;
 
 export type MetricName = (typeof METRIC_NAMES)[number];
@@ -80,6 +84,10 @@ const UNIT_FOR: Record<MetricName, MetricUnit> = {
   TimeToDeleted: "Milliseconds",
   AutoCloseDeferred: "Count",
   AutoCloseDecidedAgain: "Count",
+  DeleteNotConfirmed: "Count",
+  DeleteRetryWaitNotSet: "Count",
+  DeletesUnconfirmed: "Count",
+  DeletesResent: "Count",
 };
 
 /** Thin recorder over a {@link MetricSink} that fills in the canonical unit. */

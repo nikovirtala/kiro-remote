@@ -1,0 +1,20 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAWA97GC57QZGHGN7SJ6DHH7
+subject: bjqrpym6
+type: closed
+at: 2026-12-27T17:55:25Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: |-
+  Each condition, in this change:
+  - A marked session of any status whose mark is older than 25 hours gets its delete, also beyond the limit of 200 idle ones; one of 24 hours does not: packages/core/test/delete-unconfirmed.test.ts (statuses running, idle, failed and provisioning; 24 hours, exactly 25 hours, 25 hours and a millisecond; a deleted session; the idle list capped at 2 while three lost deletes are all returned) and packages/bridge/test/delete-until-confirmed.test.ts (the reconcileAll command sends 'delete' with source bridge for each, and 205 idle sessions beyond the limit of 200 do not keep one out; none for a session whose delete is still being tried).
+  - The command that is sent again gets one attempt and closes the record if that fails: a test delivers it with Kiro down and the session is deleted with deletedReason unconfirmed at once, with no wait set (and deleted without it when Kiro answers).
+  - The scan reads no more than today: one ScanCommand for both lists in a test on the in-memory fake and in the bridge test on the emulator (the filter adds an alternative; the pages are those of the idle scan). A metric for each delete sent again: DeletesResent, with the log line delete_resent (docs/deploy.md).
+data:
+  resolution: done

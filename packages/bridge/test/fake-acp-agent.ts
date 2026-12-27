@@ -76,6 +76,8 @@ interface Scenario {
     /** Answer session/load with this JSON-RPC error instead (no replay). */
     error?: { code: number; message: string };
   };
+  /** Answer session/delete with this JSON-RPC error (Kiro does not confirm the delete). */
+  onDelete?: { error?: { code: number; message: string } };
   sendUnknownRequest?: boolean;
   /**
    * Bug B lock-in: when true, the agent replies to session/prompt with a
@@ -231,6 +233,10 @@ rl.on("line", (line) => {
 
     case "session/delete":
       process.stderr.write(`${JSON.stringify({ fakeAgentDeleteParams: params })}\n`);
+      if (scenario.onDelete?.error) {
+        send({ jsonrpc: "2.0", id, error: scenario.onDelete.error });
+        return;
+      }
       send({ jsonrpc: "2.0", id, result: {} });
       return;
 

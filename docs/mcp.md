@@ -462,7 +462,8 @@ still open when it carries the command out). A call that answered an error gives
 call sent again, with the same key or another, sends a second delete command, which harms nothing:
 a delete that finds the mark or the session deleted only finishes what is left. When the delete
 has been carried out by then, the call answers `session not found`, and that means that the delete
-is done.
+is done, unless the message says `its delete was not confirmed by Kiro`: then the session may still
+exist in Kiro ("When Kiro does not confirm the delete", below).
 
 **What a delete ends.** The worker that follows a turn looks for the mark every 2 seconds and stops
 when it finds it, so the turn ends as `failed` with `session_deleted` and the session is `deleted`
@@ -492,12 +493,33 @@ is on its way out. A client that cancels the task of a running turn is acknowled
 nothing is sent. A retry with the key of a prompt that was accepted before the delete is not
 refused: the prompt is failed with `session_deleted` and the answer says so.
 
+**When Kiro does not confirm the delete.** A session is `deleted` when Kiro has said so. When Kiro
+does not answer, the bridge tries again without a call by the client, for 24 hours: after about 30
+seconds at first, then after 1, 2, 4 and 8 minutes, then every 15 minutes. All that time the session
+reads `deleting: true` and keeps its slot, the turn has ended and the queued prompts have failed (at
+the first attempt), and every change is refused with `session_deleting`. If Kiro does not confirm in
+24 hours, or the login has no usable key to ask with, the record is closed as `unconfirmed`: the
+session reads `deleted` with `deletedReason: "unconfirmed"` in `kiro_list_sessions`, and
+`kiro_get_session` answers `session not found: <id> (its delete was not confirmed by Kiro: look for
+the session in Kiro Web, it may still be there)` to its owner. **The session may still exist in
+Kiro**, hold a slot there and go on working: delete it there by hand. A retry of the delete with its
+key answers success for such a session, as for any session that this server deleted. A session whose
+delete command was lost altogether is found by the 6-hourly reconcile once its mark is 25 hours old,
+and its delete gets one attempt.
+
 **The delete task.** With Tasks, the task of `kiro_delete_session` is `working` with the message
 "The session is being deleted." until the session is `deleted`, then `completed`
-([Tasks](#tasks-the-turns-answer-as-the-tool-result)).
+([Tasks](#tasks-the-turns-answer-as-the-tool-result)). It says the same words all the time Kiro
+does not confirm, up to about 24 hours and 15 minutes, and then it completes. It completes with
+`unconfirmed: true` in its result and the message "The session is deleted here, but Kiro did not
+confirm it. It may still exist: look for it in Kiro Web." when the record was closed as
+`unconfirmed`, and with neither otherwise. The task stays readable for 32 hours (24 hours of
+attempts, the last attempt, and the reconcile's 25 hours and next run for a command that was lost);
+after that it is `Task not found`.
 
-Sources: [the design](./design/delete-during-a-turn.md), sections 5.1, 5.2, 5.3 and 5.6, and ADRs
-[`tdqj4fjt`](./adr/decisions/tdqj4fjt-mark-an-accepted-delete-beside-the-status-and-send-its.md) and
+Sources: [the design](./design/delete-during-a-turn.md), sections 5.1, 5.2, 5.3, 5.5 and 5.6, and ADRs
+[`tdqj4fjt`](./adr/decisions/tdqj4fjt-mark-an-accepted-delete-beside-the-status-and-send-its.md),
+[`25z69sk5`](./adr/decisions/25z69sk5-close-a-sessions-record-only-when-kiro-has-confirmed-the.md) and
 [`sfnv3ncg`](./adr/decisions/sfnv3ncg-make-deleted-final-in-the-repositorys-write.md).
 
 ### A session deleted outside kiro-remote
@@ -544,6 +566,10 @@ What a client sees:
 
 Kiro's answer is the only thing that closes the record: kiro-remote does not guess from
 silence, so a session Kiro could not be asked about (an outage) stays as it was.
+
+`external` means that Kiro said the session is gone and the delete was not ours. A delete that this
+server asked for, and Kiro did not confirm, is a different case with its own reason, `unconfirmed`
+([Deleting a session](#deleting-a-session)): its "not found" says to look in Kiro Web.
 
 ### `kiro_wait_for_events` limits
 
@@ -840,7 +866,7 @@ session); a wait task's, the session, the PR and when the wait was registered (i
 reads `GET /v1/sessions/{id}/waits/{owner}/{repo}/{n}/state`, and the time tells
 this wait's wake from an earlier wait's for the same PR). Each kind has its own
 TTL and poll interval ([`constants.ts`](../packages/mcp/src/tasks/constants.ts)):
-a turn 24 hours and 5 s, a delete 1 hour and 5 s, a wait 7 days and 60 s. A
+a turn 24 hours and 5 s, a delete 32 hours and 5 s (it is tried again for 24 hours when Kiro does not confirm it), a wait 7 days and 60 s. A
 malformed id is `-32602 Task not found`.
 
 **Status.** A task reads the same records as `GET /sessions/{id}/turns/{turnId}`

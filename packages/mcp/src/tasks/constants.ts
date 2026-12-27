@@ -5,6 +5,8 @@
  * every `tasks/get` answer, so a client sees the same numbers throughout.
  */
 
+import { DELETE_TASK_TTL_MS } from "@nikovirtala/kiro-remote-core";
+
 /**
  * How often a client should poll `tasks/get`, in milliseconds. A follow-up
  * turn on a warm cloud session takes about 9 s, and a first turn minutes, so
@@ -29,9 +31,10 @@ export const TASK_TTL_MS = 24 * 60 * 60 * 1000;
  * client may poll less often than this.
  *
  * - `turn`: {@link TASK_TTL_MS} and {@link TASK_POLL_INTERVAL_MS}, as above.
- * - `delete`: a delete ends the running turn and is done within about a minute,
- *   or 15 minutes when a worker was killed, so an hour covers it with room; 5 s,
- *   the same as a turn, since it settles about as fast.
+ * - `delete`: a delete ends the running turn and is done within about a minute, or 15 minutes
+ *   when a worker was killed. When Kiro does not confirm it, it is tried again for 24 hours and
+ *   then closed as `unconfirmed`, or found by the reconcile when its command was lost
+ *   ({@link DELETE_TASK_TTL_MS} covers both); 5 s, the same as a turn, for the usual case.
  * - `wait`: a wait lasts as long as the pull request stays open, which is days
  *   rather than hours, so 7 days (the queue row's own retention,
  *   QUEUED_PROMPT_TTL_MS in core). Nothing changes within a minute of a wait, so
@@ -39,6 +42,6 @@ export const TASK_TTL_MS = 24 * 60 * 60 * 1000;
  */
 export const TASK_KIND_DEFAULTS = {
   turn: { ttlMs: TASK_TTL_MS, pollIntervalMs: TASK_POLL_INTERVAL_MS },
-  delete: { ttlMs: 60 * 60 * 1000, pollIntervalMs: 5_000 },
+  delete: { ttlMs: DELETE_TASK_TTL_MS, pollIntervalMs: 5_000 },
   wait: { ttlMs: 7 * 24 * 60 * 60 * 1000, pollIntervalMs: 60_000 },
 } as const satisfies Record<string, { ttlMs: number; pollIntervalMs: number }>;

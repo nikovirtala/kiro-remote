@@ -54,8 +54,11 @@ export interface ClientSession {
   eventSeq: number;
   createdAt: string;
   updatedAt: string;
-  /** `external`: Kiro said the session no longer exists, so kiro-remote closed its record (a list shows it). */
-  deletedReason?: "external";
+  /**
+   * `external`: Kiro said the session no longer exists, so kiro-remote closed its record.
+   * `unconfirmed`: the delete was never confirmed by Kiro, so the session may live on there. A list shows both.
+   */
+  deletedReason?: "external" | "unconfirmed";
   /** Present, and `true`, only while the session is being deleted (a delete was accepted, it is not `deleted` yet). */
   deleting?: true;
   /** Linked pull requests (present when the session is fetched by id). */
@@ -107,6 +110,8 @@ export interface ClientSessionState {
   id: string;
   status: string;
   updatedAt: string;
+  /** Only for a deleted session that is not a plain delete: see {@link ClientSession.deletedReason}. */
+  deletedReason?: "external" | "unconfirmed";
 }
 
 /** Where a session's wait for a pull request stands, as its owner sees it (getWaitState). */

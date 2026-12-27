@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAWA28S7A62CJDAVP6BF5N6S
+subject: 4v8fxyc0
+type: commented
+at: 2026-12-27T17:51:37Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: "The first thing, whether the event source keeps a visibility timeout that the function sets: AWS's documentation does not say it for Lambda (the SQS API says the new timeout counts from the call; the Lambda page says a failed message returns after the queue's timeout). On the AWS Emulator 1.0.1407 it does: a function behind an event source mapping (batch 1, ReportBatchItemFailures) on a FIFO queue set 5 s and reported the message failed, and it came back after 5 s, again after 5 s, while one that set nothing came back after the queue's 30 s; the rest of its group waited meanwhile and another group did not (packages/bridge/test/esm-visibility/run.sh, the table is in docs/deploy.md). The emulator releases the next message of the group together with the failed one, where SQS keeps order: the timing is right, the order is not. So the waits of the design are built as written, with the queue's 15 minutes when the call fails or the record has no receipt handle, and the first real failure shows AWS: the gap between delete_retry_scheduled and the next command_received must be waitSeconds, not 900. The open point from 2.1 stays open: what GetSecretValue answers for a key secret that does not exist. Both answers are handled: ResourceNotFoundException closes at once, AccessDenied is retried for 24 hours and closes as unconfirmed."

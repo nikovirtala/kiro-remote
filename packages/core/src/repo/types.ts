@@ -52,9 +52,11 @@ export interface SessionMetaItem {
   /**
    * Why the session is `deleted`, when not because its owner deleted it: `external` means Kiro said
    * the session no longer exists (deleted in the Kiro Web console, for instance) and kiro-remote
-   * closed its own record. Absent: deleted by the owner, or not deleted.
+   * closed its own record. `unconfirmed` means the delete was ours but Kiro never confirmed it: the
+   * login has no usable key, or the attempts failed for 24 hours (ADR 25z69sk5), so the session may
+   * live on in Kiro. Absent: deleted by the owner and confirmed by Kiro, or not deleted.
    */
-  deletedReason?: "external";
+  deletedReason?: "external" | "unconfirmed";
   /**
    * The turn that was running when the session was deleted, written with `deleted` in the same
    * write (so it is the turn the delete interrupted, read at the version it replaced). It stays on

@@ -28,12 +28,23 @@ import {
   sessionItem,
 } from "@nikovirtala/kiro-remote-core/testing";
 import type { KiroKeys } from "../src/kiro-keys.ts";
-import { LambdaConsumer, MARK_POLL_MS, type TurnTimers } from "../src/lambda-consumer.ts";
+import {
+  LambdaConsumer,
+  MARK_POLL_MS,
+  type SQSEvent,
+  type TurnTimers,
+} from "../src/lambda-consumer.ts";
 import { createLogger } from "../src/logger.ts";
 import { CollectingMetricSink } from "../src/metrics.ts";
+import type { MessageVisibility } from "../src/visibility.ts";
 import { fakeAgentSpawner } from "./fake-agent-spawn.ts";
 import { testKiroKeys } from "./fakes.ts";
 import { Commands, ev, GithubQ, Scheduler } from "./queue-harness.ts";
+
+/** The record as the queue hands it over: with the receipt handle that the visibility timeout is set by. */
+const withHandle = (event: SQSEvent): SQSEvent => ({
+  Records: event.Records.map((r) => ({ ...r, receiptHandle: `handle-${r.messageId}` })),
+});
 
 export const EMULATOR = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
 
@@ -263,7 +274,7 @@ export function worldOn(b: Backend) {
   const make = async function world(
     scenarios: unknown[],
     over: Record<string, unknown> = {},
-    opts: { kiroKeys?: KiroKeys; timers?: TurnTimers } = {},
+    opts: { kiroKeys?: KiroKeys; timers?: TurnTimers; visibility?: MessageVisibility } = {},
   ) {
     const id = `SFM${++n}`;
     await b.put(
@@ -296,6 +307,7 @@ export function worldOn(b: Backend) {
         logger: createLogger({ level: "debug", sink: (l) => logLines.push(l) }),
         metricSink: sink,
         env: {},
+        ...(opts.visibility ? { visibility: opts.visibility } : {}),
         kiroKeys: opts.kiroKeys ?? testKiroKeys,
         now: b.clock.now,
         timers: opts.timers ?? b.clock,
@@ -305,7 +317,7 @@ export function worldOn(b: Backend) {
     const { consumer, logLines, spawner, sink } = await build(scenarios);
     const cmd = <C extends Command>(c: C): C => ({ ...c, sessionId: id });
     const send = (c: Command, mid = "m", options = {}) =>
-      consumer.handleEvent(ev(cmd(c), mid), options);
+      consumer.handleEvent(withHandle(ev(cmd(c), mid)), options);
     const logs = () =>
       logLines.map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.message);
     const said = (message: string) => logs().filter((l) => l.message === message);
@@ -353,7 +365,7 @@ export function worldOn(b: Backend) {
           logs: oLogs,
           said: (message: string) => oLogs().filter((l) => l.message === message),
           send: (c: Command, mid = "m", options = {}) =>
-            o.consumer.handleEvent(ev(cmd(c), mid), options),
+            o.consumer.handleEvent(withHandle(ev(cmd(c), mid)), options),
         };
       },
     };

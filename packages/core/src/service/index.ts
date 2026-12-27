@@ -217,15 +217,31 @@ export async function loadOwned(
 ): Promise<SessionMetaItem> {
   const item = await deps.repo.getSession(id);
   if (!item || item.status === "deleted" || item.createdBy !== principal.sub) {
-    // Its own owner is told when Kiro deleted the session (outside kiro-remote): nobody else learns
-    // anything about a session that is not theirs.
-    const why =
-      item?.status === "deleted" && item.createdBy === principal.sub && item.deletedReason
-        ? "deleted outside kiro-remote"
-        : undefined;
-    throw new SessionNotFoundError(id, why);
+    // Its own owner is told when Kiro deleted the session (outside kiro-remote), or when its delete
+    // was never confirmed (the session may live on: ADR 25z69sk5): nobody else learns anything
+    // about a session that is not theirs.
+    throw new SessionNotFoundError(id, notFoundWhy(item, principal));
   }
   return item;
+}
+
+/**
+ * What the "not found" of a session says about why, to its own owner only. `external`: Kiro deleted
+ * it outside kiro-remote. `unconfirmed`: the delete was the owner's, but Kiro never confirmed it,
+ * so the session may live on and hold a slot there: the text sends the person to Kiro Web.
+ */
+function notFoundWhy(item: SessionMetaItem | null, principal: Principal): string | undefined {
+  if (item?.status !== "deleted" || item.createdBy !== principal.sub) {
+    return undefined;
+  }
+  switch (item.deletedReason) {
+    case "external":
+      return "deleted outside kiro-remote";
+    case "unconfirmed":
+      return "its delete was not confirmed by Kiro: look for the session in Kiro Web, it may still be there";
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -751,7 +767,8 @@ export async function setConfig(
  * is to be sent again. A call that answered an error gives its key up, so the call sent again mints
  * a new command id and sends a second command; that harms nothing, since a delete that finds the
  * mark or the session deleted only finishes what is left. When the delete has been carried out by
- * then, the call answers "not found", which means that it is done. A retry whose first run died
+ * then, the call answers "not found", which means that it is done, except when the text says that
+ * the delete was not confirmed by Kiro (`unconfirmed`: the session may still exist). A retry whose first run died
  * (its key is taken over, with its command id) and finds the session deleted by this service is
  * done and answers success.
  */
@@ -769,7 +786,13 @@ export async function deleteSession(
     // its retry. The retry's call is done: the session is gone, and deleted by this service.
     if (opts.run?.recovered && err instanceof SessionNotFoundError) {
       const row = await deps.repo.getSession(sessionId);
-      if (row?.status === "deleted" && row.createdBy === principal.sub && !row.deletedReason) {
+      // `unconfirmed` is ours as well: the delete was this service's, only Kiro never confirmed it
+      // (ADR 25z69sk5). Only `external` is not.
+      if (
+        row?.status === "deleted" &&
+        row.createdBy === principal.sub &&
+        row.deletedReason !== "external"
+      ) {
         return;
       }
     }
@@ -998,13 +1021,27 @@ export async function getSessionState(
   deps: ServiceDeps,
   principal: Principal,
   sessionId: string,
-): Promise<{ id: string; status: string; updatedAt: string } | null> {
+): Promise<{
+  id: string;
+  status: string;
+  updatedAt: string;
+  deletedReason?: "external" | "unconfirmed";
+} | null> {
   authorize(principal, "read");
   const session = await deps.repo.getSession(sessionId);
   if (!session || session.createdBy !== principal.sub) {
     return null;
   }
-  return { id: session.id, status: session.status, updatedAt: session.updatedAt };
+  return {
+    id: session.id,
+    status: session.status,
+    updatedAt: session.updatedAt,
+    // Only for a deleted session, as the session views have it: the delete task says when Kiro did
+    // not confirm its delete.
+    ...(session.status === "deleted" && session.deletedReason
+      ? { deletedReason: session.deletedReason }
+      : {}),
+  };
 }
 
 export async function listSessions(

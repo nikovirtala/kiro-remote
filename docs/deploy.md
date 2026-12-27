@@ -220,8 +220,11 @@ The bridge is serverless. Every deploy provisions:
 A fourth schedule, the **reconcile** (`KiroRemoteReconcileSchedule`, every 6 hours), is an
 EventBridge rule that sends one `reconcileAll` command to the command queue (message group
 `reconcile`); the consumer handles it, so it needs no function or grant of its own. It finds
-idle sessions that were deleted in Kiro ([the MCP guide](./mcp.md#a-session-deleted-outside-kiro-remote)).
-Its metrics are `SessionsReconciled` and `SessionsDeletedExternally` (dimension `detectedBy`).
+idle sessions that were deleted in Kiro ([the MCP guide](./mcp.md#a-session-deleted-outside-kiro-remote)),
+and it sends the delete again for a session whose delete command was lost (a mark older than 25 hours,
+[below](#a-delete-that-kiro-does-not-confirm)).
+Its metrics are `SessionsReconciled`, `SessionsDeletedExternally` (dimension `detectedBy`) and
+`DeletesResent`.
 
 All three talk ACP directly to kiro-cli's bundled engine (see
 [direct engine](#how-the-lambda-path-drives-cloud-sessions-direct-engine)).
@@ -355,7 +358,8 @@ The consumer talks ACP over the engine's stdio:
 - **Follow-up:** `session/load` with `_meta.kiro.sessionSource = "remote"` (the
   replayed history is not recorded again), then `session/prompt`.
 - **Delete:** `session/delete` with `_meta.kiro.sessionSource = "remote"`
-  (best-effort), then the session row is marked deleted. A caller's delete first
+  (the row is marked deleted only when Kiro has confirmed it, otherwise the delete is tried again:
+  [below](#a-delete-that-kiro-does-not-confirm)). A caller's delete first
   writes `deleteRequestedAt` on the session when it is missing (see
   [deleting while a turn runs](#deleting-a-session-while-a-turn-runs)).
 
@@ -633,6 +637,103 @@ command, which the queue delivers again (`command_dispatch_error`).
 
 [The design](./design/delete-during-a-turn.md) has the reasons and the other
 cases, and [ADR tdqj4fjt](./adr/decisions/tdqj4fjt-mark-an-accepted-delete-beside-the-status-and-send-its.md) the decision.
+
+#### A delete that Kiro does not confirm
+
+A session with a Kiro id is `deleted` only when Kiro has said so: `session/delete` succeeded, or
+`session/load` after a failed call answers that the session does not exist (`delete_confirmed_by_load`).
+A session with no Kiro id is closed at once, and a session that is `deleted` already is not asked
+again. An ordinary delete makes the same calls to Kiro as before (`initialize`, `session/delete`);
+the `session/load` comes only after a failure, in the same engine.
+
+When Kiro does not confirm, the command is tried again without a call by the client, for 24 hours
+from the mark:
+
+- **When.** The wait before the next attempt is the age of the mark at the failure, at least 30
+  seconds and at most 15 minutes: about 30 seconds, 1, 2, 4 and 8 minutes, then every 15 minutes
+  (about 100 attempts in 24 hours). No counter is stored. The consumer sets the wait as the
+  visibility timeout of its own message, in whole seconds, before it reports the record as failed
+  (`delete_retry_scheduled`, with `waitSeconds`). A command whose mark is not known (the write of the
+  mark failed and the session can't be read) has no age and comes back after the queue's 15 minutes.
+- **What the session shows.** `running` or `idle` as before, with `deleting: true`, and it keeps its
+  slot. The first attempt that fails ends the turn the delete interrupted (`turn.failed` with
+  `session_deleted`, once); the queued prompts were failed before the first attempt. A later attempt
+  finds both ended and writes nothing.
+- **How it ends.** Confirmed, as above. Or closed as `unconfirmed` (`deletedReason: "unconfirmed"`,
+  `delete_unconfirmed`) when the login has no usable key (the secret does not exist, is empty or is
+  scheduled for deletion: Kiro can't be asked), or when an attempt fails later than 24 hours after the
+  mark. Every delivery asks Kiro first, so a command that comes late still gets its chance. A key that
+  can't be read for another reason (throttling, a timeout, access denied) is a failed attempt like any
+  other and closes nothing before the 24 hours are over. The owner reads `session not found: <id> (its
+  delete was not confirmed by Kiro: look for the session in Kiro Web, it may still be there)`, and the
+  session may live on in Kiro and hold a slot there until someone deletes it by hand.
+- **The reconcile finds a command that was lost.** The queue keeps a command for 4 days and has no
+  dead-letter queue. The scheduled reconcile (every 6 hours, from the same scan of the table as
+  before, so it reads no more) sends a `delete` command (source `bridge`, `commandId` `resend-…`) for
+  each session that is not `deleted`, whatever its status, whose mark is older than 25 hours, also
+  beyond the limit of 200 idle sessions (`delete_resent`). That command gets one attempt: a delete
+  that fails later than 24 hours after its mark closes the record as `unconfirmed`.
+
+**What waits behind a delete that is being tried again.** A failed message is hidden for its wait
+and the queue holds back the rest of the session's group until it comes back (the SQS documentation:
+"subsequent messages in that group are not made available until the in-flight message is either
+deleted or the visibility timeout expires"). Other sessions are not held up, and no worker is held
+while the message waits. What can be behind it: prompt and wake commands (the repository refuses
+a turn for a marked session, and the queued prompts were failed already, so each finds the session
+deleted and its prompt failed once the delete is done), another delete (it finds the mark or the session deleted and finishes what is
+left), a `reconcile` (it skips a session that is not idle) and a cancel or steer (handled as for any
+deleted session). None of them can start work in a marked session, so nothing there matters while
+it waits, and the queue's 4 days are well above the 24 hours.
+
+**The visibility timeout that the function sets.** Checked on 27 December 2026, as the design asked
+first. The SQS documentation says that the new timeout counts from the call and applies at once
+([`ChangeMessageVisibility`](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_ChangeMessageVisibility.html)).
+The Lambda documentation says only that a failed message comes back "after your queue's visibility
+timeout runs out" and does not say whether a timeout that the function set is kept. On the AWS
+Emulator 1.0.1407, a Lambda function behind an event source mapping with batch size 1 and
+`ReportBatchItemFailures` on a FIFO queue whose timeout was 30 seconds reported a message as failed
+after it set its timeout to 5 seconds, and the message came back after 5 seconds, again after 5
+seconds, and a message that set nothing came back after 30
+([`packages/bridge/test/esm-visibility/run.sh`](../packages/bridge/test/esm-visibility/run.sh), the
+times are from the first send):
+
+| Time | What was delivered                             |
+| ---- | ---------------------------------------------- |
+| 0.3  | `A` (group g1), fails and sets 5 seconds       |
+| 1.1  | `C` (group g2): another group is not held up   |
+| 1.4  | `N` (group g3), fails and sets nothing         |
+| 5.4  | `A` again, and `B` (g1, sent right behind `A`) |
+| 10.5 | `A` again, no longer failing                   |
+| 31.5 | `N` again: the queue's 30 seconds              |
+
+`B` was held back for as long as `A` was hidden, 5 seconds. The emulator released it together with
+`A` and in the same answer, where SQS keeps `A` first and holds `B` until `A` is deleted: on the
+emulator the order inside a group after a failure is not the real one, and the timing is. The whole
+queue half is also a test (`packages/bridge/test/delete-visibility-emulator.test.ts`, with
+`KIRO_REMOTE_EMULATOR_TEST=1`), and the permission is `sqs:ChangeMessageVisibility` on the command
+queue, in the consumer's role and nowhere else (`grantConsumeMessages`; the emulator evaluates no
+IAM, so a test of the stack pins it). The first real failure shows whether AWS does the same: the gap
+between `delete_retry_scheduled` and the next `command_received` of that session must be
+`waitSeconds` and not 900. If the call to set the wait fails, the message comes back after the
+queue's 15 minutes, as every failed command does, and `DeleteRetryWaitNotSet` counts it.
+
+What the bridge logs and counts for it (metrics in `KiroRemote`, service `kiro-remote-bridge`):
+
+| Log line (level)                                                 | Metric (dimension)                                                              | When, and what to do when it is not zero                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `delete_not_confirmed` (warn: `sessionId`, `cause`, `markAgeMs`) | `DeleteNotConfirmed` (`cause`: `kiro` or `key_unreadable`)                      | An attempt that Kiro did not confirm. Not zero while Kiro is down, and it ends with Kiro. If it goes on for hours, look at Kiro's status before the 24 hours are over. `key_unreadable`: Secrets Manager throttles, times out or denies the role; the `kiro_key_unavailable` line names the cause            |
+| `delete_retry_scheduled` (info: `sessionId`, `waitSeconds`)      | none                                                                            | The wait was set. The next `command_received` for the session should come `waitSeconds` later                                                                                                                                                                                                                |
+| `delete_retry_wait_not_set`, `delete_retry_wait_failed` (warn)   | `DeleteRetryWaitNotSet` (`why`: `no_queue`, `no_receipt_handle`, `call_failed`) | Should stay at zero. The delete is tried again only after the queue's 15 minutes. `call_failed`: the consumer's role lacks `sqs:ChangeMessageVisibility` on the command queue, or the queue refused (the error is in `delete_retry_wait_failed`). `no_queue`: `COMMAND_QUEUE_URL` is not set on the consumer |
+| `delete_unconfirmed` (warn: `sessionId`, `kiroSessionId`, `why`) | `DeletesUnconfirmed` (`why`: `no_key` or `window`)                              | Should stay at zero. The record is closed and the Kiro session may live on: open Kiro Web, find the session by `kiroSessionId` and delete it by hand. `no_key`: the login's key is missing, empty or scheduled for deletion, and its owner has to connect again. `window`: Kiro did not confirm for 24 hours |
+| `delete_resent` (warn: `sessionId`, `markAgeMs`)                 | `DeletesResent`                                                                 | Should stay at zero. A delete command was lost, which takes a queue that was purged or a consumer that could not run for days. Look at the consumer's errors and throttles over the last days. A `DeletesUnconfirmed` may follow                                                                             |
+| `delete_confirmed_by_load` (info: `kiroSessionId`)               | none                                                                            | `session/delete` failed and `session/load` said that the session does not exist: the delete is confirmed. What `session/delete` answers for a session that is gone is not known, so count how often this line comes                                                                                          |
+| `reconcile_requested` (info: `sessions`, `deletesResent`)        | none                                                                            | Each run of the reconcile                                                                                                                                                                                                                                                                                    |
+
+`TimeToDeleted` can now be long: a Kiro that does not answer shows up as hours, and a minute or more
+still means a killed worker or a Kiro that does not answer. [The design](./design/delete-during-a-turn.md)
+(5.1, 5.5, 5.6 and the worked example of the hour in which Kiro is down) and
+[ADR 25z69sk5](./adr/decisions/25z69sk5-close-a-sessions-record-only-when-kiro-has-confirmed-the.md)
+have the reasons.
 
 ## Observability
 

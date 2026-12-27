@@ -17,6 +17,8 @@ import {
 } from "../src/index.ts";
 import { memoryRepository, sessionItem } from "../src/testing/memory-ddb.ts";
 
+/** The cut-off for the marks the reconcile sends again: no session here is marked. */
+const BEFORE = "2026-01-31T10:00:00.000Z";
 const OWNER: Principal = { sub: "u1", clientId: "c", scopes: ["sessions:read"] };
 
 async function setup() {
@@ -45,13 +47,13 @@ describe("the sessions a reconcile asks Kiro about", () => {
   it("are the idle ones that have a Kiro session, across accounts, least recently updated first", async () => {
     const { repo } = await setup();
     expect(
-      (await repo.listIdleSessionsToReconcile(RECONCILE_MAX_SESSIONS)).map((s) => s.id),
+      (await repo.listSessionsToReconcile(RECONCILE_MAX_SESSIONS, BEFORE)).idle.map((s) => s.id),
     ).toEqual(["old", "new", "theirs"]);
   });
 
   it("are capped, the least recently updated kept", async () => {
     const { repo } = await setup();
-    const two = await repo.listIdleSessionsToReconcile(2);
+    const two = (await repo.listSessionsToReconcile(2, BEFORE)).idle;
     expect(two.map((s) => s.id)).toEqual(["old", "new"]);
     expect(two[0]).toEqual({
       id: "old",

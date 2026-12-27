@@ -248,9 +248,11 @@ export const SessionSchema = z.object({
   /**
    * Why a `deleted` session was deleted, when not by its owner. `external`: Kiro said the session no
    * longer exists (it was deleted outside kiro-remote, in the Kiro Web console for instance) and
-   * kiro-remote closed its own record. Present in a session list for such a session.
+   * kiro-remote closed its own record. `unconfirmed`: the owner's delete was never confirmed by
+   * Kiro (no usable key for the login, or 24 hours of failed attempts), so the session may live on
+   * in Kiro: look for it in Kiro Web. Present in a session list for such a session.
    */
-  deletedReason: z.literal("external").optional(),
+  deletedReason: z.enum(["external", "unconfirmed"]).optional(),
   /**
    * Present, and `true`, only while the session is being deleted: a delete was accepted and the
    * session is not `deleted` yet. It goes on telling what the session does (`status`), and it takes

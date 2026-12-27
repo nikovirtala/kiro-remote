@@ -323,6 +323,32 @@ KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-
 KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test delete-whole-way
 ```
 
+`packages/bridge/test/delete-until-confirmed.test.ts`, `packages/core/test/delete-unconfirmed.test.ts` and
+`packages/bridge/test/delete-visibility-emulator.test.ts` cover tasks 2.2 and 2.3 (issues `4v8fxyc0` and
+`bjqrpym6`, [ADR 25z69sk5](adr/decisions/25z69sk5-close-a-sessions-record-only-when-kiro-has-confirmed-the.md),
+design sections 5.1, 5.5, 5.6 and 7). The first runs the consumer on both backends with the fake engine, a
+clock that the test moves (an attempt takes the 3 seconds that the key's reader moves it by) and a model of
+the queue that delivers the command again after the visibility timeout the consumer set: the worked example
+of the hour in which Kiro is down, with the nine failed attempts at the times the rule gives (within half a
+minute of the design's "about" list) and the one at 13:10 that succeeds; each way to close (confirmed by
+`session/delete`, confirmed by a `session/load` that says "not found", a `session/load` that fails too or
+finds the session, a login with no usable key, a key that can't be read this time, an attempt that fails 23
+hours, exactly 24 hours, a moment after 24 hours and 25 hours after the mark); the turn and the queued
+prompts ending once at the first attempt; a command whose mark is not known; a wait that can't be set; a
+worker that dies between Kiro's answer and the record; an automatic close; and the reconcile (a marked
+session of any status older than 25 hours, also beyond the 200 idle ones, in one scan, with the command it
+sends getting one attempt). `delete-visibility-emulator.test.ts` needs the emulator's SQS: a FIFO queue
+whose message waits for the time the consumer set and not the queue's, and the consumer's delete on that
+queue, about 35 seconds. `packages/bridge/test/esm-visibility/run.sh` checks the same on a Lambda event
+source mapping ([deploy.md](./deploy.md#a-delete-that-kiro-does-not-confirm)). They ran on **AWS Emulator
+1.0.1407 (2026.12.27)**, from `LTS/latest`:
+
+```bash
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test delete-until-confirmed
+KIRO_REMOTE_EMULATOR_TEST=1 mise exec -- pnpm --filter @nikovirtala/kiro-remote-bridge test delete-visibility-emulator
+packages/bridge/test/esm-visibility/run.sh   # with the emulator's connection variables set
+```
+
 The tests create and delete their own table and refuse to run unless
 `AWS_ENDPOINT_URL` is a loopback address, so they cannot reach real AWS.
 

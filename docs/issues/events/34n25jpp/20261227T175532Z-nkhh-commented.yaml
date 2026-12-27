@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAWA9E1RTRTAHVSFSQT7NKHH
+subject: 34n25jpp
+type: commented
+at: 2026-12-27T17:55:32Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: "Gate 2 is not met by the pull request of 2.2 and 2.3, so the plan stays open. What is met: the hour in which Kiro is down is a test that passes (packages/bridge/test/delete-until-confirmed.test.ts, in memory and on the AWS Emulator). What only the deployed stack can show: a real delete is confirmed (its gap to the next attempt is the wait that was set, and what session/delete answers for a session that is gone), and the metrics DeletesUnconfirmed and DeletesResent stand at zero (docs/deploy.md, 'A delete that Kiro does not confirm'). Gate 1 was met on 2026-12-27 (a real session deleted 11 seconds into a turn was gone in 7 seconds) and stays. Close the plan, and phase 2, in the next pull request after those checks."

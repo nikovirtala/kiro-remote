@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAWA8QHCMP7GYM217QFRQZXZ
+subject: tzdn7fh4
+type: opened
+at: 2026-12-27T17:55:09Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: Tell agents that a delete may end as unconfirmed, in the skill and the tool's description
+  template: task
+  template_version: 1
+  parent: q4tn3v44
