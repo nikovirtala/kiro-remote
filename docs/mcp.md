@@ -687,6 +687,24 @@ being deleted or is not found. It offers nothing, Try again included, on a sessi
 deleted, being deleted or not found. On a failed session, whose GitHub wakes are dropped, it
 offers no link or wait and keeps Unlink and Stop waiting.
 
+**Discuss in chat.** On each ended turn that has text, in a session that still exists, a button
+asks the host (`ui/message`) to add this user message, with the two ids filled in and nothing else:
+``Read the result of turn `<turn id>` in Kiro session `<session id>`.`` The model then reads the turn
+with `kiro_get_transcript`. One click sends one message and never happens without a click. The
+button is inert and says "Passed to Claude", not "sent", for about 3 seconds after a press, because the host
+answers before the person has approved the message; it then says "Ask again", which sends one more.
+A refused message is said on the same button, and a press tries again. A host that does not declare the
+`message` capability gets no button.
+
+**The note for the model.** After each accepted action (follow-up, link, unlink, wait, stop) the
+card sends `ui/update-model-context`, which starts no turn: "In the Kiro sessions view, the person:
+sent a follow-up to session `…` (turn `…`); linked pull request `owner/repo#7` to session `…`."
+It lists the last ten actions since the card was opened, with ids and pull requests taken from the
+server's record and none of the text a person typed or a session wrote. After the host refuses one
+note the card sends no more, and a host without the `updateModelContext` capability gets none. The
+description of `kiro_show_sessions` tells the model to read the view's saved state or the session
+(`kiro_get_session`) before it acts on a session that was shown.
+
 | Tool                 | Scope           | Annotation | Who calls it | What it answers                                                                                                                                                                         |
 | -------------------- | --------------- | ---------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kiro_show_sessions` | `sessions:read` | RO         | the model    | Opens the page in the conversation. `{ sessionId? }`; the result is what `kiro_get_session` (with an id) or the first page of `kiro_list_sessions` (without) returns. Names the page.   |

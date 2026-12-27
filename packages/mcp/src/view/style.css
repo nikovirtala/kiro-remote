@@ -690,3 +690,31 @@ a:focus-visible {
 .card.boxed #refresh {
   min-width: 8.5em;
 }
+
+/*
+ * Discuss in chat, at the end of an ended turn: one button in one place. Each of its words is in
+ * the same grid cell and one is seen, so the button keeps the size of the longest of them, at any
+ * width and with large text, and nothing under a finger moves when it changes its words.
+ */
+.discuss {
+  margin-top: 6px;
+}
+.discuss .btn {
+  display: inline-grid;
+  max-width: 100%;
+  justify-items: center;
+  text-align: center;
+}
+.discuss .dw {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.discuss .dw.on {
+  visibility: visible;
+}
+@media (pointer: coarse) {
+  .discuss .btn {
+    min-height: 44px;
+    padding: 8px 16px;
+  }
+}

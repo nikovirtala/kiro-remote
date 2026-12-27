@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAWBKDWB084K02C08P78PAKR
+subject: 1ccsz2w9
+type: closed
+at: 2026-12-27T18:18:28Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: view-world.ts ends an existing turn row with finishTurn, since putTurn writes only when there is none; session-view.test.ts 'opens a session, follows a turn that runs, and shows how it ended' passes.
+data:
+  resolution: done

@@ -349,6 +349,13 @@ describe("the longer list", () => {
     expect(text).toMatch(/once/);
     expect(text).toMatch(/Never use it to find something out/);
   });
+
+  it("tells the model to read the view's saved state or the session before it acts on that session (SV-54)", () => {
+    const text: string = appsList.tools[19].description;
+    expect(text).toMatch(
+      /Before you act on a session that has been shown, read the view's saved state or the session \(kiro_get_session\)/,
+    );
+  });
 });
 
 describe("the page", () => {

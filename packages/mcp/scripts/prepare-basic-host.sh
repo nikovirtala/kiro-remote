@@ -9,6 +9,8 @@
 # often listen. The copy built here names $SANDBOX_PORT instead (18081 unless set), and the
 # port is written to <folder>/sandbox-port for the test to read. The folder's name must not start
 # with a dot: basic-host's file server answers 404 for a path with a dot in it.
+# It also patches the source (scripts/patch-basic-host.mjs): the copy declares `message` and records
+# what the card sends it, which the release does not.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,6 +28,8 @@ sandbox_port="${SANDBOX_PORT:-18081}"
 sed -i.bak "s#http://localhost:8081/sandbox.html#http://localhost:${sandbox_port}/sandbox.html#" src/implementation.ts
 rm -f src/implementation.ts.bak
 grep -q "localhost:${sandbox_port}/sandbox.html" src/implementation.ts
+# The messages and notes the card sends are recorded for the test, and a test can take a capability away or refuse a request.
+node "$here/patch-basic-host.mjs" src/implementation.ts
 echo "$sandbox_port" > sandbox-port
 npm install --no-audit --no-fund --silent
 npm install --no-audit --no-fund --silent --no-save tsx
