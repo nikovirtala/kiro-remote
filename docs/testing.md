@@ -607,6 +607,20 @@ other than that token file.
   then events until that turn settles with its marker.
 - `rest-delete`: `DELETE /v1/sessions/{id}`, then `GET` answers 404 within 5
   minutes.
+- `rest-delete-turn`: Delete a session in the middle of a running turn
+  ([design](./design/delete-during-a-turn.md), DL-9). It launches a session whose
+  prompt asks for one long command, `sleep 900` (15 minutes), and reads the events
+  until the turn has a `tool.call` and the session is `running`. A slow sandbox only
+  delays that wait, which has the 20 minutes of a turn. Then `DELETE
+  /v1/sessions/{id}` and, counted from its answer: `GET /v1/sessions/{id}` says
+  `deleting: true` at once; a `POST .../turns` is refused with 409 and the reason
+  `session_deleting`; the session answers 404 within 60 seconds (read every 5, so
+  within 65); the turn's events, read on the way because the log is gone with the
+  session, hold no `turn.completed`; and `GET .../turns/{turnId}` says `failed`
+  with `stopReason` `session_deleted` and not `endedBeforeDelete`. The command is
+  longer than the 13.5 minutes a delete waited for a turn before, so a delete that
+  waits for the turn fails the minute, and one that lets the turn end fails the
+  turn checks. The step deletes its session itself when a check fails.
 - `cleanup`: Only present when sessions were left behind (see below).
 
 A step is skipped when a required environment variable is missing, when a step

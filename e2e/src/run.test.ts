@@ -29,6 +29,7 @@ const STEP_IDS = [
   "rest-launch-turn",
   "rest-followup",
   "rest-delete",
+  "rest-delete-turn",
 ];
 
 const LAUNCH_STEPS = [
@@ -44,6 +45,7 @@ const LAUNCH_STEPS = [
   "rest-launch-turn",
   "rest-followup",
   "rest-delete",
+  "rest-delete-turn",
 ];
 
 function statuses(report: RunReport): Record<string, StepStatus> {
@@ -407,6 +409,72 @@ describe("runHarness", () => {
     expect(step(report, "mcp-no-tasks").reason).toContain("did not declare Tasks");
     expect(step(report, "mcp-tasks").status).toBe("passed");
     expect(exitCode).toBe(1);
+  });
+
+  it("(l) rest-delete-turn deletes during a running command: deleting at once, a prompt refused, deleted within a minute, the turn failed", async () => {
+    const kiro = new FakeKiro();
+    const { report, exitCode } = await runHarness({ env: ENV, deps: fakeDeps(BASE, kiro) });
+    const s = step(report, "rest-delete-turn");
+    expect(s.status).toBe("passed");
+    expect(s.captured?.goneMs).toBeLessThanOrEqual(65_000);
+    expect(s.captured?.eventTypes).toBe("tool.call");
+    expect(kiro.calls).toContain("rest:getTurn");
+    expect(kiro.liveSessions()).toEqual([]);
+    expect(report.steps.some((r) => r.id === "cleanup")).toBe(false);
+    expect(exitCode).toBe(0);
+  });
+
+  it.each([
+    [
+      "a delete that never completes",
+      { deleteNeverConfirms: true },
+      /still readable 65 s after the delete, over the 60 s of DL-9/,
+    ],
+    [
+      "a delete that waits for the turn to end",
+      { deleteWaitsForTurn: true },
+      /still readable 65 s after the delete, over the 60 s of DL-9/,
+    ],
+    [
+      "a turn that completes",
+      { turnCompletesOnDelete: true },
+      /the turn had ended by itself before the delete/,
+    ],
+    [
+      "a prompt that is accepted while deleting",
+      { acceptsPromptWhileDeleting: true },
+      /a prompt sent to a session being deleted was accepted/,
+    ],
+    [
+      "a session that does not say deleting",
+      { hidesDeleting: true },
+      /does not say deleting: true/,
+    ],
+  ] as const)("(l2) %s fails rest-delete-turn", async (_name, options, reason) => {
+    const kiro = new FakeKiro(options);
+    const { report, exitCode } = await runHarness({ env: ENV, deps: fakeDeps(BASE, kiro) });
+    expect(step(report, "rest-delete-turn").status).toBe("failed");
+    expect(step(report, "rest-delete-turn").reason).toMatch(reason);
+    expect(exitCode).toBe(1);
+  });
+
+  it("(l3) a failed check after the delete does not leave the session behind", async () => {
+    const kiro = new FakeKiro({ hidesDeleting: true });
+    const { report } = await runHarness({ env: ENV, deps: fakeDeps(BASE, kiro) });
+    expect(step(report, "rest-delete-turn").status).toBe("failed");
+    expect(kiro.liveSessions()).toEqual([]);
+    expect(report.steps.some((r) => r.id === "cleanup")).toBe(false);
+  });
+
+  it("(l4) a turn not seen running a command fails the step, and the session is deleted", async () => {
+    const kiro = new FakeKiro();
+    const { report } = await runHarness({
+      env: ENV,
+      deps: fakeDeps(BASE, kiro, { turnTimeoutMs: 500 }),
+    });
+    expect(step(report, "rest-delete-turn").status).toBe("failed");
+    expect(step(report, "rest-delete-turn").reason).toMatch(/not seen running a command/);
+    expect(kiro.liveSessions()).toEqual([]);
   });
 
   it("scrubs the repo from a failure reason", async () => {
