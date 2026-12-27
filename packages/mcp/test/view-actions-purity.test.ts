@@ -20,6 +20,7 @@ const files = readdirSync(DIR).filter((f) => f.endsWith(".ts"));
 describe("the rules of an action stand alone", () => {
   it("has the files that the page will bundle", () => {
     expect(files.sort()).toEqual([
+      "delete-words.ts",
       "errors.ts",
       "index.ts",
       "pr-words.ts",

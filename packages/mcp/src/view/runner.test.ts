@@ -447,3 +447,108 @@ describe("a pull request that is linked, unlinked, waited for or stopped", () =>
     expect(t.runner.pull("link", "me/tool#7")).toBeNull();
   });
 });
+
+describe("a delete", () => {
+  /** A read of both the activity and the record: what a delete would end is known. */
+  function known(
+    t: ReturnType<typeof build>,
+    activity: { status?: string; omitted?: number } = {},
+  ) {
+    t.runner.read({
+      startedAt: t.clock.now(),
+      activity: {
+        session: { status: activity.status ?? "idle", deleting: false },
+        turns: [],
+        queue: { items: [], omitted: activity.omitted ?? 0 },
+      },
+      record: { links: [], waits: [] },
+    });
+    t.clock.t += 10;
+  }
+
+  it("makes no call when the line is opened or closed, and none for Delete now while it is closed", () => {
+    const t = build();
+    known(t);
+    expect(t.runner.delete()).toBe("not-armed");
+    expect(t.runner.armDelete()).toBeNull();
+    expect(t.runner.disarmDelete()).toBeNull();
+    expect(t.runner.delete()).toBe("not-armed");
+    expect(t.calls).toHaveLength(0);
+  });
+
+  it("makes one call with a key of its own for Delete now, however often it is pressed", async () => {
+    const t = build();
+    known(t, { status: "running" });
+    t.runner.armDelete();
+    // Until reads sent after it opened have answered, Delete now does nothing.
+    expect(t.runner.delete()).toBe("not-armed");
+    known(t, { status: "running" });
+    expect(t.runner.delete()).toBeNull();
+    expect(t.runner.delete()).not.toBeNull();
+    t.runner.armDelete();
+    expect(t.runner.delete()).not.toBeNull();
+    expect(t.calls).toHaveLength(1);
+    expect(t.calls[0]?.tool).toBe("kiro_delete_session");
+    expect(t.calls[0]?.args).toMatchObject({ sessionId: S1 });
+    expect(t.calls[0]?.args.idempotencyKey).toMatch(/^view\.[0-9a-f]{32}$/);
+    expect(t.woken).toContain("sent");
+    t.calls[0]?.answer(ok({ sessionId: S1, status: "deleting" }));
+    await settle();
+    expect(t.runner.state.clicks[0]?.stage).toBe("accepted");
+    expect(t.accepted.map((c) => c.action)).toEqual(["delete"]);
+  });
+
+  it("is closed, and tells the card, when what would be lost changes", () => {
+    const t = build();
+    known(t);
+    t.runner.armDelete();
+    known(t);
+    const changes = t.changes.length;
+    known(t, { omitted: 2 });
+    expect(t.runner.state.deleteArmed).toBe(false);
+    expect(t.runner.state.deleteChanged).toBe(true);
+    expect(t.changes.length).toBeGreaterThan(changes);
+    expect(t.runner.delete()).toBe("not-armed");
+    expect(t.calls).toHaveLength(0);
+  });
+
+  it("speaks only from reads sent after the box opened, and says when one failed", () => {
+    const t = build();
+    known(t);
+    t.clock.t += 1_000;
+    t.runner.armDelete();
+    expect(t.runner.state.deleteArmed).toBe(true);
+    expect(t.runner.state.deleteLost).toBeNull();
+    // A read sent before the box opened, answered after: it says nothing for the box.
+    t.runner.read({
+      startedAt: t.clock.now() - 500,
+      activity: {
+        session: { status: "running", deleting: false },
+        turns: [],
+        queue: { items: [] },
+      },
+      record: { links: [], waits: [{ pr: "me/tool#3" }] },
+    });
+    expect(t.runner.state.deleteLost).toBeNull();
+    t.runner.readFailed(t.clock.now());
+    expect(t.runner.state.deleteFailed).toBe(true);
+    expect(t.runner.delete()).toBe("not-armed");
+    // An answer that takes 3 seconds: the box waits for it.
+    const sent = t.clock.now();
+    t.clock.t += 3_000;
+    t.runner.read({
+      startedAt: sent,
+      activity: {
+        session: { status: "running", deleting: false },
+        turns: [],
+        queue: { items: [] },
+      },
+    });
+    expect(t.runner.state.deleteLost).toBeNull();
+    t.runner.read({ startedAt: sent, record: { links: [], waits: [{ pr: "me/tool#3" }] } });
+    expect(t.runner.state.deleteLost).toEqual({ turn: true, prompts: 0, waits: 1 });
+    expect(t.runner.state.deleteFailed).toBe(false);
+    expect(t.runner.delete()).toBeNull();
+    expect(t.calls).toHaveLength(1);
+  });
+});

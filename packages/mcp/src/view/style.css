@@ -83,6 +83,40 @@ body {
   color: var(--color-text-info, LinkText);
   cursor: pointer;
 }
+.del {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 0;
+  min-width: 0;
+}
+.del-summary {
+  /* Quiet: it is not the colour of the links above it. */
+  color: var(--dim);
+}
+.del-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 6px;
+  min-width: 0;
+}
+.del-stops,
+.del-lost,
+.del-stays,
+.del-changed {
+  margin: 0;
+}
+.del-stops {
+  font-weight: var(--font-weight-semibold, 600);
+}
+.del-stays,
+.del-changed {
+  color: var(--dim);
+}
+.del-stays {
+  font-size: 0.9em;
+}
 .pr-summary:focus-visible {
   outline: 2px solid var(--color-ring-primary, Highlight);
   outline-offset: 2px;
@@ -568,6 +602,15 @@ a:focus-visible {
   background: var(--color-background-inverse, CanvasText);
   opacity: 0.9;
 }
+.btn.danger {
+  color: light-dark(#fff, #1a1a1a);
+  background: var(--bad);
+  border-color: transparent;
+}
+.btn.danger:hover {
+  background: var(--bad);
+  opacity: 0.9;
+}
 .btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
@@ -575,11 +618,13 @@ a:focus-visible {
 @media (pointer: coarse) {
   .compose .btn,
   .fu-buttons .btn,
-  .prs .btn {
+  .prs .btn,
+  .del .btn {
     min-height: 44px;
     padding: 8px 16px;
   }
-  .pr-summary {
+  .pr-summary,
+  .del-summary {
     min-height: 44px;
     padding-top: 10px;
   }

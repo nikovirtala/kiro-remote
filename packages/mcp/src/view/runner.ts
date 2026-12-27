@@ -106,6 +106,27 @@ export class ActionRunner {
     return this.apply({ type: "click", clickId, key, action, pr, now }, true);
   }
 
+  /** The person opened the delete: what would be lost is held until it is closed or changes. */
+  armDelete(): Ignored | null {
+    return this.apply({ type: "arm-delete", now: this.opts.clock.now() }, false);
+  }
+
+  /** The person closed the delete, or left the session. */
+  disarmDelete(): Ignored | null {
+    return this.apply({ type: "disarm-delete" }, false);
+  }
+
+  /**
+   * The person chose Delete now. It goes only while the delete is open (armed), and makes one call
+   * with a key of its own (SV-35, SV-36). Null when a call was made.
+   */
+  delete(): Ignored | null {
+    const now = this.opts.clock.now();
+    const clickId = this.fresh("click.");
+    const key = newIdempotencyKey(this.opts.randomBytes());
+    return this.apply({ type: "click", clickId, key, action: "delete", now }, true);
+  }
+
   /** What `kiro_capabilities` said about the GitHub feature. It is read once, by the page, for every session. */
   github(feature: GithubFeature): void {
     this.apply({ type: "github", feature }, false);
@@ -150,6 +171,11 @@ export class ActionRunner {
   read(parts: ReadParts, notify = true): void {
     this.apply({ type: "tick", now: this.opts.clock.now() }, false, notify);
     this.apply({ type: "read", ...parts }, false, notify);
+  }
+
+  /** A read of the session, sent at `startedAt`, failed: a box that is reading says so. */
+  readFailed(startedAt: number, notify = true): void {
+    this.apply({ type: "read-failed", startedAt }, false, notify);
   }
 
   private fresh(prefix: string): string {

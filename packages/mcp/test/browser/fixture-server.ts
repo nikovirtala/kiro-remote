@@ -116,6 +116,12 @@ const TOOLS = [
     annotations: { readOnlyHint: false },
   },
   {
+    name: "kiro_delete_session",
+    description: "Permanently delete a session.",
+    inputSchema: { ...idSchema, required: ["sessionId"] },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
     name: "kiro_capabilities",
     description: "Report what the server does.",
     inputSchema: { type: "object", properties: {} },
@@ -240,6 +246,8 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
         }
         case "kiro_send_prompt":
           return asText(world.send(id, String(args.prompt), String(args.idempotencyKey ?? "")));
+        case "kiro_delete_session":
+          return asText(world.delete(id, String(args.idempotencyKey ?? "")));
         case "kiro_capabilities":
           return asText(world.capabilities());
         case "kiro_link_pull_request":

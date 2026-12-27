@@ -487,7 +487,7 @@ export const APP_TOOL_DEFS: readonly ToolDef[] = [
   {
     name: "kiro_show_sessions",
     description:
-      "Show the caller's Kiro sessions in a view in the conversation, or one session when sessionId is given. Use it once, when the person asks to see or follow sessions. Never use it to find something out: kiro_list_sessions, kiro_get_session and kiro_wait_for_events answer that. The result is what kiro_get_session (with sessionId) or the first page of kiro_list_sessions (without) returns. The person can act in the view (send a follow-up, link or wait for a pull request), and it tells you what they did in its saved state. Before you act on a session that has been shown, read the view's saved state or the session (kiro_get_session), so that you know what was done there.",
+      "Show the caller's Kiro sessions in a view in the conversation, or one session when sessionId is given. Use it once, when the person asks to see or follow sessions. Never use it to find something out: kiro_list_sessions, kiro_get_session and kiro_wait_for_events answer that. The result is what kiro_get_session (with sessionId) or the first page of kiro_list_sessions (without) returns. The person can act in the view (send a follow-up, link or wait for a pull request, delete the session), and it tells you what they did in its saved state. Before you act on a session that has been shown, read the view's saved state or the session (kiro_get_session), so that you know what was done there.",
     action: "read",
     inputZod: ShowSessionsSchema,
     annotations: { title: "Show Sessions", readOnlyHint: true, openWorldHint: false },

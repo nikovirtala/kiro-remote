@@ -147,6 +147,7 @@ const REFUSED: Readonly<Record<string, string>> = {
   busy: "The session is busy.",
   "queued-prompts": "The session has prompts waiting.",
   "session-not-found": "The session was not found.",
+  "session-deleting": "The session is being deleted.",
   forbidden: "This login may not do that.",
   unauthorized: "You are signed out.",
   "insufficient-scope": "This login may not send prompts.",

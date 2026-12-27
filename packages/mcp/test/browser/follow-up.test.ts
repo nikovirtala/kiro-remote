@@ -103,7 +103,7 @@ const placesOf = (view: FrameLocator) =>
     for (const b of Array.from(document.querySelectorAll("button"))) {
       // The pull requests stand below the footer and come when a read says so: pull-requests.test.ts
       // holds what is above them still.
-      if (!b.closest("#log") && !b.closest("#prs")) {
+      if (!b.closest("#log") && !b.closest("#prs") && !b.closest("#del")) {
         add(`button#${b.id}`, b);
       }
     }

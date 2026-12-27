@@ -1,4 +1,15 @@
 export {
+  DELETE_CHANGED,
+  DELETE_LINE,
+  DELETE_READING,
+  DELETE_STAYS,
+  DELETE_UNREAD,
+  type DeleteBox,
+  deleteBox,
+  deleteClickWords,
+  deleteSaid,
+} from "./delete-words.ts";
+export {
   CALL_TIMEOUT_MS,
   classifyFailure,
   failureOf,
@@ -23,7 +34,9 @@ export {
   createState,
   GHOST_MS,
   isBusy,
+  isDeleting,
   isGone,
+  lostOf,
   type Offered,
   offered,
   pullOut,

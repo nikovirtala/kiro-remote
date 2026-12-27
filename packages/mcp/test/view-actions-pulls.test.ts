@@ -664,7 +664,7 @@ describe("the field: one line, and what it can't read is said before a click", (
       wait: { disabled: false },
     });
     expect(pullForm(card.state, "https://github.com/me/tool/pull/8")).toMatchObject({
-      hint: "Reads as me/tool#8. Already waited for.",
+      hint: "Already waited for. Reads as me/tool#8.",
       wait: { disabled: true },
     });
   });

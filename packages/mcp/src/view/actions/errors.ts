@@ -56,6 +56,8 @@ const TOOL_RULES: readonly Rule[] = [
     start: /^session has queued prompts and whenBusy=reject/,
   },
   { kind: "refused", code: "session-not-found", start: /^session not found: / },
+  // Every call that changes a session answers so while it is being deleted (docs/mcp.md).
+  { kind: "refused", code: "session-deleting", start: /^session_deleting\b/ },
   { kind: "refused", code: "forbidden", start: /^forbidden$/ },
   { kind: "refused", code: "unauthorized", start: /^unauthorized$/ },
   { kind: "refused", code: "repo-not-allowed", start: /^repos not permitted: / },

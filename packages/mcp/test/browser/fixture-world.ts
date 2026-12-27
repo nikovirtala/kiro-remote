@@ -33,6 +33,8 @@ export interface FixtureSession {
   showTitle?: string | null;
   /** The record says that the server expects to delete the session after a merge. */
   closesOnMerge?: boolean;
+  /** Prompts that wait and that the activity does not list (`queue.omitted`). */
+  omitted?: number;
 }
 
 /** A pull request call that the server took, in order, as it arrived. */
@@ -82,6 +84,11 @@ export class World {
   github: "on" | "off" | "missing" = "on";
   /** The pull requests that have merged or closed already, as lower-case keys: a wait for one fires at once and is never stored. */
   readonly finished = new Set<string>();
+  /** A server from before the state of issue `jntc4zjb`: its activity has no `deleting`. */
+  withoutDeleting = false;
+  /** The deletes that the server took, in order. A replay of a key is not one. */
+  readonly deletes: Array<{ sessionId: string; key: string }> = [];
+  private readonly deleteAnswers = new Map<string, object>();
   /** The pull request calls that the server carried out, in order. A replay of a key is not one. */
   readonly pulls: PullCall[] = [];
   private readonly pullAnswers = new Map<string, object>();
@@ -234,6 +241,7 @@ export class World {
     if (before) {
       return before;
     }
+    this.refuseWhenDeleting(s);
     const turnId = this.promptId(this.prompts.filter((p) => p.sessionId === id).length + 1);
     // The server keeps the first 200 characters of what was asked, cut by UTF-16 units.
     this.queuePrompt(id, turnId, prompt.slice(0, 200));
@@ -306,6 +314,38 @@ export class World {
     s.status = "idle";
   }
 
+  /**
+   * `kiro_delete_session`: it answers at once and marks the session as being deleted; a test ends
+   * it with `remove`. A key that was used before gets the answer it got then. A session that is
+   * deleted, or not the caller's, is not found.
+   */
+  delete(id: string, key: string): object {
+    const seen = key === "" ? undefined : this.deleteAnswers.get(`${id}:${key}`);
+    if (seen) {
+      return seen;
+    }
+    const s = this.sessions.get(id);
+    if (!s || s.stranger || s.status === "deleted") {
+      throw new Refused(`session not found: ${id}`);
+    }
+    s.deleting = true;
+    this.deletes.push({ sessionId: id, key });
+    const answer = { sessionId: id, status: "deleting" };
+    if (key !== "") {
+      this.deleteAnswers.set(`${id}:${key}`, answer);
+    }
+    return answer;
+  }
+
+  /** Every call that changes a session is refused while it is being deleted, with core's words. */
+  private refuseWhenDeleting(s: FixtureSession): void {
+    if (s.deleting) {
+      throw new Refused(
+        `session_deleting: session ${s.id} is being deleted, so nothing else can change it`,
+      );
+    }
+  }
+
   remove(id: string): void {
     const s = this.get(id);
     s.status = "deleted";
@@ -342,6 +382,10 @@ export class World {
     const ref = parsePr(pr);
     if (!ref) {
       throw new Refused("invalid pull request reference");
+    }
+    // Unlinking and stopping a wait are accepted while the session is being deleted.
+    if (tool === "link" || tool === "wait") {
+      this.refuseWhenDeleting(s);
     }
     const name = prKey(ref);
     const repo = name.slice(0, name.indexOf("#"));
@@ -454,6 +498,11 @@ export class World {
     return this.record(id);
   }
 
+  /** The session part of an activity: a server without the state of `jntc4zjb` leaves `deleting` out. */
+  private sessionOf(status: SessionStatus, deleting: boolean): ViewActivity["session"] {
+    return (this.withoutDeleting ? { status } : { status, deleting }) as ViewActivity["session"];
+  }
+
   /** The answer of `kiro_view_activity`. */
   activity(id: string, after: number | undefined, asked: string[] = []): ViewActivity {
     const s = this.sessions.get(id);
@@ -472,7 +521,7 @@ export class World {
             ended.has(t.status) ? t : { ...t, status: "failed", reason: "session_deleted" },
         );
       return {
-        session: { status: "deleted", deleting: false },
+        session: this.sessionOf("deleted", false),
         rows: [],
         turns: left,
         queue: { items: [], omitted: 0 },
@@ -493,10 +542,10 @@ export class World {
     ]);
     // A turn that began and ended between two reads has an event in the range: it is named.
     return {
-      session: { status: s.status, deleting: s.deleting },
+      session: this.sessionOf(s.status, s.deleting),
       rows,
       turns: s.turns.filter((t) => named.has(t.id)),
-      queue: { items: s.queue, omitted: 0 },
+      queue: { items: s.queue, omitted: s.omitted ?? 0 },
       nextCursor,
       more: nextCursor < last,
       earlier: after === undefined && from > 0,

@@ -22,6 +22,7 @@ import type {
   ClickEvent,
   Ghost,
   Ignored,
+  Lost,
   RecordFacts,
   StepResult,
   ToolName,
@@ -66,6 +67,10 @@ export function createState(sessionId: string): ActionsState {
     usedClickIds: [],
     usedKeys: [],
     deleteArmed: false,
+    deleteLost: null,
+    deleteSince: null,
+    deleteFailed: false,
+    deleteChanged: false,
     log: [],
   };
 }
@@ -80,15 +85,65 @@ export function isGone(state: ActionsState): boolean {
   return s !== null && (s.deleting || s.status === "deleted" || s.status === "not-found");
 }
 
+/** The session is being deleted or deleted, as a read says, or as a delete that the server took says. */
+export function isDeleting(state: ActionsState): boolean {
+  return (
+    state.session?.deleting === true ||
+    state.clicks.some((c) => c.action === "delete" && c.stage === "accepted")
+  );
+}
+
 /** A delete of this session was clicked and has not been refused. */
 function deleteInProgress(state: ActionsState): boolean {
   return state.clicks.some((c) => c.action === "delete" && c.stage !== "refused");
 }
 
+/** The statuses in which a turn runs, or is about to: a delete ends its work. */
+const TURN_RUNS = new Set(["provisioning", "running", "awaiting_permission"]);
+
+/**
+ * What a delete would end now, or null while the card does not know: it needs a read of the
+ * activity (the turn and the queue) and one of the record (the waits).
+ */
+export function lostOf(state: ActionsState): Lost | null {
+  if (state.session === null || state.record === null) {
+    return null;
+  }
+  return {
+    turn: TURN_RUNS.has(state.session.status),
+    prompts: state.session.prompts,
+    waits: state.record.waits.length,
+  };
+}
+
+/**
+ * What would be lost, from reads that were sent after the line was opened at `since`, or null
+ * while there are none of both kinds. A box never speaks from facts older than itself.
+ */
+function freshLost(state: ActionsState, since: number | null): Lost | null {
+  if (
+    since !== null &&
+    ((state.session?.at ?? Number.NEGATIVE_INFINITY) < since ||
+      (state.record?.at ?? Number.NEGATIVE_INFINITY) < since)
+  ) {
+    return null;
+  }
+  return lostOf(state);
+}
+
+function sameLost(a: Lost | null, b: Lost | null): boolean {
+  return (
+    a !== null && b !== null && a.turn === b.turn && a.prompts === b.prompts && a.waits === b.waits
+  );
+}
+
 export interface Offered {
   /** A text box and Send (SV-48, SV-51). */
   readonly followUp: boolean;
-  /** The first Delete button. */
+  /**
+   * The line that opens the delete. Only where the server's activity says whether a session is
+   * being deleted (SV-53), and where the card knows what a delete would end.
+   */
   readonly delete: boolean;
   /**
    * The pull requests of the session: their list, a way to unlink and a way to stop waiting. Only
@@ -113,7 +168,7 @@ export function offered(state: ActionsState): Offered {
   const github = state.github === "on";
   return {
     followUp: !failed,
-    delete: true,
+    delete: state.session.deletes && lostOf(state) !== null,
     pullRequests: github,
     pullRequestsAdd: github && !failed,
   };
@@ -181,10 +236,39 @@ export function step(state: ActionsState, event: ActionEvent): StepResult {
       if (!offered(state).delete || isBusy(state, "delete")) {
         return unchanged(state, "not-offered");
       }
-      return { state: { ...state, deleteArmed: true }, calls: [] };
+      if (state.deleteArmed) {
+        return unchanged(state, "duplicate");
+      }
+      // What the person is shown is what is held: a change of it disarms (see `settle`).
+      const since = event.now ?? null;
+      return {
+        state: {
+          ...state,
+          deleteArmed: true,
+          deleteSince: since,
+          deleteLost: freshLost(state, since),
+          deleteFailed: false,
+          deleteChanged: false,
+        },
+        calls: [],
+      };
     }
     case "disarm-delete":
-      return { state: { ...state, deleteArmed: false }, calls: [] };
+      return state.deleteArmed || state.deleteChanged
+        ? { state: closedDelete(state, false), calls: [] }
+        : unchanged(state, "duplicate");
+    case "read-failed": {
+      const since = state.deleteSince;
+      if (
+        !state.deleteArmed ||
+        state.deleteLost !== null ||
+        state.deleteFailed ||
+        (since !== null && event.startedAt < since)
+      ) {
+        return unchanged(state, "duplicate");
+      }
+      return { state: { ...state, deleteFailed: true }, calls: [] };
+    }
     case "retry":
       return onRetry(state, event.clickId, event.now);
     case "discard":
@@ -204,6 +288,18 @@ export function step(state: ActionsState, event: ActionEvent): StepResult {
       return { state: d, calls: [] };
     }
   }
+}
+
+/** The delete closed: by the person (`changed` false), or by the card because what would be lost changed. */
+function closedDelete(state: ActionsState, changed: boolean): ActionsState {
+  return {
+    ...state,
+    deleteArmed: false,
+    deleteLost: null,
+    deleteSince: null,
+    deleteFailed: false,
+    deleteChanged: changed,
+  };
 }
 
 function callFor(c: Click, sessionId: string): Call {
@@ -267,7 +363,8 @@ function onClick(state: ActionsState, e: ClickEvent): StepResult {
   if (e.action === "send" && (typeof e.text !== "string" || e.text.trim() === "")) {
     return unchanged(state, "empty-text");
   }
-  if (e.action === "delete" && !state.deleteArmed) {
+  // Delete now goes only while the box is open and says what is lost, from reads sent after it opened.
+  if (e.action === "delete" && (!state.deleteArmed || state.deleteLost === null)) {
     return unchanged(state, "not-armed");
   }
   if (key !== null) {
@@ -328,7 +425,13 @@ function onClick(state: ActionsState, e: ClickEvent): StepResult {
   d.usedClickIds.push(e.clickId);
   d.usedKeys.push(e.key);
   if (e.action === "delete") {
+    // The card has one place for a delete: a refusal that the person has since tried again is over.
+    d.clicks = d.clicks.filter((old) => !(old.action === "delete" && old.stage === "refused"));
     d.deleteArmed = false;
+    d.deleteLost = null;
+    d.deleteSince = null;
+    d.deleteFailed = false;
+    d.deleteChanged = false;
   }
   settle(d);
   return { state: d, calls: [callFor(click, d.sessionId)] };
@@ -602,12 +705,24 @@ function onRead(d: Draft, e: Extract<ActionEvent, { type: "read" }>): void {
   const newer = d.session === null || d.session.at <= at;
 
   if (e.notFound === true && newer) {
-    d.session = { status: "not-found", deleting: false, at };
+    d.session = {
+      status: "not-found",
+      deleting: false,
+      deletes: d.session?.deletes ?? true,
+      prompts: 0,
+      at,
+    };
   }
   if (e.activity) {
     noteSeen(d, e.activity, at);
     if (newer) {
-      d.session = { status: e.activity.session.status, deleting: e.activity.session.deleting, at };
+      d.session = {
+        status: e.activity.session.status,
+        deleting: e.activity.session.deleting,
+        deletes: e.deletes !== false,
+        prompts: promptsOf(e.activity),
+        at,
+      };
     }
   }
   // A list that the record does not carry says nothing: it is not an empty one.
@@ -625,8 +740,13 @@ function onRead(d: Draft, e: Extract<ActionEvent, { type: "read" }>): void {
     if (c.stage !== "sending" && c.stage !== "unconfirmed") {
       continue;
     }
-    if (c.action === "delete" && e.activity) {
-      if (e.activity.session.deleting || e.activity.session.status === "deleted") {
+    if (c.action === "delete") {
+      // The effect of a delete: the session is being deleted or deleted, or it is not there to be
+      // read any more (someone else's delete, or a merge's, got there first: the same end).
+      const done = e.activity
+        ? e.activity.session.deleting || e.activity.session.status === "deleted"
+        : e.notFound === true;
+      if (done) {
         accept(d, c, "read", at);
       }
     } else if (c.prKey !== null) {
@@ -701,6 +821,13 @@ function onRead(d: Draft, e: Extract<ActionEvent, { type: "read" }>): void {
       }
     }
   }
+}
+
+/** The prompts that wait in the queue: the ones listed as queued, and the ones that are not listed. */
+function promptsOf(a: ActivityFacts): number {
+  const listed = a.queue.items.filter((q) => q.status === "queued").length;
+  const omitted = a.queue.omitted;
+  return listed + (typeof omitted === "number" && omitted > 0 ? omitted : 0);
 }
 
 function noteSeen(d: Draft, a: ActivityFacts, at: number): void {
@@ -881,7 +1008,22 @@ function settle(d: Draft): void {
       entry.ref = c.ref;
     }
   }
+  if (d.deleteArmed) {
+    if (isGone(d) || deleteInProgress(d) || !offered(d).delete) {
+      Object.assign(d, closedDelete(d, false));
+    } else if (d.deleteLost === null) {
+      // The box is reading: it speaks once a read of each kind, sent after it opened, has answered.
+      const lost = freshLost(d, d.deleteSince);
+      if (lost !== null) {
+        d.deleteLost = { ...lost };
+        d.deleteFailed = false;
+      }
+    } else if (!sameLost(d.deleteLost, lostOf(d))) {
+      // What would be lost is not what the person was shown: close it, and say so.
+      Object.assign(d, closedDelete(d, true));
+    }
+  }
   if (isGone(d) || deleteInProgress(d)) {
-    d.deleteArmed = false;
+    d.deleteChanged = false;
   }
 }

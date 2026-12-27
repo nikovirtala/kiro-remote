@@ -37,7 +37,7 @@
       <button id="compose-copy" class="btn" type="button" hidden>Copy text</button>
     </div>
   </section>
-  <!-- What else a person can do in the session: a delete (phase 3) goes here. The pull requests are below the footer, where nothing above them moves. -->
+  <!-- The pull requests and the delete stand below the footer, so that nothing above the footer moves when they change. -->
   <footer class="foot">
     <span id="fresh" class="fresh">Opening&hellip;</span>
     <span id="earlier" class="earlier" hidden></span>
@@ -63,12 +63,34 @@
     <ul id="pulls" class="pulls" aria-label="Linked and awaited pull requests" hidden></ul>
     <p id="pr-wake" class="pr-wake" hidden></p>
     <p id="pr-closes" class="pr-closes" hidden></p>
-    <!-- The one place for the one click on pull requests, and for a longer reason about what is typed: last, so that nothing stands under it to be moved. -->
+    <!-- The one place for the one click on pull requests, and for a longer reason about what is typed: last in this part. The delete stands under it and moves when it changes, which is why Delete now takes only a press aimed at it (main.ts). -->
     <div id="pr-place" class="pr-place" hidden>
       <p id="pr-place-words" class="pc-words"></p>
       <p id="pr-place-note" class="pc-note"></p>
       <p id="pr-place-detail" class="pc-detail"></p>
       <div id="pr-place-buttons" class="pc-buttons"></div>
+    </div>
+  </section>
+  <!-- The delete is the last part of the page: what opens in it moves nothing above it, and what changes above it moves it. It opens like the line for pull requests, and only the rules say whether it is open. -->
+  <section id="del" class="del" aria-label="Delete" hidden>
+    <details id="del-panel" class="pr-panel del-panel" hidden>
+      <summary id="del-summary" class="pr-summary del-summary">Delete this session</summary>
+      <div class="del-form">
+        <p id="del-stops" class="del-stops" hidden></p>
+        <p id="del-lost" class="del-lost"></p>
+        <p id="del-stays" class="del-stays"></p>
+        <div class="pr-buttons">
+          <button id="del-now" class="btn danger" type="button">Delete now</button>
+          <button id="del-keep" class="btn" type="button">Keep it</button>
+        </div>
+      </div>
+    </details>
+    <p id="del-changed" class="del-changed" role="status" hidden></p>
+    <div id="del-place" class="pr-place" hidden>
+      <p id="del-place-words" class="pc-words"></p>
+      <p id="del-place-note" class="pc-note"></p>
+      <p id="del-place-detail" class="pc-detail"></p>
+      <div id="del-place-buttons" class="pc-buttons"></div>
     </div>
   </section>
   <p id="compose-note" class="compose-note" hidden></p>
