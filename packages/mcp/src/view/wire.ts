@@ -75,6 +75,11 @@ export interface SessionRecord {
   updatedAt: string | null;
   links: PullRef[];
   waits: PullRef[];
+  /**
+   * The server expects to delete the session after a linked pull request merges (core's
+   * `closesOnMerge`). False when the record does not say.
+   */
+  closesOnMerge: boolean;
 }
 
 /** A pull request a session is linked to or waits for, as the record names it. */
@@ -288,7 +293,21 @@ export function decodeSession(payload: unknown): SessionRecord | undefined {
     updatedAt: strOrNull(session.updatedAt),
     links: list(session.links, decodePull),
     waits: list(session.waits, decodePull),
+    closesOnMerge: session.closesOnMerge === true,
   };
+}
+
+/**
+ * What `kiro_capabilities` says about the GitHub feature: `{ server: { github: { enabled } } }`.
+ * `on` and `off` only when it says so with a boolean. An answer without the section (a server
+ * that does not report it) is not "off", it is not known: `unknown`, which the card treats as a
+ * failed read.
+ */
+export function decodeGithub(payload: unknown): "on" | "off" | "unknown" {
+  const server = isRecord(payload) ? payload.server : undefined;
+  const github = isRecord(server) ? server.github : undefined;
+  const enabled = isRecord(github) ? github.enabled : undefined;
+  return enabled === true ? "on" : enabled === false ? "off" : "unknown";
 }
 
 /** A session as `kiro_list_sessions` lists it: what a row of the list shows, and nothing the list does not have. */

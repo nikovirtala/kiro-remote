@@ -112,8 +112,10 @@ async function connection(
   };
 }
 
-export async function startRealServer(opts: { scopes?: string[] } = {}): Promise<RealServer> {
-  const world = buildWorld();
+export async function startRealServer(
+  opts: { scopes?: string[]; github?: { autoClose: "off" | "after_turn" } } = {},
+): Promise<RealServer> {
+  const world = buildWorld(opts.github ? { github: opts.github } : {});
   const calls: Call[] = [];
   const state = { listed: [] as string[] };
   const connections = new Map<string, Connection>();

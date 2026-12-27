@@ -17,7 +17,7 @@ import {
   ProtocolErrorCode,
 } from "@modelcontextprotocol/server";
 import { buildSessionsPage } from "../../src/view/build.ts";
-import { NotFound, World } from "./fixture-world.ts";
+import { NotFound, Refused, World } from "./fixture-world.ts";
 
 export const PAGE_URI = "ui://kiro-remote/sessions.html";
 export const APP_MIME = "text/html;profile=mcp-app";
@@ -59,6 +59,16 @@ const idSchema = {
   type: "object",
   properties: { sessionId: { type: "string" } },
   additionalProperties: false,
+};
+
+const prSchema = {
+  type: "object",
+  properties: {
+    sessionId: { type: "string" },
+    pr: { type: "string" },
+    idempotencyKey: { type: "string" },
+  },
+  required: ["sessionId", "pr"],
 };
 
 const TOOLS = [
@@ -105,6 +115,25 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false },
   },
+  {
+    name: "kiro_capabilities",
+    description: "Report what the server does.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+  },
+  ...(
+    [
+      ["kiro_link_pull_request", "Link a pull request to a session."],
+      ["kiro_unlink_pull_request", "Remove a pull request link."],
+      ["kiro_wait_for_pull_request", "Wake a session when a pull request merges or closes."],
+      ["kiro_stop_waiting_for_pull_request", "Remove a wait."],
+    ] as const
+  ).map(([name, description]) => ({
+    name,
+    description,
+    inputSchema: prSchema,
+    annotations: { readOnlyHint: false },
+  })),
   {
     name: "kiro_view_activity",
     description: "Read what happens in a session.",
@@ -211,11 +240,23 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
         }
         case "kiro_send_prompt":
           return asText(world.send(id, String(args.prompt), String(args.idempotencyKey ?? "")));
+        case "kiro_capabilities":
+          return asText(world.capabilities());
+        case "kiro_link_pull_request":
+          return asText(world.pull("link", id, String(args.pr), String(args.idempotencyKey ?? "")));
+        case "kiro_unlink_pull_request":
+          return asText(
+            world.pull("unlink", id, String(args.pr), String(args.idempotencyKey ?? "")),
+          );
+        case "kiro_wait_for_pull_request":
+          return asText(world.pull("wait", id, String(args.pr), String(args.idempotencyKey ?? "")));
+        case "kiro_stop_waiting_for_pull_request":
+          return asText(world.pull("stop", id, String(args.pr), String(args.idempotencyKey ?? "")));
         default:
           throw new ProtocolError(ProtocolErrorCode.MethodNotFound, `unknown tool: ${name}`);
       }
     } catch (err) {
-      if (err instanceof NotFound) {
+      if (err instanceof NotFound || err instanceof Refused) {
         return { isError: true, content: [{ type: "text", text: err.message }] };
       }
       throw err;

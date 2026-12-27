@@ -108,6 +108,10 @@ export function actingSince(s: ViewState): number | null {
     if (c.stage === "sending" || c.stage === "unconfirmed") {
       since = since === null ? c.attemptAt : Math.min(since, c.attemptAt);
     }
+    // An accepted click that a read contradicted is read again soon, before the card believes it.
+    if (c.stage === "accepted" && c.doubtedAt !== null && !c.finished && !c.notListed) {
+      since = since === null ? c.doubtedAt : Math.min(since, c.doubtedAt);
+    }
   }
   return since;
 }

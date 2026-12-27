@@ -68,17 +68,159 @@ body {
 .tone-other {
   color: inherit;
 }
-.pulls {
-  list-style: none;
+/* The pull requests stand below the footer: whatever they grow into is below the last button. */
+.prs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 4px 0 0;
-  padding: 0;
+  min-width: 0;
+}
+.pr-summary {
+  display: list-item;
+  min-height: 32px;
+  padding: 4px 0 4px 4px;
+  color: var(--color-text-info, LinkText);
+  cursor: pointer;
+}
+.pr-summary:focus-visible {
+  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline-offset: 2px;
+}
+.pr-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 6px;
+  min-width: 0;
+}
+.pr-label {
+  font-weight: var(--font-weight-semibold, 600);
+}
+.pr-field {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  /* 16px at least: a phone's browser zooms in on a field that is smaller when it takes the focus. */
+  font: inherit;
+  font-size: max(16px, 1em);
+  color: inherit;
+  background: var(--color-background-primary, Field);
+  border: 1px solid var(--color-border-primary, ButtonBorder);
+  border-radius: var(--border-radius-md, 6px);
+}
+.pr-field[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+.pr-field:focus-visible {
+  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline-offset: 2px;
+}
+.pr-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 14px;
+  gap: 6px;
+}
+.pr-hint,
+.pr-means,
+.pc-note,
+.pc-detail,
+.pr-wake,
+.pr-closes {
+  margin: 0;
+  color: var(--dim);
+}
+/* One line, always there: what is typed changes it and moves nothing. A longer reason goes to the
+   place at the end of the part. */
+.pr-hint {
+  min-height: 1lh;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pulls {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* The one place for the one click on pull requests: last in the part. */
+.pr-place {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--color-background-secondary, transparent);
+}
+.pc-words {
+  margin: 0;
+  font-weight: var(--font-weight-semibold, 600);
+}
+.pc-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.pc-buttons:empty {
+  display: none;
+}
+/* A row: the pull request and its state, and one button. */
+.pull {
+  position: relative;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  /* The button stands at the top of its row, so that a row's own text cannot move it. */
+  align-items: start;
+  column-gap: 8px;
+  min-width: 0;
+}
+.pull:focus-visible {
+  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline-offset: 2px;
+}
+.pull-line {
+  min-width: 0;
 }
 .pull .rel,
 .pull .state {
   color: var(--dim);
+}
+/* A link's state keeps the room of the longest, " \b7 merged", whatever it says, also none: a read
+   that changes it changes no line of the row. */
+.pull .state {
+  display: inline-block;
+  min-width: 5em;
+  white-space: nowrap;
+}
+.pull-slot {
+  display: flex;
+  justify-content: flex-end;
+}
+/* As wide as "Stop waiting", the longest label, and never more than two fifths of the row, so that
+   large text leaves the name room. */
+.pull-act {
+  min-width: min(8.5em, 40cqi);
+  max-width: 40cqi;
+}
+/* A row whose pull request has left the record keeps its layout, unseen, so that its height does
+   not change, and says over it what it was and that it is no longer there. The button is unseen
+   too, and so cannot be clicked or reached by the keyboard. */
+.pull.gone .pull-line,
+.pull.gone .pull-slot {
+  visibility: hidden;
+}
+.pull-gone {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--dim);
+}
+.gone-ref {
+  font-weight: var(--font-weight-semibold, 600);
 }
 a {
   color: var(--color-text-info, LinkText);
@@ -432,9 +574,14 @@ a:focus-visible {
 }
 @media (pointer: coarse) {
   .compose .btn,
-  .fu-buttons .btn {
+  .fu-buttons .btn,
+  .prs .btn {
     min-height: 44px;
     padding: 8px 16px;
+  }
+  .pr-summary {
+    min-height: 44px;
+    padding-top: 10px;
   }
 }
 

@@ -7,6 +7,7 @@
  * It exists only for the tests of the page, and nothing here is the real server.
  */
 
+import { parsePr, prKey, prShort } from "../../src/view/actions/pr.ts";
 import type { Queued, Said, SessionStatus, Step, Turn, ViewActivity } from "../../src/view/wire.ts";
 
 interface Event {
@@ -30,6 +31,16 @@ export interface FixtureSession {
   events: Event[];
   /** What the opening call's result carries, when it is not the record. */
   showTitle?: string | null;
+  /** The record says that the server expects to delete the session after a merge. */
+  closesOnMerge?: boolean;
+}
+
+/** A pull request call that the server took, in order, as it arrived. */
+export interface PullCall {
+  tool: "link" | "unlink" | "wait" | "stop";
+  sessionId: string;
+  pr: string;
+  key: string;
 }
 
 /** One line of the fixture's list of sessions: what `kiro_list_sessions` says about a session. */
@@ -48,6 +59,9 @@ export class NotFound extends Error {
   }
 }
 
+/** The server answers a tool with an error that says `text`, as core's errors do. */
+export class Refused extends Error {}
+
 /** The most events one answer covers (SV-11). */
 export const EVENT_LIMIT = 200;
 
@@ -62,6 +76,32 @@ export class World {
   /** The prompts that `kiro_send_prompt` took, in order, with the text exactly as it arrived. */
   readonly prompts: Array<{ sessionId: string; prompt: string; key: string; turnId: string }> = [];
   private readonly answers = new Map<string, { turn: { id: string; status: string } }>();
+  /** What `kiro_capabilities` says about the GitHub feature: on, off, or no `server` section at all. */
+  github: "on" | "off" | "missing" = "on";
+  /** The pull requests that have merged or closed already, as lower-case keys: a wait for one fires at once and is never stored. */
+  readonly finished = new Set<string>();
+  /** The pull request calls that the server carried out, in order. A replay of a key is not one. */
+  readonly pulls: PullCall[] = [];
+  private readonly pullAnswers = new Map<string, object>();
+  /** Record reads that do not see the latest writes yet: what they answer, and how many are left. */
+  private readonly lagging = new Map<
+    string,
+    { links: FixtureSession["links"]; waits: FixtureSession["waits"]; left: number }
+  >();
+
+  /**
+   * The next `count` reads of the session's record answer its links and waits as they are now,
+   * whatever is written meanwhile: a read that does not see a write yet (the store's reads are
+   * not strongly consistent).
+   */
+  lagNext(id: string, count: number): void {
+    const s = this.get(id);
+    this.lagging.set(id, {
+      links: s.links.map((l) => ({ ...l })),
+      waits: s.waits.map((w) => ({ ...w })),
+      left: count,
+    });
+  }
 
   /** The time of the world: each call moves it on, so turns have starts and ends. */
   tick(seconds = 1): string {
@@ -270,12 +310,121 @@ export class World {
     s.deleting = false;
   }
 
+  /** The answer of `kiro_capabilities`: only the part that the page reads. */
+  capabilities(): object {
+    return {
+      capabilities: {},
+      kiroCliVersion: null,
+      activeSessionCount: 0,
+      ...(this.github === "missing"
+        ? {}
+        : { server: { github: { enabled: this.github === "on", autoCloseOnMerge: "off" } } }),
+    };
+  }
+
+  /**
+   * `kiro_link_pull_request`, `kiro_unlink_pull_request`, `kiro_wait_for_pull_request` and
+   * `kiro_stop_waiting_for_pull_request`, with the refusals that core gives, in its words. A key
+   * that was used before gets the answer it got then and does nothing more, as the server does
+   * (an unlink that worked, sent again with its key, does not say "not linked").
+   */
+  pull(tool: PullCall["tool"], id: string, pr: string, key: string): object {
+    const seen = key === "" ? undefined : this.pullAnswers.get(`${tool}:${id}:${key}`);
+    if (seen) {
+      return seen;
+    }
+    const s = this.sessions.get(id);
+    if (!s || s.stranger || (s.status === "deleted" && (tool === "link" || tool === "wait"))) {
+      throw new Refused(`session not found: ${id}`);
+    }
+    const ref = parsePr(pr);
+    if (!ref) {
+      throw new Refused("invalid pull request reference");
+    }
+    const name = prKey(ref);
+    const repo = name.slice(0, name.indexOf("#"));
+    const number = ref.number;
+    let answer: object;
+    switch (tool) {
+      case "link": {
+        if (!s.repos.some((r) => r.toLowerCase() === repo)) {
+          throw new Refused(`repos not permitted: ${repo}`);
+        }
+        const other = [...this.sessions.values()].find(
+          (o) => o.id !== id && o.links.some((l) => `${l.repo}#${l.number}` === name),
+        );
+        if (other) {
+          throw new Refused(`pull request ${name} is already linked to another session`);
+        }
+        if (!s.links.some((l) => `${l.repo}#${l.number}` === name)) {
+          s.links.push({ repo, number, prState: "unknown" });
+        }
+        answer = {
+          sessionId: id,
+          link: {
+            pr: name,
+            repo,
+            number,
+            linkedBy: "manual",
+            linkedAt: this.tick(0),
+            prState: "unknown",
+            headSha: null,
+          },
+        };
+        break;
+      }
+      case "unlink": {
+        const at = s.links.findIndex((l) => `${l.repo}#${l.number}` === name);
+        if (at < 0) {
+          throw new Refused(`pull request ${name} is not linked to this session`);
+        }
+        s.links.splice(at, 1);
+        answer = { sessionId: id, pr, status: "unlinked" };
+        break;
+      }
+      case "wait": {
+        // A pull request that has merged or closed wakes the session at once: no wait is stored.
+        if (!this.finished.has(name) && !s.waits.some((w) => `${w.repo}#${w.number}` === name)) {
+          s.waits.push({ repo, number });
+        }
+        answer = {
+          sessionId: id,
+          wait: { pr: name, repo, number, source: "mcp", createdAt: this.tick(0) },
+        };
+        break;
+      }
+      case "stop": {
+        const at = s.waits.findIndex((w) => `${w.repo}#${w.number}` === name);
+        if (at < 0) {
+          throw new Refused(`this session is not waiting for pull request ${name}`);
+        }
+        s.waits.splice(at, 1);
+        answer = { sessionId: id, pr, status: "stopped" };
+        break;
+      }
+    }
+    this.pulls.push({ tool, sessionId: id, pr: prShort(ref), key });
+    if (key !== "") {
+      this.pullAnswers.set(`${tool}:${id}:${key}`, answer);
+    }
+    return answer;
+  }
+
   /** The answer of `kiro_get_session`. A deleted session is not found, as for a stranger. */
   record(id: string): object {
     const s = this.sessions.get(id);
     if (!s || s.stranger || s.status === "deleted") {
       throw new NotFound();
     }
+    const lag = this.lagging.get(id);
+    if (lag) {
+      lag.left -= 1;
+      if (lag.left <= 0) {
+        this.lagging.delete(id);
+      }
+    }
+    const links = lag?.links ?? s.links;
+    const waits = lag?.waits ?? s.waits;
     return {
       session: {
         id: s.id,
@@ -283,9 +432,10 @@ export class World {
         repos: s.repos,
         status: s.status,
         updatedAt: this.tick(0),
-        links: s.links.map((l) => ({ ...l, pr: `${l.repo}#${l.number}` })),
-        waits: s.waits.map((w) => ({ ...w, pr: `${w.repo}#${w.number}` })),
+        links: links.map((l) => ({ ...l, pr: `${l.repo}#${l.number}` })),
+        waits: waits.map((w) => ({ ...w, pr: `${w.repo}#${w.number}` })),
         queue: s.queue,
+        closesOnMerge: s.closesOnMerge === true,
       },
     };
   }

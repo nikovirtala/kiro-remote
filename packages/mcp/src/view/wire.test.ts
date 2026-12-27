@@ -196,6 +196,7 @@ describe("decoding what the server sends", () => {
         updatedAt: "t",
         links: [{ repo: "a/b", number: 1, prState: "open", pr: "a/b#1" }, { repo: "a/b" }],
         waits: [{ repo: "c/d", number: 2 }],
+        closesOnMerge: true,
       },
     });
     expect(rec).toEqual({
@@ -206,7 +207,13 @@ describe("decoding what the server sends", () => {
       updatedAt: "t",
       links: [{ pr: "a/b#1", repo: "a/b", number: 1, prState: "open" }],
       waits: [{ pr: "c/d#2", repo: "c/d", number: 2, prState: null }],
+      closesOnMerge: true,
     });
+    // A record that does not say is not one that closes on a merge.
+    expect(decodeSession({ session: { id: "S1" } })?.closesOnMerge).toBe(false);
+    expect(decodeSession({ session: { id: "S1", closesOnMerge: "yes" } })?.closesOnMerge).toBe(
+      false,
+    );
     expect(decodeSession({ session: { title: "x" } })).toBeUndefined();
     expect(decodeSession(null)).toBeUndefined();
   });

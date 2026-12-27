@@ -8,6 +8,7 @@ import { Views } from "./views.ts";
 import type { SessionsPage, ToolOutcome } from "./wire.ts";
 
 const ok = (payload: unknown): ToolOutcome => ({ isError: false, payload, text: "" });
+const ON = ok({ server: { github: { enabled: true, autoCloseOnMerge: "off" } } });
 const asList = (p: SessionsPage) =>
   ok({ sessions: p.sessions, ...(p.cursor ? { cursor: p.cursor } : {}) });
 
@@ -23,15 +24,23 @@ interface Call {
  * The page's side of a host, on a fake clock: every call waits until the test answers it, so
  * a test can leave a screen while its call is under way and answer after.
  */
-function host() {
+function host(capabilities: (n: number) => ToolOutcome | Error = () => ON) {
   const clock = new FakeClock();
   const calls: Call[] = [];
+  /** The reads of `kiro_capabilities`: answered by `capabilities` at once and kept apart, so that the reads of a session are counted as they were. */
+  const asked: Array<Record<string, unknown>> = [];
   const lists: ListState[] = [];
   const sessions: ViewState[] = [];
-  const callTool = (name: string, args: Record<string, unknown>) =>
-    new Promise<ToolOutcome>((resolve, reject) => {
+  const callTool = (name: string, args: Record<string, unknown>) => {
+    if (name === "kiro_capabilities") {
+      asked.push(args);
+      const answer = capabilities(asked.length);
+      return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+    }
+    return new Promise<ToolOutcome>((resolve, reject) => {
       calls.push({ name, args, at: clock.now(), answer: resolve, fail: reject });
     });
+  };
   const views = new Views({
     clock,
     callTool,
@@ -53,7 +62,7 @@ function host() {
     await clock.advance(0);
     return c;
   };
-  return { clock, calls, lists, sessions, views, pending, answerNext };
+  return { clock, calls, asked, lists, sessions, views, pending, answerNext };
 }
 
 describe("the list follower", () => {
@@ -326,5 +335,120 @@ describe("the list follower alone", () => {
     f.resume();
     await clock.advance(0);
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe("the GitHub feature, read once when the card opens", () => {
+  /** A card opened on a session, its first reads answered. */
+  async function openedOn(h: ReturnType<typeof host>) {
+    h.views.pin("a1", null);
+    await h.clock.advance(0);
+    await h.answerNext(ok(activity()));
+    await h.answerNext(ok({ session: record({ id: "a1" }) }));
+    await settle();
+  }
+
+  it("asks kiro_capabilities once, and offers pull requests when it says that the feature is on", async () => {
+    const h = host();
+    await openedOn(h);
+    expect(h.asked).toHaveLength(1);
+    expect(h.views.github).toBe("on");
+    expect(h.sessions.at(-1)?.actions.github).toBe("on");
+    // Not asked again for a second session, or a second visit.
+    h.views.leave();
+    await h.clock.advance(60_000);
+    expect(h.asked).toHaveLength(1);
+  });
+
+  it("does not ask again for a second session, or the same one opened again from the list", async () => {
+    const h = host();
+    h.views.showList();
+    await h.clock.advance(0);
+    await h.answerNext(asList(page(sessionsAt("a", 3), null)));
+    for (const id of ["a1", "a2", "a1"]) {
+      h.views.open(id, null);
+      await h.clock.advance(0);
+      await h.answerNext(ok(activity()));
+      await h.answerNext(ok({ session: record({ id }) }));
+      await settle();
+      expect(h.sessions.at(-1)?.actions.github).toBe("on");
+      h.views.leave();
+      await h.clock.advance(0);
+      await h.answerNext(asList(page(sessionsAt("a", 3), null)));
+    }
+    expect(h.asked).toHaveLength(1);
+  });
+
+  it("does not ask while the card is off screen (SV-18), and asks when it comes back", async () => {
+    const h = host();
+    h.views.setOnScreen(false);
+    h.views.pin("a1", null);
+    await h.clock.advance(60_000);
+    await settle();
+    expect(h.asked).toHaveLength(0);
+    h.views.setOnScreen(true);
+    await settle();
+    expect(h.asked).toHaveLength(1);
+    // A failed read is not asked again by Refresh while the card is away.
+    const g = host(() => new Error("offline"));
+    g.views.pin("a1", null);
+    await settle();
+    expect(g.asked).toHaveLength(1);
+    g.views.setOnScreen(false);
+    g.views.refresh();
+    await settle();
+    expect(g.asked).toHaveLength(1);
+  });
+
+  it("offers no pull request when it says that the feature is off", async () => {
+    const h = host(() => ok({ server: { github: { enabled: false, autoCloseOnMerge: "off" } } }));
+    await openedOn(h);
+    expect(h.views.github).toBe("off");
+    expect(h.views.follower?.pull("link", "me/tool#7")).toBe(false);
+    expect(h.calls.filter((c) => c.name === "kiro_link_pull_request")).toEqual([]);
+  });
+
+  it("offers none until it has answered, and none when the read fails or has no such section", async () => {
+    for (const answer of [
+      () => new Error("offline"),
+      () => ({ isError: true, payload: undefined, text: "unauthorized" }),
+      () => ok({ capabilities: {}, kiroCliVersion: null }),
+      () => ok({ server: { github: {} } }),
+      () => ok({ server: { github: { enabled: "yes" } } }),
+    ] as Array<() => ToolOutcome | Error>) {
+      const h = host(answer);
+      await openedOn(h);
+      expect(h.views.github).toBe("failed");
+      expect(h.views.follower?.pull("wait", "me/tool#7")).toBe(false);
+    }
+  });
+
+  it("asks again when Refresh is chosen after a failed read, and only then", async () => {
+    let n = 0;
+    const h = host(() => (++n === 1 ? new Error("offline") : ON));
+    await openedOn(h);
+    expect(h.views.github).toBe("failed");
+    await h.clock.advance(120_000);
+    expect(h.asked).toHaveLength(1);
+    h.views.refresh();
+    await settle();
+    expect(h.asked).toHaveLength(2);
+    expect(h.views.github).toBe("on");
+    expect(h.sessions.at(-1)?.actions.github).toBe("on");
+    // A read that worked is not asked again by Refresh.
+    h.views.refresh();
+    await settle();
+    expect(h.asked).toHaveLength(2);
+  });
+
+  it("makes one call for one click on Link, with a key of its own, and none for a double click", async () => {
+    const h = host();
+    await openedOn(h);
+    expect(h.views.follower?.pull("link", "https://github.com/Me/Tool/pull/7")).toBe(true);
+    expect(h.views.follower?.pull("link", "me/tool#7")).toBe(false);
+    const calls = h.calls.filter((c) => c.name === "kiro_link_pull_request");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args).toMatchObject({ sessionId: "a1", pr: "Me/Tool#7" });
+    expect(calls[0]?.args.idempotencyKey).toMatch(/^view\.[0-9a-f]{32}$/);
   });
 });

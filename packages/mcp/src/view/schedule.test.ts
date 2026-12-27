@@ -361,3 +361,46 @@ describe("nextRead: what the page does, row by row (design 5.4)", () => {
     expect(nextRead(s, T0)).toEqual({ read: null, why: { kind: "reading" } });
   });
 });
+
+describe("a click on pull requests that a read contradicted", () => {
+  it("makes the card read the record again within 3 seconds, and stops once it is decided", () => {
+    let s = settled();
+    const base = s.actions.clicks.length;
+    const click = (over: Record<string, unknown>) => ({
+      id: "c1",
+      key: "k1",
+      action: "unlink" as const,
+      slot: "unlink:me/tool#7",
+      text: null,
+      pr: "me/tool#7",
+      prKey: "me/tool#7",
+      ref: "me/tool#7",
+      clickedAt: T0,
+      acceptedAt: T0 + 100,
+      finished: false,
+      doubtedAt: T0 + 200,
+      notListed: false,
+      attemptAt: T0,
+      attempts: 1,
+      stage: "accepted" as const,
+      beforeGuess: null,
+      by: "answer" as const,
+      turnId: null,
+      turnBy: null,
+      followUp: null,
+      reason: null,
+      detail: null,
+      ...over,
+    });
+    expect(base).toBe(0);
+    s = { ...s, actions: { ...s.actions, clicks: [click({})] } };
+    // The quick pace of an action: the activity at 3 seconds, and the record with it.
+    expect(nextRead(s, T0 + 300)).toEqual({ read: "activity", at: T0 + FAST_MS });
+    let r = started(s, "activity");
+    r = answered(r, activity(), T0 + FAST_MS);
+    expect(nextRead(r, T0 + FAST_MS)).toEqual({ read: "record", at: T0 + FAST_MS });
+    // Decided: the ordinary pace again, the activity in 30 seconds.
+    s = { ...s, actions: { ...s.actions, clicks: [click({ finished: true })] } };
+    expect(nextRead(s, T0 + 300)).toEqual({ read: "activity", at: T0 + SLOW_MS });
+  });
+});

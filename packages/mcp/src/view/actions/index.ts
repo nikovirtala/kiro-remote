@@ -6,7 +6,30 @@ export {
   type Verdict,
 } from "./errors.ts";
 export { parsePr, prKey, prKeyOf, prShort, safeRef } from "./pr.ts";
-export { createState, GHOST_MS, isBusy, isGone, type Offered, offered, step } from "./rules.ts";
+export {
+  CLOSES_ON_MERGE,
+  canRetry,
+  isPullClick,
+  LINK_MEANS,
+  type PullFormFacts,
+  prClickWords,
+  prRefusalWords,
+  prSaid,
+  pullForm,
+  WAIT_MEANS,
+  wakeLine,
+} from "./pr-words.ts";
+export {
+  createState,
+  GHOST_MS,
+  isBusy,
+  isGone,
+  type Offered,
+  offered,
+  pullOut,
+  pullShown,
+  step,
+} from "./rules.ts";
 export { ASKED_LENGTH, askedMatches } from "./text.ts";
 export type * from "./types.ts";
 export {

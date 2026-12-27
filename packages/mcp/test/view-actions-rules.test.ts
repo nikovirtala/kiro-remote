@@ -48,9 +48,13 @@ describe("a click and its call (SV-32, SV-33, SV-36)", () => {
 
   it("makes one call for each of the six actions, with its tool and arguments", () => {
     const card = openCard({}, record(["me/tool#7"], ["me/tool#9"]));
+    // One click on pull requests at a time: each is answered before the next.
     const link = card.click("link", "Me/Tool#8");
+    card.answer(link.clickId);
     const unlink = card.click("unlink", "me/tool#7");
+    card.answer(unlink.clickId);
     const wait = card.click("wait", "https://github.com/me/other/pull/3/files");
+    card.answer(wait.clickId);
     const stop = card.click("stop", "me/tool#9");
     const del = card.deleteTwice();
     expect(card.calls.map((c) => [c.tool, c.arguments])).toEqual([
@@ -116,10 +120,12 @@ describe("a click and its call (SV-32, SV-33, SV-36)", () => {
     expect(card.calls.at(-1)?.arguments.idempotencyKey).not.toBe(b.key);
   });
 
-  it("keeps one button per pull request", () => {
+  it("takes one click on pull requests at a time, whatever the pull request", () => {
     const card = openCard();
-    card.click("link", "me/tool#1");
+    const a = card.click("link", "me/tool#1");
     expect(card.click("link", "https://github.com/ME/TOOL/pull/1").ignored).toBe("busy");
+    expect(card.click("link", "me/tool#2").ignored).toBe("busy");
+    card.answer(a.clickId);
     expect(card.click("link", "me/tool#2").ignored).toBeUndefined();
   });
 });
@@ -685,13 +691,23 @@ describe("a follow-up keeps its text until its turn starts (SV-34, SV-46)", () =
 describe("what is offered (SV-48, SV-51)", () => {
   it("offers nothing before the first read", () => {
     const card = new Card();
-    expect(offered(card.state)).toEqual({ followUp: false, delete: false, pullRequests: false });
+    expect(offered(card.state)).toEqual({
+      followUp: false,
+      delete: false,
+      pullRequests: false,
+      pullRequestsAdd: false,
+    });
     expect(card.click("send", "go").ignored).toBe("not-offered");
   });
 
   it("offers everything for a session that is there", () => {
     const card = openCard({ status: "running" });
-    expect(offered(card.state)).toEqual({ followUp: true, delete: true, pullRequests: true });
+    expect(offered(card.state)).toEqual({
+      followUp: true,
+      delete: true,
+      pullRequests: true,
+      pullRequestsAdd: true,
+    });
   });
 
   it("offers nothing for a session that is deleted, being deleted or not found", () => {
@@ -702,18 +718,30 @@ describe("what is offered (SV-48, SV-51)", () => {
     ]) {
       const card = openCard();
       card.read(parts);
-      expect(offered(card.state)).toEqual({ followUp: false, delete: false, pullRequests: false });
+      expect(offered(card.state)).toEqual({
+        followUp: false,
+        delete: false,
+        pullRequests: false,
+        pullRequestsAdd: false,
+      });
       expect(card.click("send", "go").ignored).toBe("not-offered");
       expect(card.click("link", "me/tool#1").ignored).toBe("not-offered");
       expect(card.send({ type: "arm-delete" }).ignored).toBe("not-offered");
     }
   });
 
-  it("offers no follow-up on a failed session, but the rest", () => {
+  it("offers no follow-up on a failed session, and no link or wait, which could not wake it", () => {
     const card = openCard({ status: "failed" });
-    expect(offered(card.state)).toEqual({ followUp: false, delete: true, pullRequests: true });
+    expect(offered(card.state)).toEqual({
+      followUp: false,
+      delete: true,
+      pullRequests: true,
+      pullRequestsAdd: false,
+    });
     expect(card.click("send", "go").ignored).toBe("not-offered");
-    expect(card.click("link", "me/tool#1").ignored).toBeUndefined();
+    expect(card.click("link", "me/tool#1").ignored).toBe("not-offered");
+    expect(card.click("wait", "me/tool#1").ignored).toBe("not-offered");
+    expect(card.click("delete").ignored).not.toBe("not-offered");
   });
 
   it("goes by the newest read when answers arrive out of order", () => {
@@ -759,13 +787,16 @@ describe("pull requests (section 5.5)", () => {
   it("accepts an unlink and a stop when the pull request is no longer there", () => {
     const card = openCard({}, record(["me/tool#7"], ["me/tool#8"]));
     const u = card.click("unlink", "me/tool#7");
-    const s = card.click("stop", "me/tool#8");
     card.advance(10);
     card.read({ record: record(["me/tool#7"], ["me/tool#8"]) });
-    expect([card.get(u.clickId).stage, card.get(s.clickId).stage]).toEqual(["sending", "sending"]);
+    expect(card.get(u.clickId).stage).toBe("sending");
     card.advance(10);
     card.read({ record: record([], ["me/tool#8"]) });
-    expect([card.get(u.clickId).stage, card.get(s.clickId).stage]).toEqual(["accepted", "sending"]);
+    expect(card.get(u.clickId).stage).toBe("accepted");
+    const s = card.click("stop", "me/tool#8");
+    card.advance(10);
+    card.read({ record: record([], ["me/tool#8"]) });
+    expect(card.get(s.clickId).stage).toBe("sending");
     card.advance(10);
     card.read({ record: record([], []) });
     expect(card.get(s.clickId).stage).toBe("accepted");
@@ -856,7 +887,12 @@ describe("deleting a session (SV-35, SV-48, SV-52)", () => {
   it("offers nothing from the second click on, not even a second delete, until it is refused", () => {
     const card = openCard();
     const a = card.deleteTwice();
-    expect(offered(card.state)).toEqual({ followUp: false, delete: false, pullRequests: false });
+    expect(offered(card.state)).toEqual({
+      followUp: false,
+      delete: false,
+      pullRequests: false,
+      pullRequestsAdd: false,
+    });
     expect(card.state.deleteArmed).toBe(false);
     expect(card.click("send", "go").ignored).toBe("not-offered");
     card.fail(a.clickId, toolError("forbidden"));
@@ -954,7 +990,12 @@ describe("a session that is another's", () => {
   it("is not found: nothing is offered and nothing is sent", () => {
     const card = new Card();
     card.read({ notFound: true });
-    expect(offered(card.state)).toEqual({ followUp: false, delete: false, pullRequests: false });
+    expect(offered(card.state)).toEqual({
+      followUp: false,
+      delete: false,
+      pullRequests: false,
+      pullRequestsAdd: false,
+    });
     expect(card.click("send", "go").ignored).toBe("not-offered");
     expect(card.calls).toHaveLength(0);
   });

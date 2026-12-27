@@ -98,7 +98,9 @@ function run(seed: number, steps: number, sessionId: string) {
     links: [],
     waits: [],
   };
-  let state: ActionsState = deepFreeze(createState(sessionId));
+  let state: ActionsState = deepFreeze(
+    step(createState(sessionId), { type: "github", feature: "on" }).state,
+  );
   let now = 1_000_000;
   let n = 0;
   let nextId = 1;

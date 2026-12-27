@@ -169,6 +169,14 @@ const UNCONFIRMED: Readonly<Record<string, string>> = {
   unrecognised: "No usable answer came.",
 };
 
+/**
+ * Whether a code is one that says "not confirmed", and not a refusal. "Not linked" and "not
+ * waiting" are among them: a retry of an unlink or a stop that worked can answer so.
+ */
+export function isUnconfirmedCode(code: string): boolean {
+  return Object.hasOwn(UNCONFIRMED, code) || code === "not-linked" || code === "not-waiting";
+}
+
 /** Why a call is not confirmed, in words. */
 export function unconfirmedWords(code: string | null): string {
   return (

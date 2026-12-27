@@ -19,7 +19,7 @@ import {
   turn,
 } from "./view-actions-helpers.ts";
 
-const NONE = { followUp: false, delete: false, pullRequests: false };
+const NONE = { followUp: false, delete: false, pullRequests: false, pullRequestsAdd: false };
 
 describe("section 7: a follow-up from the card", () => {
   it("sends one call with whenBusy queue, shows the queued prompt, runs it word for word, and leaves a note", () => {

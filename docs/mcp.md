@@ -629,6 +629,38 @@ The card can send a follow-up. A text box below the log of a session calls `kiro
 It needs the `sessions:write` scope, and the card shows a refusal in words. The card does not offer
 a follow-up on a session that failed, is deleted, is being deleted or is not found.
 
+The card can also tie a session to pull requests, below its footer. A closed line, **Link or wait
+for a pull request**, opens a field that takes `owner/repo#7` or a `https://github.com/…/pull/7`
+address, and says in one line, before a click, how it reads the text or that it cannot. **Link
+pull request** calls `kiro_link_pull_request`: the session's work is in it, and its reviews,
+checks and merge wake the session. **Wait for pull request** calls `kiro_wait_for_pull_request`:
+the session is woken once when it merges or closes. Each linked or awaited pull request is a row
+from `kiro_get_session`'s `links` and `waits`, with a link's `prState`, and **Unlink**
+(`kiro_unlink_pull_request`) or **Stop waiting** (`kiro_stop_waiting_for_pull_request`). A row
+whose pull request leaves the record stays where it was, grey, until Refresh or until the session
+is left.
+
+One click on pull requests at a time: while one is out or not confirmed, the other buttons of this
+part wait. The follow-up box doesn't wait for it. Each click has an `idempotencyKey` of its own and
+needs `sessions:write`, and what became of it is said in one place at the end of the part: under
+way, refused in plain words (with the server's text only when the card has no words of its own
+for it), or not confirmed, with **Try again** (the same key, so it is done once at most) and
+**Discard**. Only the record says that a link or a wait is there. A record read sent after the
+click was accepted decides it. When it shows the opposite, the card reads once more before it
+believes it, since a read may not see a write yet. A retried unlink that answers "not linked"
+stays not confirmed until the record decides. A wait for a pull request that has merged or closed
+already wakes the session at once and is never listed, and the card says that this would explain
+it. Where the record says `closesOnMerge`, the card says once that the session is expected to be
+deleted when its last open linked pull request merges.
+
+The card reads `kiro_capabilities` once, while it is on screen, when it opens a session, and
+offers none of this unless `server.github.enabled` is `true`. When that read fails or does not
+say, it offers none, and **Refresh** asks again. One line under the rows says when nothing on
+GitHub wakes the session: the feature is off, the card could not find out, the session failed, is
+being deleted or is not found. It offers nothing, Try again included, on a session that is
+deleted, being deleted or not found. On a failed session, whose GitHub wakes are dropped, it
+offers no link or wait and keeps Unlink and Stop waiting.
+
 | Tool                 | Scope           | Annotation | Who calls it | What it answers                                                                                                                                                                         |
 | -------------------- | --------------- | ---------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kiro_show_sessions` | `sessions:read` | RO         | the model    | Opens the page in the conversation. `{ sessionId? }`; the result is what `kiro_get_session` (with an id) or the first page of `kiro_list_sessions` (without) returns. Names the page.   |

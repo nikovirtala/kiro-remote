@@ -108,6 +108,11 @@ export class Follower {
     return this.runner.send(text) === null;
   }
 
+  /** The person chose Link, Unlink, Wait or Stop. True when a call was made. */
+  pull(action: "link" | "unlink" | "wait" | "stop", pr: string): boolean {
+    return this.runner.pull(action, pr) === null;
+  }
+
   /** The person chose Try again on a follow-up that was not confirmed. */
   retry(clickId: string): boolean {
     return this.runner.retry(clickId) === null;

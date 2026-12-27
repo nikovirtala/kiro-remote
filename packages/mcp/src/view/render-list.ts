@@ -276,7 +276,7 @@ export function renderList(refs: Refs, l: ListState, now: number): void {
   refs.composeNote.hidden = true;
   refs.status.hidden = true;
   refs.repos.hidden = true;
-  refs.pulls.hidden = true;
+  refs.pr.root.hidden = true;
   refs.back.hidden = true;
   refs.refresh.hidden = false;
   refs.earlier.hidden = true;

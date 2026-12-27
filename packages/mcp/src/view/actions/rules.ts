@@ -56,6 +56,7 @@ const TOOL: Readonly<Record<ActionKind, ToolName>> = {
 export function createState(sessionId: string): ActionsState {
   return {
     sessionId,
+    github: "unknown",
     session: null,
     record: null,
     seen: [],
@@ -89,16 +90,33 @@ export interface Offered {
   readonly followUp: boolean;
   /** The first Delete button. */
   readonly delete: boolean;
-  /** The field and the buttons for pull requests. */
+  /**
+   * The pull requests of the session: their list, a way to unlink and a way to stop waiting. Only
+   * where the deployment has the GitHub feature (`kiro_capabilities`).
+   */
   readonly pullRequests: boolean;
+  /**
+   * The field and the buttons that link and wait. A failed session is offered none: GitHub's wake
+   * for a failed session is dropped (`drainInbox`, reason `session_failed`), so a link or a wait
+   * made now would say that the session is woken, and it would not be. Unlinking and stopping a
+   * wait stay, so that nothing is left tied to a session that cannot use it.
+   */
+  readonly pullRequestsAdd: boolean;
 }
 
 /** What the card may offer for the session. */
 export function offered(state: ActionsState): Offered {
   if (state.session === null || isGone(state) || deleteInProgress(state)) {
-    return { followUp: false, delete: false, pullRequests: false };
+    return { followUp: false, delete: false, pullRequests: false, pullRequestsAdd: false };
   }
-  return { followUp: state.session.status !== "failed", delete: true, pullRequests: true };
+  const failed = state.session.status === "failed";
+  const github = state.github === "on";
+  return {
+    followUp: !failed,
+    delete: true,
+    pullRequests: github,
+    pullRequestsAdd: github && !failed,
+  };
 }
 
 function slotOf(action: ActionKind, key: string | null): string {
@@ -114,6 +132,34 @@ export function isBusy(state: ActionsState, action: ActionKind, pr?: string): bo
   );
 }
 
+/**
+ * The click on pull requests that the others wait for: one that is out or not confirmed. Null
+ * when there is none. One click on pull requests at a time.
+ */
+export function pullOut(state: ActionsState): Click | null {
+  return (
+    state.clicks.find(
+      (c) =>
+        c.prKey !== null &&
+        pairOf(c.action) !== null &&
+        (c.stage === "sending" || c.stage === "unconfirmed"),
+    ) ?? null
+  );
+}
+
+/**
+ * The click on pull requests that the card shows, in its one place: the newest that still has
+ * something to say. Null when there is none.
+ */
+export function pullShown(state: ActionsState): Click | null {
+  for (const c of [...state.clicks].reverse()) {
+    if (c.prKey !== null && pairOf(c.action) !== null) {
+      return c.finished ? null : c;
+    }
+  }
+  return null;
+}
+
 /* -------------------------------------------------------------------------- */
 /* The step                                                                   */
 /* -------------------------------------------------------------------------- */
@@ -127,6 +173,10 @@ export function step(state: ActionsState, event: ActionEvent): StepResult {
   switch (event.type) {
     case "click":
       return onClick(state, event);
+    case "github":
+      return state.github === event.feature
+        ? unchanged(state, "duplicate")
+        : { state: { ...state, github: event.feature }, calls: [] };
     case "arm-delete": {
       if (!offered(state).delete || isBusy(state, "delete")) {
         return unchanged(state, "not-offered");
@@ -196,9 +246,22 @@ function onClick(state: ActionsState, e: ClickEvent): StepResult {
   if (isBusy(state, e.action, prText ?? undefined)) {
     return unchanged(state, "busy");
   }
+  // One click on pull requests at a time: while one is out or not confirmed, the others wait. A
+  // follow-up and a delete do not wait for it.
+  if (key !== null && pullOut(state) !== null) {
+    return unchanged(state, "busy");
+  }
 
   const o = offered(state);
-  if (e.action === "send" ? !o.followUp : e.action === "delete" ? !o.delete : !o.pullRequests) {
+  const allowed =
+    e.action === "send"
+      ? o.followUp
+      : e.action === "delete"
+        ? o.delete
+        : e.action === "link" || e.action === "wait"
+          ? o.pullRequestsAdd
+          : o.pullRequests;
+  if (!allowed) {
     return unchanged(state, "not-offered");
   }
   if (e.action === "send" && (typeof e.text !== "string" || e.text.trim() === "")) {
@@ -228,6 +291,14 @@ function onClick(state: ActionsState, e: ClickEvent): StepResult {
   }
 
   const d = structuredClone(state) as Draft;
+  // The card has one place for a click on pull requests: a new one ends what the older said.
+  if (key !== null) {
+    for (const old of d.clicks) {
+      if (old.prKey !== null && pairOf(old.action) !== null) {
+        old.finished = true;
+      }
+    }
+  }
   const click: DraftClick = {
     id: e.clickId,
     key: e.key,
@@ -238,6 +309,10 @@ function onClick(state: ActionsState, e: ClickEvent): StepResult {
     prKey: key,
     ref: key !== null && (e.action === "unlink" || e.action === "stop") ? key : null,
     clickedAt: e.now,
+    acceptedAt: null,
+    finished: false,
+    doubtedAt: null,
+    notListed: false,
     attemptAt: e.now,
     attempts: 1,
     stage: "sending",
@@ -267,6 +342,15 @@ function onRetry(state: ActionsState, clickId: string, now: number): StepResult 
   // "Try again" repeats the same call with the same key, and only for a call not confirmed. Not
   // for a session that is gone: nothing is offered for it.
   if (c.stage !== "unconfirmed" || isGone(state)) {
+    return unchanged(state, "not-retryable");
+  }
+  // A link or a wait is not tried again where neither is offered (a failed session), nor an
+  // unlink or a stop where pull requests are not (SV-48).
+  const o = offered(state);
+  if (
+    ((c.action === "link" || c.action === "wait") && !o.pullRequestsAdd) ||
+    ((c.action === "unlink" || c.action === "stop") && !o.pullRequests)
+  ) {
     return unchanged(state, "not-retryable");
   }
   const d = structuredClone(state) as Draft;
@@ -333,7 +417,7 @@ type PlainEvent = Extract<ActionEvent, { type: "answered" | "failed" | "read" | 
 function apply(d: Draft, e: PlainEvent): Ignored | null {
   switch (e.type) {
     case "answered":
-      return onAnswered(d, e.clickId, e.turnId ?? null, e.pr ?? null);
+      return onAnswered(d, e.clickId, e.turnId ?? null, e.pr ?? null, e.now ?? null);
     case "failed":
       return onFailed(d, e);
     case "read":
@@ -362,12 +446,13 @@ function addLog(d: Draft, c: DraftClick): void {
   }
 }
 
-function accept(d: Draft, c: DraftClick, by: "answer" | "read"): void {
+function accept(d: Draft, c: DraftClick, by: "answer" | "read", at: number | null): void {
   if (c.stage === "accepted") {
     return;
   }
   c.stage = "accepted";
   c.by = by;
+  c.acceptedAt = at;
   c.reason = null;
   c.detail = null;
   if (c.action === "send" && c.followUp === null) {
@@ -381,6 +466,8 @@ function unaccept(d: Draft, c: DraftClick): void {
   c.stage = c.beforeGuess ?? "sending";
   c.beforeGuess = null;
   c.by = null;
+  c.acceptedAt = null;
+  c.doubtedAt = null;
   c.followUp = null;
   d.log = d.log.filter((x) => x.clickId !== c.id);
 }
@@ -424,6 +511,7 @@ function onAnswered(
   clickId: string,
   turnId: string | null,
   pr: string | null,
+  now: number | null,
 ): Ignored | null {
   const c = d.clicks.find((x) => x.id === clickId);
   if (!c) {
@@ -441,7 +529,7 @@ function onAnswered(
   // An answer is the server saying it carried the call out, whatever came before it.
   if (c.stage !== "accepted") {
     c.beforeGuess = null;
-    accept(d, c, "answer");
+    accept(d, c, "answer", now);
   } else if (c.beforeGuess !== null) {
     c.beforeGuess = null;
   }
@@ -539,7 +627,7 @@ function onRead(d: Draft, e: Extract<ActionEvent, { type: "read" }>): void {
     }
     if (c.action === "delete" && e.activity) {
       if (e.activity.session.deleting || e.activity.session.status === "deleted") {
-        accept(d, c, "read");
+        accept(d, c, "read", at);
       }
     } else if (c.prKey !== null) {
       const key = c.prKey;
@@ -555,14 +643,52 @@ function onRead(d: Draft, e: Extract<ActionEvent, { type: "read" }>): void {
         if (c.action === "link" || c.action === "wait") {
           c.ref = key;
         }
-        accept(d, c, "read");
+        accept(d, c, "read", at);
       }
     }
   }
 
   if (e.activity) {
-    claimTurns(d, e.activity);
+    claimTurns(d, e.activity, at);
     followUps(d, e.activity);
+  }
+  // What a record read says about a click on a pull request. A refused click is finished when a
+  // read sent after it shows what it asked for: its refusal would no longer be true. An accepted
+  // click is decided by a read sent after it was accepted: one that shows its effect finishes it;
+  // one that shows the opposite is believed only when the next read says the same, since a read
+  // may not see a write yet. The record then decides, and the click says nothing more, except a
+  // wait, whose pull request had likely merged or closed already.
+  for (const c of d.clicks) {
+    if (c.finished || c.notListed || c.prKey === null || (links === null && waits === null)) {
+      continue;
+    }
+    const pair = pairOf(c.action);
+    const list = pair === "link" ? links : pair === "wait" ? waits : null;
+    if (list === null) {
+      continue;
+    }
+    const there = list.includes(c.prKey);
+    const effect = c.action === "link" || c.action === "wait" ? there : !there;
+    if (c.stage === "refused") {
+      if (at >= c.clickedAt && effect) {
+        c.finished = true;
+      }
+      continue;
+    }
+    if (c.stage !== "accepted" || at < (c.acceptedAt ?? c.clickedAt)) {
+      continue;
+    }
+    if (effect) {
+      c.finished = true;
+    } else if (c.doubtedAt === null) {
+      c.doubtedAt = at;
+    } else if (at > c.doubtedAt) {
+      if (c.action === "wait") {
+        c.notListed = true;
+      } else {
+        c.finished = true;
+      }
+    }
   }
   // The note names a pull request as the server's record spells it.
   for (const c of d.clicks) {
@@ -644,7 +770,7 @@ function candidatesOf(a: ActivityFacts): Candidate[] {
  * claimed. The oldest such one. The click that came first picks first, and a ghost (see
  * {@link onDiscard}) picks before a click made at the same time.
  */
-function claimTurns(d: Draft, a: ActivityFacts): void {
+function claimTurns(d: Draft, a: ActivityFacts, readAt: number): void {
   const first = new Map(d.seen.map((s) => [s.id, s.at] as const));
   const cands = candidatesOf(a);
   type Claimant =
@@ -685,7 +811,7 @@ function claimTurns(d: Draft, a: ActivityFacts): void {
     c.turnId = hit.id;
     c.turnBy = "guess";
     d.claims.push({ turnId: hit.id, by: c.id, source: "guess" });
-    accept(d, c, "read");
+    accept(d, c, "read", readAt);
   }
 }
 
@@ -736,6 +862,15 @@ function followUps(d: Draft, a: ActivityFacts): void {
 /* -------------------------------------------------------------------------- */
 /* After every event                                                          */
 /* -------------------------------------------------------------------------- */
+
+/** The pair a pull request action belongs to: a link is undone by an unlink, a wait by a stop. */
+function pairOf(action: ActionKind): "link" | "wait" | null {
+  return action === "link" || action === "unlink"
+    ? "link"
+    : action === "wait" || action === "stop"
+      ? "wait"
+      : null;
+}
 
 /** What follows from the rest of the state, whichever event changed it. */
 function settle(d: Draft): void {

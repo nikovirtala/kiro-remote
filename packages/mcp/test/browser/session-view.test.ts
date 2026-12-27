@@ -43,7 +43,12 @@ const reads = (id: string, tool = "kiro_view_activity") =>
 describe.skipIf(reason !== undefined)("the view in basic-host, against the real server", () => {
   beforeAll(async () => {
     // The login may read and write: a follow-up needs `sessions:write` (a login that may only read is refused, below).
-    server = await startRealServer({ scopes: ["sessions:read", "sessions:write"] });
+    // The deployment has the GitHub feature and deletes a session after its post-merge turn, so
+    // that the card offers pull requests and the record says closesOnMerge.
+    server = await startRealServer({
+      scopes: ["sessions:read", "sessions:write"],
+      github: { autoClose: "after_turn" },
+    });
     host = await startBasicHost(server.url);
     browser = await chromium.launch();
   }, 60_000);
@@ -118,7 +123,12 @@ describe.skipIf(reason !== undefined)("the view in basic-host, against the real 
     // The host made every call, and the view called only the tools meant for it.
     const tools = new Set(server.calls.filter((c) => c.tool).map((c) => c.tool));
     expect(tools).toEqual(
-      new Set(["kiro_show_sessions", "kiro_get_session", "kiro_view_activity"]),
+      new Set([
+        "kiro_show_sessions",
+        "kiro_capabilities",
+        "kiro_get_session",
+        "kiro_view_activity",
+      ]),
     );
     expect(reads("run").length).toBeGreaterThanOrEqual(3);
     await context.close();
@@ -222,4 +232,147 @@ describe.skipIf(reason !== undefined)("the view in basic-host, against the real 
     await pw(view.locator(".follow .fu-text")).toHaveText("one more thing");
     await context.close();
   }, 60_000);
+
+  it("links, unlinks, waits for and stops waiting for a pull request on the real server, which the record then shows", async () => {
+    const w = server.world;
+    w.session("pr-real", { title: "Pull requests", status: "idle", repos: ["me/tool"] });
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, { sessionId: "pr-real" });
+    await pw(view.locator("#pr-panel")).toBeVisible({ timeout: 15_000 });
+    await settled(page, view);
+    // The rows that the record has now: a row that leaves it stays, in grey, with no button.
+    const items = view.locator("#pulls .pull:not(.gone)");
+    await view.locator("#pr-summary").click();
+
+    // Link, as an address with another case: the server stores it as owner/repo#n.
+    await view.locator("#pr-field").fill("https://github.com/Me/Tool/pull/7");
+    await view.locator("#pr-link").click();
+    await pw(items).toHaveCount(1, { timeout: 10_000 });
+    await pw(items.first()).toContainText("Linked me/tool#7");
+    await pw(items.first().locator("a")).toHaveAttribute(
+      "href",
+      "https://github.com/me/tool/pull/7",
+    );
+    expect((await w.repo.queryLinks("pr-real")).map((l) => l.pr)).toEqual(["me/tool#7"]);
+    // A linked pull request that is open or not known yet: its merge deletes the session.
+    await pw(view.locator("#pr-closes")).toHaveText(
+      "This session is expected to be deleted when its last open linked pull request merges.",
+      { timeout: 10_000 },
+    );
+    await pw(view.locator("#pr-field")).toHaveValue("");
+
+    // The same pull request as owner/repo#n is already linked.
+    await view.locator("#pr-field").fill("me/tool#7");
+    await pw(view.locator("#pr-hint")).toHaveText("Already linked.");
+
+    // Wait, for a pull request of another repository that is allowed.
+    await view.locator("#pr-field").fill("me/other#8");
+    await view.locator("#pr-wait").click();
+    await pw(items).toHaveCount(2, { timeout: 10_000 });
+    await pw(items.nth(1)).toContainText("Waiting for me/other#8");
+
+    // A repository that the session does not have, in plain words; the server's add nothing to them.
+    await view.locator("#pr-field").fill("someone/else#3");
+    await view.locator("#pr-link").click();
+    await pw(view.locator("#pr-place-words")).toHaveText(
+      "Not linked someone/else#3: this session doesn't work in someone/else, or it isn't allowed here.",
+      { timeout: 10_000 },
+    );
+    await pw(view.locator("#prs")).not.toContainText("The server said");
+    await view.locator("#pr-place").getByRole("button", { name: "Dismiss" }).click();
+
+    // Unlink and stop: both go from the record, and the line about the merge goes with the link.
+    await view.getByRole("button", { name: "Unlink me/tool#7" }).click();
+    await pw(items).toHaveCount(1, { timeout: 10_000 });
+    await pw(view.locator("#pr-closes")).toBeHidden();
+    await view.getByRole("button", { name: "Stop waiting for me/other#8" }).click();
+    await pw(items).toHaveCount(0, { timeout: 10_000 });
+    expect(await w.repo.queryLinks("pr-real")).toEqual([]);
+
+    // One call for each click, with a key of its own.
+    const tools = [
+      "kiro_link_pull_request",
+      "kiro_wait_for_pull_request",
+      "kiro_unlink_pull_request",
+      "kiro_stop_waiting_for_pull_request",
+    ];
+    const made = server.calls.filter((c) => tools.includes(String(c.tool)));
+    expect(made.map((c) => c.tool)).toEqual([
+      "kiro_link_pull_request",
+      "kiro_wait_for_pull_request",
+      "kiro_link_pull_request",
+      "kiro_unlink_pull_request",
+      "kiro_stop_waiting_for_pull_request",
+    ]);
+    expect(new Set(made.map((c) => c.args?.idempotencyKey)).size).toBe(5);
+    expect(server.calls.filter((c) => c.tool === "kiro_capabilities")).toHaveLength(
+      server.calls.filter((c) => c.tool === "kiro_show_sessions").length,
+    );
+    await context.close();
+  }, 60_000);
+
+  it("lists the same tools as before the card did pull requests", async () => {
+    expect(server.listed).toEqual([
+      "kiro_capabilities",
+      "kiro_list_models",
+      "kiro_launch_session",
+      "kiro_list_sessions",
+      "kiro_adopt_session",
+      "kiro_get_session",
+      "kiro_send_prompt",
+      "kiro_wait_for_events",
+      "kiro_get_transcript",
+      "kiro_list_permissions",
+      "kiro_answer_permission",
+      "kiro_set_config",
+      "kiro_link_pull_request",
+      "kiro_unlink_pull_request",
+      "kiro_wait_for_pull_request",
+      "kiro_stop_waiting_for_pull_request",
+      "kiro_list_events",
+      "kiro_cancel_turn",
+      "kiro_delete_session",
+      "kiro_show_sessions",
+      "kiro_view_activity",
+    ]);
+  });
 });
+
+describe.skipIf(reason !== undefined)(
+  "the view against the real server, for a login that may only read",
+  () => {
+    beforeAll(async () => {
+      server = await startRealServer({ scopes: ["sessions:read"], github: { autoClose: "off" } });
+      host = await startBasicHost(server.url);
+      browser = await chromium.launch();
+    }, 60_000);
+
+    afterEach(async () => {
+      await Promise.all(opened.splice(0).map((c) => c.close().catch(() => undefined)));
+    });
+
+    afterAll(async () => {
+      await browser?.close();
+      await host?.stop();
+      await server?.close();
+    });
+
+    it("says that the login does not have the right to link, and the record is as it was", async () => {
+      server.world.session("pr-ro", { title: "Read only", status: "idle", repos: ["me/tool"] });
+      const { page, context } = await newPage();
+      const view = await open(page, host.url, { sessionId: "pr-ro" });
+      await pw(view.locator("#pr-panel")).toBeVisible({ timeout: 15_000 });
+      await settled(page, view);
+      await view.locator("#pr-summary").click();
+      await view.locator("#pr-field").fill("me/tool#7");
+      await view.locator("#pr-link").click();
+      await pw(view.locator("#pr-place-words")).toHaveText(
+        "Not linked me/tool#7: this login may only read.",
+        { timeout: 10_000 },
+      );
+      await pw(view.locator("#prs")).not.toContainText("The server said");
+      expect(await server.world.repo.queryLinks("pr-ro")).toEqual([]);
+      await context.close();
+    }, 40_000);
+  },
+);

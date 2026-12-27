@@ -12,11 +12,14 @@
 
 import { type Offer, offered } from "./actions/index.ts";
 import { composeFacts } from "./compose.ts";
-import { entryEnding, pullName, pullUrl, statusWords, turnSpan } from "./format.ts";
+import { el, growText, setClass, setText, sync } from "./dom.ts";
+import { entryEnding, statusWords, turnSpan } from "./format.ts";
 import { type Badge, freshness } from "./fresh.ts";
+import { clearPulls, mountPulls, type PullRefs, renderPulls } from "./render-pulls.ts";
 import { isBusy, type StopReason, stopFor } from "./schedule.ts";
 import { cardOf, type Entry, type Follow, type Row, titleOf, type ViewState } from "./state.ts";
-import type { PullRef } from "./wire.ts";
+
+export { el, growText, setClass, setText, sync } from "./dom.ts";
 
 /** The elements of the page's template, found once. */
 export interface Refs {
@@ -25,7 +28,8 @@ export interface Refs {
   title: HTMLElement;
   status: HTMLElement;
   repos: HTMLElement;
-  pulls: HTMLElement;
+  /** Pull requests: the panel, the changes under way and the list. */
+  pr: PullRefs;
   notice: HTMLElement;
   logBox: HTMLElement;
   log: HTMLElement;
@@ -82,7 +86,7 @@ export function mount(doc: Document): Refs {
     title: need(doc, "title"),
     status: need(doc, "status"),
     repos: need(doc, "repos"),
-    pulls: need(doc, "pulls"),
+    pr: mountPulls(doc),
     notice: need(doc, "notice"),
     logBox: need(doc, "logbox"),
     log: need(doc, "log"),
@@ -136,98 +140,6 @@ export function focusHere(target: HTMLElement, options?: FocusOptions): void {
 }
 
 const atEnd = (el: HTMLElement): boolean => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-
-export function el<K extends keyof HTMLElementTagNameMap>(
-  doc: Document,
-  tag: K,
-  className: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = doc.createElement(tag);
-  node.className = className;
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
-}
-
-export function setText(node: Element, text: string): void {
-  if (node.textContent !== text) {
-    node.textContent = text;
-  }
-}
-
-/**
- * Make a text node say `text`. When the text only grew, what is new is added to the node and
- * the part that was there stays, so a screen reader that follows the log hears what came and not
- * the whole text again.
- */
-export function growText(node: Element, text: string): void {
-  const first = node.firstChild;
-  if (first && first === node.lastChild && first.nodeType === 3) {
-    const had = (first as Text).data;
-    if (had === text) {
-      return;
-    }
-    if (text.startsWith(had)) {
-      (first as Text).appendData(text.slice(had.length));
-      return;
-    }
-  }
-  setText(node, text);
-}
-
-export function setClass(node: Element, className: string): void {
-  if (node.className !== className) {
-    node.className = className;
-  }
-}
-
-/**
- * Make `parent`'s children the items, in order. An item that is already there is
- * updated in place and the others are made. What is no longer in the list is removed.
- */
-export function sync<T>(
-  parent: Element,
-  items: readonly T[],
-  key: (item: T) => string,
-  make: (item: T) => HTMLElement,
-  update: (node: HTMLElement, item: T) => void,
-): void {
-  const have = new Map<string, HTMLElement>();
-  for (const child of Array.from(parent.children)) {
-    const k = (child as HTMLElement).dataset.key;
-    if (k !== undefined) {
-      have.set(k, child as HTMLElement);
-    }
-  }
-  // What is no longer in the list goes first. Left until the end it would stay in the way: each
-  // item after it would be moved to get past it, and a moved element loses the focus.
-  const wanted = new Set(items.map(key));
-  for (const [k, node] of have) {
-    if (!wanted.has(k)) {
-      node.remove();
-      have.delete(k);
-    }
-  }
-  let at: Element | null = parent.firstElementChild;
-  for (const item of items) {
-    const k = key(item);
-    let node = have.get(k);
-    if (node) {
-      have.delete(k);
-    } else {
-      node = make(item);
-      node.dataset.key = k;
-    }
-    update(node, item);
-    if (node === at) {
-      at = at.nextElementSibling;
-    } else {
-      parent.insertBefore(node, at);
-    }
-  }
-}
 
 /** A word of the step's status as a class, so that colour follows the meaning. */
 function stepTone(status: string): string {
@@ -505,73 +417,6 @@ function drawOrphans(doc: Document, section: HTMLElement, rows: Row[]): void {
   drawRow(doc, list, rows);
 }
 
-function pullItems(s: ViewState): Array<{ key: string; ref: PullRef; rel: string }> {
-  const out: Array<{ key: string; ref: PullRef; rel: string }> = [];
-  for (const ref of s.record?.links ?? []) {
-    out.push({ key: `link:${pullName(ref)}`, ref, rel: "Linked" });
-  }
-  for (const ref of s.record?.waits ?? []) {
-    out.push({ key: `wait:${pullName(ref)}`, ref, rel: "Waiting for" });
-  }
-  return out;
-}
-
-function drawPulls(doc: Document, refs: Refs, s: ViewState, on: Handlers): void {
-  const items = s.session?.status === "deleted" ? [] : pullItems(s);
-  refs.pulls.hidden = items.length === 0;
-  sync(
-    refs.pulls,
-    items,
-    (i) => i.key,
-    () => {
-      const li = el(doc, "li", "pull");
-      li.append(
-        el(doc, "span", "rel"),
-        doc.createTextNode(" "),
-        el(doc, "span", "ref"),
-        el(doc, "span", "state"),
-      );
-      return li;
-    },
-    (li, item) => {
-      setText(li.children[0] as HTMLElement, item.rel);
-      const slot = li.children[1] as HTMLElement;
-      const name = pullName(item.ref);
-      const url = pullUrl(item.ref);
-      // The address comes from the record's repository and number. When they do not look like a
-      // pull request there is no link, and the name is shown as text.
-      let a = slot.firstElementChild as HTMLAnchorElement | null;
-      if (url) {
-        if (!a) {
-          a = el(doc, "a", "");
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
-          a.addEventListener("click", (e) => {
-            e.preventDefault();
-            const href = a?.dataset.url;
-            if (href) {
-              on.openLink(href);
-            }
-          });
-          slot.textContent = "";
-          slot.append(a);
-        }
-        if (a.dataset.url !== url) {
-          a.dataset.url = url;
-          a.href = url;
-        }
-        setText(a, name);
-      } else {
-        slot.textContent = name;
-      }
-      const st = li.children[2] as HTMLElement;
-      const state =
-        item.ref.prState && item.ref.prState !== "unknown" ? ` (${item.ref.prState})` : "";
-      setText(st, state);
-    },
-  );
-}
-
 /** The words that say why nothing is being read, or that a read failed. Empty when all is well. */
 export function noticeFor(s: ViewState, stop: StopReason | undefined): string {
   if (s.session?.status === "deleted") {
@@ -637,7 +482,7 @@ export function clearSession(refs: Refs): void {
   refs.discarded = false;
   refs.announced = null;
   refs.log.replaceChildren();
-  refs.pulls.replaceChildren();
+  clearPulls(refs.pr);
   refs.stick = true;
   refs.jump.hidden = true;
   refs.log.scrollTop = 0;
@@ -677,7 +522,7 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
   setText(refs.repos, repos);
   refs.repos.hidden = repos === "" || deleted;
 
-  drawPulls(doc, refs, s, on);
+  renderPulls(doc, refs.pr, refs.announce, s, on);
 
   // A session that is gone shows no log, unless a follow-up of the person's is still on the card:
   // its text is kept there to copy.
@@ -717,7 +562,7 @@ export function renderMessage(refs: Refs, title: string, message: string): void 
   setText(refs.title, title);
   refs.status.hidden = true;
   refs.repos.hidden = true;
-  refs.pulls.hidden = true;
+  refs.pr.root.hidden = true;
   refs.logBox.hidden = true;
   refs.compose.hidden = true;
   refs.composeNote.hidden = true;

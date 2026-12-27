@@ -37,14 +37,40 @@
       <button id="compose-copy" class="btn" type="button" hidden>Copy text</button>
     </div>
   </section>
-  <!-- What else a person can do in the session (phase 2: pull requests; phase 3: delete) goes here, between the box and the footer. -->
+  <!-- What else a person can do in the session: a delete (phase 3) goes here. The pull requests are below the footer, where nothing above them moves. -->
   <footer class="foot">
     <span id="fresh" class="fresh">Opening&hellip;</span>
     <span id="earlier" class="earlier" hidden></span>
     <button id="refresh" class="btn" type="button">Refresh</button>
   </footer>
-  <!-- Below the buttons: what comes and goes without moving any of them. The list of pull requests stands here on every session's page, with the box or without. -->
-  <ul id="pulls" class="pulls" aria-label="Pull requests" hidden></ul>
+  <!-- Below the buttons: what comes and goes without moving any of them. The pull requests (a closed panel, the list, and the place for a click on them) stand here on every session's page, with the box or without. -->
+  <section id="prs" class="prs" aria-label="Pull requests" hidden>
+    <details id="pr-panel" class="pr-panel" hidden>
+      <summary id="pr-summary" class="pr-summary">Link or wait for a pull request</summary>
+      <div class="pr-form">
+        <label id="pr-label" class="pr-label" for="pr-field">Pull request</label>
+        <input id="pr-field" class="pr-field" type="text" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="owner/repo#7 or a github.com address" aria-describedby="pr-hint">
+        <p id="pr-hint" class="pr-hint"></p>
+        <div class="pr-buttons">
+          <button id="pr-link" class="btn primary" type="button" aria-disabled="true" aria-describedby="pr-link-means">Link pull request</button>
+          <button id="pr-wait" class="btn" type="button" aria-disabled="true" aria-describedby="pr-wait-means">Wait for pull request</button>
+        </div>
+        <p id="pr-link-means" class="pr-means"></p>
+        <p id="pr-wait-means" class="pr-means"></p>
+      </div>
+    </details>
+    <!-- The rows show the record and nothing else. A row whose pull request leaves the record stays, grey, until Refresh or until the session is left. -->
+    <ul id="pulls" class="pulls" aria-label="Linked and awaited pull requests" hidden></ul>
+    <p id="pr-wake" class="pr-wake" hidden></p>
+    <p id="pr-closes" class="pr-closes" hidden></p>
+    <!-- The one place for the one click on pull requests, and for a longer reason about what is typed: last, so that nothing stands under it to be moved. -->
+    <div id="pr-place" class="pr-place" hidden>
+      <p id="pr-place-words" class="pc-words"></p>
+      <p id="pr-place-note" class="pc-note"></p>
+      <p id="pr-place-detail" class="pc-detail"></p>
+      <div id="pr-place-buttons" class="pc-buttons"></div>
+    </div>
+  </section>
   <p id="compose-note" class="compose-note" hidden></p>
 </main>
 <script>
