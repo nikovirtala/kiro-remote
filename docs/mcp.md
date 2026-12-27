@@ -223,7 +223,7 @@ Stable order, with annotations `RO` = `readOnlyHint`, `DESTRUCTIVE` =
 | 16  | `kiro_stop_waiting_for_pull_request` | —           | Remove a wait.                                                                                                                              |
 | 17  | `kiro_list_events`                   | RO          | The change feed: link and wait changes and every wake with its cause, after a cursor ([change feed](./github.md#the-change-feed)).          |
 | 18  | `kiro_cancel_turn`                   | DESTRUCTIVE | Cancel the active turn.                                                                                                                     |
-| 19  | `kiro_delete_session`                | DESTRUCTIVE | Permanently delete a session and its cloud sandbox.                                                                                         |
+| 19  | `kiro_delete_session`                | DESTRUCTIVE | Permanently delete a session and its cloud sandbox. Answers at once and ends the running turn: [what a delete does](#deleting-a-session).   |
 
 `kiro_wait_for_pull_request` and `kiro_stop_waiting_for_pull_request` take
 `{ sessionId, pr }` and need `sessions:write`, like the link tools. A session can
@@ -282,7 +282,8 @@ enqueues nothing. The key is scoped to your sub, and read-only tools have none.
     is answered by the retry from the row as it is now. A retry after the session was
     deleted meanwhile is answered "session not found" by `kiro_set_config`,
     `kiro_cancel_turn` and `kiro_answer_permission`, where the first call answered
-    that the command was accepted.
+    that the command was accepted, and `session_deleting` while the session is being
+    deleted ([why](#deleting-a-session)).
   - `kiro_wait_for_pull_request` asks again for the check of the pull request, which
     the first call may not have got as far as asking for. A check of a wait that is
     gone does nothing. A message the queue refuses neither removes the wait nor fails
@@ -390,10 +391,10 @@ the answer you got was `running` because the session was idle then. A `reject`
 prompt in the same case fails with `session_busy`. Neither ends as a silent
 rejection.
 
-**Deleting and closing.** `kiro_delete_session` fails each queued prompt first
-(`session_deleted`, visible at once in `kiro_get_session`), then deletes. A
-session with queued prompts is never deleted or closed automatically: when
-`GITHUB_AUTO_CLOSE_ON_MERGE` is on and a post-merge turn finishes while prompts
+**Deleting and closing.** `kiro_delete_session` fails each queued prompt (`session_deleted`, visible
+at once in `kiro_get_session`) as one of its three steps ([below](#deleting-a-session)). An automatic
+close is not a delete of the caller's: a session with queued prompts is never closed automatically.
+When `GITHUB_AUTO_CLOSE_ON_MERGE` is on and a post-merge turn finishes while prompts
 are queued, the close waits and is decided again after the last queued prompt
 has run (it is still skipped if a linked PR is open). An automatic close never ends a
 running turn either: it is carried out only for the turn it was decided after, put off while
@@ -441,6 +442,63 @@ session has no linked PR and its result was read, when its PR was closed without
 merging, when its PR merged and `autoCloseOnMerge` is `off` (or GitHub is not
 deployed; nothing else deletes it, so read the post-merge turn first), or when the
 work is abandoned.
+
+### Deleting a session
+
+`kiro_delete_session { sessionId, idempotencyKey? }` answers at once, `{ sessionId, status: "deleting" }`.
+It does not wait for a turn. The call does three things, in this order, so that a death between two
+of them leaves what the bridge or a retry with the same key finishes:
+
+1. It puts the delete command on the session's queue. From here the delete happens.
+2. It writes the mark, a time on the session (`deleteRequestedAt`, written once, never changed and
+   never shown to clients). A second delete leaves the first time and answers the same; a delete
+   whose command the bridge has carried out already is accepted too.
+3. It fails each queued prompt (`session_deleted`).
+
+**After an error, the delete may or may not be under way: send it again.** An error in step 1 can
+also mean that the queue took the command and only its answer was lost, and an error in step 2
+comes after the command was sent. An error in step 3 is not reported (the bridge fails whatever is
+still open when it carries the command out). A call that answered an error gives its key up, so the
+call sent again, with the same key or another, sends a second delete command, which harms nothing:
+a delete that finds the mark or the session deleted only finishes what is left. When the delete
+has been carried out by then, the call answers `session not found`, and that means that the delete
+is done.
+
+**What a delete ends.** The worker that follows a turn looks for the mark every 2 seconds and stops
+when it finds it, so the turn ends as `failed` with `session_deleted` and the session is `deleted`
+within about a minute: a few seconds when a worker is free and Kiro answers, longer while a sandbox
+starts or a session loads (each call to Kiro can take up to 60 seconds), and up to 15 minutes when
+a worker was killed. **Work in progress is lost.** A command that was running is stopped in the
+middle. What the turn pushed or opened before that stays (a branch, a commit, a pull request), and
+a push that was under way when the delete landed may still have reached GitHub. Check the
+repository afterwards instead of assuming that the work stopped where the last event says.
+
+**What everyone reads while it happens.** The session answers `deleting: true` in
+`kiro_get_session`, `kiro_list_sessions` and `kiro_wait_for_events`, and in the activity read behind
+the session view (`kiro_view_activity`, where the field is always there, `false` otherwise). The
+field is left out for a session that is not being deleted, as `deletedReason` is, and for a
+`deleted` one. `status` goes on saying what the session does (`running`, say). A
+`kiro_wait_for_events` that was waiting when the mark landed answers at once, with what it had and
+`deleting: true`; one that starts after it waits as usual and says `deleting: true` in its answer.
+The session counts toward the limit of 10 active sessions until it is `deleted`, and the message
+of the limit counts it.
+
+**What is refused.** Every call that changes a session answers an error with the reason
+`session_deleting` (409 over REST): `kiro_send_prompt`, `kiro_link_pull_request`,
+`kiro_wait_for_pull_request`, `kiro_set_config`, `kiro_cancel_turn` and `kiro_answer_permission`.
+Three are accepted: another `kiro_delete_session`, `kiro_unlink_pull_request` and
+`kiro_stop_waiting_for_pull_request`, so that a pull request is never stuck with a session that
+is on its way out. A client that cancels the task of a running turn is acknowledged as before and
+nothing is sent. A retry with the key of a prompt that was accepted before the delete is not
+refused: the prompt is failed with `session_deleted` and the answer says so.
+
+**The delete task.** With Tasks, the task of `kiro_delete_session` is `working` with the message
+"The session is being deleted." until the session is `deleted`, then `completed`
+([Tasks](#tasks-the-turns-answer-as-the-tool-result)).
+
+Sources: [the design](./design/delete-during-a-turn.md), sections 5.1, 5.2, 5.3 and 5.6, and ADRs
+[`tdqj4fjt`](./adr/decisions/tdqj4fjt-mark-an-accepted-delete-beside-the-status-and-send-its.md) and
+[`sfnv3ncg`](./adr/decisions/sfnv3ncg-make-deleted-final-in-the-repositorys-write.md).
 
 ### A session deleted outside kiro-remote
 
@@ -623,7 +681,7 @@ Both surfaces serve a skill that teaches a model to hand coding work to a Kiro
 cloud session with these tools: the launch, wait and transcript loop, what
 `turnStatus` says, the limits of one wait, `whenBusy: "queue"` for follow-ups,
 what does nothing on a cloud session, one `idempotencyKey` per logical call,
-linking and waiting for pull requests, and the asynchronous delete. It uses the
+linking and waiting for pull requests, and what a delete does (it answers at once and ends the running turn). It uses the
 [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview)
 (`io.modelcontextprotocol/skills`, SEP-2640): a client that supports it finds
 the skill with `skills/list` and loads `skill://kiro-remote-sessions/SKILL.md`
@@ -712,9 +770,10 @@ in its `_meta` client capabilities:
 - `kiro_launch_session`: the task follows the session's first turn, from while
   the sandbox starts to the turn's end. Without Tasks, the answer is
   `{ sessionId, turnId }` with the first turn's id.
-- `kiro_delete_session`: the task is `working` while the delete waits behind any
-  running turn, and `completed` with `{ sessionId, status: "deleted" }` once the
-  session is deleted, so the caller knows its cloud-session slot is free.
+- `kiro_delete_session`: the task is `working` with the message "The session is being
+  deleted." (the mark is written when the tool answers), and `completed` with
+  `{ sessionId, status: "deleted" }` once the session is deleted, so the caller knows its
+  cloud-session slot is free.
   `tasks/cancel` is acknowledged and changes nothing: a delete cannot be taken
   back. Without Tasks, the answer is `{ sessionId, status: "deleting" }`.
 - `kiro_wait_for_pull_request`: the task follows the wait to the end of the wake

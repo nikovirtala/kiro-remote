@@ -18,7 +18,7 @@ import {
   RepoNotAllowedError,
   SessionNotFoundError,
 } from "./errors.ts";
-import { effectMark, type IdempotentRun, loadOwned, type ServiceDeps } from "./index.ts";
+import { effectMark, type IdempotentRun, loadOwnedForChange, type ServiceDeps } from "./index.ts";
 
 function toLinkView(l: {
   pr: string;
@@ -68,7 +68,7 @@ export async function linkPullRequest(
   if (run?.effect?.kind === "link" && written) {
     return { link: written, created: true };
   }
-  const session = await loadOwned(deps, principal, sessionId);
+  const session = await loadOwnedForChange(deps, principal, sessionId);
   authorize(principal, "link", { createdBy: session.createdBy });
   const ref = parsePrRef(input);
   if (!ref) {

@@ -453,26 +453,41 @@ pass again.
 
 #### Deleting a session while a turn runs
 
-A delete is a command on the session's queue, so while the consumer follows a
-turn (up to about 13.5 minutes) it waits behind it. The session therefore
-carries a mark, `deleteRequestedAt`, that says a delete was accepted. The
-worker that follows a turn reads the session every 2 seconds (about 405 reads
-of one item for a turn of 13.5 minutes). When the mark is there it writes the
+A caller's delete is accepted at once, whatever the turn is doing. The API sends the delete
+command, writes a mark on the session, `deleteRequestedAt`, that says a delete was accepted, and fails
+the queued prompts, in this order ([the call](./rest-api.md#deleting-a-session)). The command is on the
+session's queue behind the message of the turn the consumer follows (up to about 13.5 minutes), and
+the mark is what lets the worker give way: it reads the session every 2 seconds (about 405 reads of
+one item for a turn of 13.5 minutes). When the mark is there it writes the
 events it holds, stops its engine and returns, with no settle, harvest, drain or
 catch-up. It logs `worker_stopped_for_delete_mark` with the session, the turn and
 the age of the mark in milliseconds (`markAgeMs`). The session stays `running`
 with its `activeTurnId`, and the delete command behind it on the queue ends the
-turn (`turn.failed` with `session_deleted`) and the session. A turn that ends by
+turn (`turn.failed` with `session_deleted`) and the session, within about a minute of the call.
+Work in progress is lost, and a push that was under way may still have reached GitHub. A turn that ends by
 itself before the worker looks stays `completed`. A catch-up round that finds
 the mark stops the same way (the same log line, with `stoppedIn: "catch_up"`),
 and a marked session is never handed to a catch-up. A read that fails counts as "no mark" and is logged once for the turn
 (`mark_read_failed`).
 
+A prompt that was failed while its turn was being stored (the API fails the open prompts right after
+it writes the mark, and a drain that finds the mark fails them too) gives its turn one end. When the
+write that marks the prompt started answers that it is no longer `delivered`, or fails, the worker
+reads the session: a marked one stops the turn (`turn_not_started_session_deleting` with `at:
+"prompt_start"`, the row stays `running` for the delete command), a deleted one finishes late
+(`turn_finished_after_delete`), and a read that fails counts as no mark (`mark_read_failed` with
+`step: "prompt_start"`). The delete command then decides who owns the end before it ends the row:
+when the prompt has failed and its `turn.failed` (`queued_prompt_failed`) is in the log, the row is
+ended with no event of its own; otherwise it writes `turn.failed` with `session_deleted`. A prompt
+still `delivered` (a worker that died before it marked it started) is failed by the delete first.
+The one case left with two ends is a caller that has written the prompt's status and not yet its
+event at the moment the delete command looks (issue [`cbqytesc`](./issues/items/cbqytesc-a-prompt-failed-by-the-api-while-the-delete-looks-gives-its.md)).
+
 Nothing starts in a marked session. The worker reads the mark three more times before a turn is
 running: before `session/new`, before `session/load` and right before it sends the prompt to
 Kiro (only code that does not wait stands between the last read and the prompt). When one finds it,
 the turn does not start, and the worker logs `turn_not_started_session_deleting` with the step
-(`at`: `session_new`, `session_load` or `prompt`; `turn_write` when the repository refused the write
+(`at`: `session_new`, `session_load`, `prompt` or `prompt_start`; `turn_write` when the repository refused the write
 that gives the session its turn, `session_new_write` for a launch whose first write was refused).
 A read that fails is logged as `mark_read_failed` with the step, and the work goes on. A stopped wake turn puts its claimed items back to `pending`; when that fails at `session_load` or `prompt` it is logged as `wake_release_failed` (session, turn, step, error) and the item stays `delivered`, since the turn is recorded and the delete command ends it. A Kiro session that the worker deletes itself is logged as `orphan_kiro_session_deleted`, with its id; when the write of the id alone was the cause, `launch_kiro_id_not_stored` comes before it, with the answer of the write (`failed`, `deleted` or `missing`). A launch that finds its session deleted logs `orphan_kiro_session_deleted` without it. A delete that
 lands after the last read is seen by the 2-second read of a followed turn.
@@ -493,8 +508,12 @@ Kiro says that a marked session is gone, the session is closed as deleted by
 kiro-remote (`deletedReason` is not `external`).
 
 Its metric is `TimeToDeleted`, in milliseconds: the time from the mark to the
-write that made the session `deleted`. A session that was deleted without a mark
-counts nowhere.
+write that made the session `deleted`. For a caller's delete the mark is the API's, written when
+the call answered, so the metric is the time the caller waited for `deleted`: it should stay at
+the 2 to 15 seconds of a followed turn and a free worker, and a minute or more means a worker that
+was killed or a Kiro that does not answer. When the API died between the command and the mark, the
+mark is the bridge's, written when it took the command, and the metric understates the wait. A
+session that was deleted without a mark counts nowhere.
 
 An automatic close (a delete command with source `webhook`) is not a caller's
 delete and does not end a turn. It names the turn it was decided after

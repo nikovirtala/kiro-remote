@@ -116,9 +116,6 @@ import type {
 } from "./types.ts";
 import { FRESH_KEY } from "./types.ts";
 
-/** How often a write that records its effect on a reservation is tried against a conflicting write. */
-const MARK_ATTEMPTS = 4;
-
 const EVENT_TTL_MS = EVENT_TTL_DAYS * 24 * 60 * 60 * 1000;
 
 /** Raised when an optimistic-lock conditional write fails. */
@@ -257,6 +254,9 @@ export type SessionPatchFields = Partial<
   >
 >;
 
+/** How often a write of a queued prompt's status is sent again when it meets a transaction on the prompt. */
+const QUEUED_PROMPT_CONFLICT_ATTEMPTS = 4;
+
 /** How often a refused mark is written again when the reason for the refusal is gone when it is looked for. */
 const CLOSE_MARK_ATTEMPTS = 3;
 
@@ -392,23 +392,18 @@ export class Repository {
         },
       },
     ];
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await this.feed.transact(owner, marked, drafts);
-        return;
-      } catch (err) {
-        if (err instanceof FeedConflictError && err.index === ops.length) {
-          throw new IdempotencyKeyLostError();
-        }
-        const reasons =
-          (err as { CancellationReasons?: Array<{ Code?: string } | undefined> })
-            .CancellationReasons ?? [];
-        if (reasons[ops.length]?.Code === "TransactionConflict" && attempt < MARK_ATTEMPTS) {
-          await new Promise((r) => setTimeout(r, 5 * attempt));
-          continue;
-        }
-        throw err;
+    // The reservation's record is one operation of the transaction like the others: a conflict on
+    // it (the holder's own completion of another call on the key, say) is tried again by
+    // `feed.transact`, within its 12 attempts. A loop here used to try it 4 times more, from when
+    // `feed.transact` tried only a conflict on the feed's counter again; two loops made a conflict
+    // that never ends cost 48 transactions and seconds of pauses in a function that ends after 29.
+    try {
+      await this.feed.transact(owner, marked, drafts);
+    } catch (err) {
+      if (err instanceof FeedConflictError && err.index === ops.length) {
+        throw new IdempotencyKeyLostError();
       }
+      throw err;
     }
   }
 
@@ -2474,21 +2469,33 @@ export class Repository {
       ExpressionAttributeNames: names,
       ExpressionAttributeValues: values,
     };
-    try {
-      if (draft) {
-        await this.feed.transact(await this.ownerOf(sessionId), [{ Update: update }], [draft]);
-      } else {
-        await this.ddb.send(new UpdateCommand(update));
+    for (let attempt = 1; ; attempt++) {
+      try {
+        if (draft) {
+          await this.feed.transact(await this.ownerOf(sessionId), [{ Update: update }], [draft]);
+        } else {
+          await this.ddb.send(new UpdateCommand(update));
+        }
+        return true;
+      } catch (err) {
+        if (
+          err instanceof FeedConflictError ||
+          (err as { name?: string }).name === "ConditionalCheckFailedException"
+        ) {
+          return false;
+        }
+        // A plain write that meets a transaction on the same item (another writer failing this
+        // prompt) is refused with TransactionConflictException, which the SDK does not try again.
+        // Nothing was written: go again a few times, and the answer is then the item's real state.
+        if (
+          draft ||
+          (err as { name?: string }).name !== "TransactionConflictException" ||
+          attempt >= QUEUED_PROMPT_CONFLICT_ATTEMPTS
+        ) {
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, Math.random() * 20 * 2 ** attempt));
       }
-      return true;
-    } catch (err) {
-      if (
-        err instanceof FeedConflictError ||
-        (err as { name?: string }).name === "ConditionalCheckFailedException"
-      ) {
-        return false;
-      }
-      throw err;
     }
   }
 

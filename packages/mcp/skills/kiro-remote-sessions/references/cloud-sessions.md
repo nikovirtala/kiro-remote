@@ -15,7 +15,22 @@ read the event log to see it.
 | `kiro_send_prompt`       | Default `whenBusy: "steer"` fails on a busy session with `steer_unsupported`. Use `"queue"`.                                                                                                 |
 
 Because a cloud session takes no prompt while a turn runs, the way to stop a
-runaway turn is not `kiro_cancel_turn`. Let it end, or delete the session.
+runaway turn is not `kiro_cancel_turn`. Let it end, or delete the session: a delete ends the
+running turn within about a minute (see below).
+
+## A session that is being deleted
+
+`kiro_delete_session` answers at once and does not wait for the turn. From then on the session
+says `deleting: true` (in `kiro_get_session`, `kiro_list_sessions` and `kiro_wait_for_events`; the
+field is left out otherwise), and `status` still says what it does. Every call that changes it is
+refused with `session_deleting`: `kiro_send_prompt`, `kiro_link_pull_request`,
+`kiro_wait_for_pull_request`, `kiro_set_config`, `kiro_cancel_turn` and
+`kiro_answer_permission`. Do not retry them. Deleting again, `kiro_unlink_pull_request` and
+`kiro_stop_waiting_for_pull_request` are accepted. The turn that was running ends as `failed` with
+`session_deleted` within about a minute, the prompts still queued fail with `session_deleted`, and
+the session then reads `deleted` and answers `session not found`. What the turn did not finish is
+lost; what it pushed or opened before stays, and a push under way when the delete landed may have
+arrived, so read the repository before you rely on it.
 
 ## A session deleted in Kiro
 
@@ -43,6 +58,8 @@ A tool that fails returns an error result (`isError: true`) with a short message
 - The repository is not on the server's allow list: the launch is refused.
 - You already have 10 active sessions (`provisioning`, `running`, `idle`): the launch
   is refused. Delete sessions you are done with and launch again.
+- `session_deleting`: the session is being deleted (`deleting: true`). It takes no more prompts,
+  links or waits. Launch a new session if the work is still needed.
 - `session not found`: the id is wrong, belongs to someone else, or the session was deleted
   (by you, by an automatic close after a merge, or in Kiro: see above).
 - `steer_unsupported` or `whenBusy=reject`: the session is busy. Send with `"queue"`.

@@ -77,6 +77,7 @@ interface Cancellation {
 
 const failedCondition = (r: { Code?: string } | undefined): boolean =>
   r?.Code === "ConditionalCheckFailed";
+const conflicted = (r: { Code?: string } | undefined): boolean => r?.Code === "TransactionConflict";
 const contended = (r: { Code?: string } | undefined): boolean =>
   r?.Code === "ConditionalCheckFailed" || r?.Code === "TransactionConflict";
 
@@ -158,9 +159,15 @@ export class FeedWriter {
         if (opFailed >= 0) {
           throw new FeedConflictError(opFailed, err);
         }
-        // Only the counter (or the events behind it) lost a race: read it again, after a random
-        // pause so that writers that collided do not collide again in step.
-        if (!withFeed || attempt >= MAX_ATTEMPTS || !reasons.slice(ops.length).some(contended)) {
+        // A race was lost, and no condition of `ops` failed: the counter (or the events behind it)
+        // moved, or another transaction or write held one of the items of `ops` (its reason is
+        // `TransactionConflict`: the API and the bridge fail the same prompt at the same moment).
+        // Nothing was written, so go again, after a random pause so that writers that collided do
+        // not collide again in step. The SDK does not retry a cancelled transaction itself.
+        const lostRace =
+          reasons.slice(0, ops.length).some(conflicted) ||
+          (withFeed && reasons.slice(ops.length).some(contended));
+        if (attempt >= MAX_ATTEMPTS || !lostRace) {
           throw err;
         }
         await new Promise((r) => setTimeout(r, backoffMs(attempt)));

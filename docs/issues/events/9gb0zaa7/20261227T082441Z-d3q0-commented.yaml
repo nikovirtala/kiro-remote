@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAV9M5TQAW4PY0KSMP3PD3Q0
+subject: 9gb0zaa7
+type: commented
+at: 2026-12-27T08:24:41Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: "Decisions and what was found, for the record (details in the pull request): an error from the mark's write is thrown, so the caller retries, while an error from failing the prompts is only logged; an events poll that began before the mark answers when it lands; `deleting` is left out of session answers unless true, and the activity read keeps its always-present boolean; a queued prompt that was failed while its turn is stored ends the turn's row without a second event (`queuedPromptStarted` in the bridge). Not fixed and recorded: w2zp3gqh (the card reads a session_deleting refusal as not confirmed), w2d84w8s (a prompt failed as not_sent can still run), and two more ways to leave an owed close unread on p4tbzmx1."

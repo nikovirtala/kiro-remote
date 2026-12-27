@@ -18,7 +18,7 @@ import {
   steer,
 } from "@nikovirtala/kiro-remote-core";
 import { sessionItem } from "@nikovirtala/kiro-remote-core/testing";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { fingerprintRequest, withIdempotency } from "../src/idempotency.ts";
 import {
   afterReservation,
@@ -447,6 +447,57 @@ describe("a write that finds its key taken over", () => {
     });
     expect(t.rows("LINK#", "SESSION#s1")).toBe(1);
     expect(t.feed("link.added")).toBe(1);
+  });
+});
+
+describe("a conflict on the reservation that never ends", () => {
+  test("is tried 12 times in all, by the feed's one loop, and then thrown", async () => {
+    const t = build();
+    await t.repo.reserveIdempotency(SUB, "k-stuck", { owner: "mine", fingerprint: "f", ids: [] });
+    let transactions = 0;
+    const send = t.mem.send.bind(t.mem);
+    t.mem.send = (async (cmd: { constructor: { name: string } }) => {
+      if (cmd.constructor.name === "TransactWriteCommand") {
+        transactions++;
+        throw Object.assign(new Error("cancelled"), {
+          name: "TransactionCanceledException",
+          CancellationReasons: [
+            { Code: "None" },
+            { Code: "None" },
+            { Code: "TransactionConflict" },
+            { Code: "None" },
+            { Code: "None" },
+          ],
+        });
+      }
+      return send(cmd as never);
+    }) as typeof t.mem.send;
+    const pauses: number[] = [];
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+      pauses.push(ms ?? 0);
+      fn();
+      return 0;
+    }) as never);
+    try {
+      await expect(
+        t.repo.createLink({
+          repo: "acme/app",
+          number: 10,
+          sessionId: "s1",
+          linkedBy: "manual",
+          prState: "unknown",
+          headSha: null,
+          mark: { hold: { sub: SUB, key: "k-stuck", owner: "mine" }, effect: { kind: "link" } },
+        }),
+      ).rejects.toMatchObject({ name: "TransactionCanceledException" });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    // One loop, not one inside another (48 before): 12 transactions and 11 pauses of at most
+    // 640 ms, under 5 seconds in all.
+    expect(transactions).toBe(12);
+    expect(pauses).toHaveLength(11);
+    expect(pauses.reduce((a, b) => a + b, 0)).toBeLessThan(5_000);
   });
 });
 

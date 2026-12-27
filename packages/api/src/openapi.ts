@@ -51,6 +51,7 @@ function securityFor(resourceIdentifier: string, action: Action): Array<Record<s
 interface Operation {
   operationId: string;
   summary: string;
+  description?: string;
   security?: Array<Record<string, string[]>>;
   requestBody?: unknown;
   parameters?: unknown[];
@@ -82,7 +83,7 @@ const PROBLEM_RESPONSE = {
           reason: {
             type: "string",
             description:
-              "A stable reason a program can read, on some 409 answers: steer_unsupported, or idempotency-key-in-progress (another call with the same Idempotency-Key is still running; send the same key again).",
+              "A stable reason a program can read, on some 409 answers: steer_unsupported, session_deleting (a delete was accepted for the session and it is not deleted yet, so a prompt, a link, a wait and every other change are refused), or idempotency-key-in-progress (another call with the same Idempotency-Key is still running; send the same key again).",
           },
         },
         required: ["type", "title", "status"],
@@ -290,6 +291,8 @@ export function buildOpenApiDocument(config: FacadeConfig): Record<string, unkno
       delete: {
         operationId: "deleteSession",
         summary: "Permanently delete a session and its cloud sandbox.",
+        description:
+          "Answers at once, and does not wait for a turn. A running turn is ended within about a minute and fails with session_deleted, so the work in progress is lost; what it already pushed to GitHub may remain. From the answer on the session reads deleting: true until it is deleted, takes no new prompt, link or wait (409, reason session_deleting), and still counts toward the limit of cloud sessions. Deleting it again, unlinking a pull request and stopping a wait are accepted.",
         security: securityFor(ri, "delete"),
         parameters: [pathParam("id")],
         responses: { "202": jsonResponseSpec("Accepted"), ...errorResponses },
@@ -349,6 +352,11 @@ export function buildOpenApiDocument(config: FacadeConfig): Record<string, unkno
               events: { type: "array", items: eventSchema },
               nextCursor: { type: "integer" },
               turnStatus: { type: ["string", "null"] },
+              deleting: {
+                const: true,
+                description:
+                  "Present only while the session is being deleted. A poll that began before the delete was accepted answers as soon as it is, with what it has.",
+              },
               held: {
                 const: true,
                 description:

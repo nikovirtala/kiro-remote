@@ -5,9 +5,9 @@
  *
  * Like the turn store it keeps no state: every read is the caller's own read of the session's
  * status, deleted included (`getSessionState`), so a session that is missing or another user's is
- * "Task not found" like any unknown id. A tool's delete is never held back (only a webhook's
- * automatic close waits for the queue), so the task is working until the session reads deleted,
- * and then completed.
+ * "Task not found" like any unknown id. A tool's delete does not wait for a turn: the session is
+ * marked as being deleted when the tool answers, and the running turn is ended within about a
+ * minute. The task is working until the session reads deleted, and then completed.
  */
 
 import type {
@@ -28,6 +28,9 @@ export interface DeleteTaskStoreDeps {
   principal: () => Principal;
   now?: () => number;
 }
+
+/** What a delete task says while the session is not deleted yet: the mark is written when the tool answers. */
+export const DELETING_MESSAGE = "The session is being deleted.";
 
 /** The later of two ISO times, so a task never says it changed before it was created. */
 const later = (a: string, b: string): string => (b > a ? b : a);
@@ -74,7 +77,7 @@ export class DeleteTaskStore implements TaskStore {
   }
 
   /**
-   * Acknowledge a cancel and change nothing: a delete that is queued cannot be taken back, so the
+   * Acknowledge a cancel and change nothing: a delete that is accepted cannot be taken back, so the
    * task still completes when the session is deleted.
    */
   async cancel(taskId: string): Promise<boolean> {
@@ -109,7 +112,7 @@ export function taskForDelete(ref: DeleteTaskRef, state: ClientSessionState): De
     return {
       ...base,
       status: "working",
-      statusMessage: "The delete is queued behind any turn the session is running.",
+      statusMessage: DELETING_MESSAGE,
     } as DetailedTaskV2;
   }
   const structuredContent = { sessionId: ref.sessionId, status: "deleted" as const };

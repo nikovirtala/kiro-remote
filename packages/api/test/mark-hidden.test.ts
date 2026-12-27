@@ -1,8 +1,8 @@
 /**
- * `deleteRequestedAt` and `lastTurnId` are not shown to clients in this version (issue z3gtkdsy,
- * ADR tdqj4fjt). A session that holds both is read and changed through every REST route that
- * answers with the session or what it holds; no answer carries either name or either value.
- * Task 1.4 adds `deleting` on purpose, and changes this test then.
+ * `deleteRequestedAt` and `lastTurnId` are not shown to clients (issue z3gtkdsy, ADR tdqj4fjt). A
+ * session that holds both is read and changed through every REST route that answers with the
+ * session or what it holds; no answer carries either name or either value. What clients read of
+ * the mark is `deleting: true` (task 1.4, issue 9gb0zaa7), which `delete-accepted.test.ts` covers.
  */
 
 import { sessionPk, turnSk } from "@nikovirtala/kiro-remote-core";
@@ -95,20 +95,17 @@ describe("what REST shows of a marked session", () => {
     expect(res.body).not.toContain(LAST_TURN);
   });
 
-  test("the session's own answer holds the fields it always did, and `deleting` is not one of them", async () => {
+  test("the session's own answer holds the fields it always did, and `deleting: true` besides", async () => {
     const h = marked();
 
     const body = JSON.parse((await call(h, "GET", "/v1/sessions/s1")).body);
 
-    expect(body).toMatchObject({ id: "s1", status: "running", activeTurnId: "t1" });
-    expect(Object.keys(body)).not.toContain("deleting");
+    expect(body).toMatchObject({ id: "s1", status: "running", activeTurnId: "t1", deleting: true });
     const listed = JSON.parse((await call(h, "GET", "/v1/sessions")).body);
-    for (const s of listed.sessions ?? listed.items ?? []) {
-      expect(Object.keys(s)).not.toContain("deleting");
-    }
+    expect(listed.sessions.map((s: { deleting?: true }) => s.deleting)).toEqual([true, true, true]);
   });
 
-  test("a prompt to a marked idle session, and a delete, answer neither field", async () => {
+  test("a prompt to a marked idle session is refused, and a delete is accepted, and neither answer carries either field", async () => {
     const h = marked();
 
     const prompted = await call(h, "POST", "/v1/sessions/s2/turns", {
@@ -119,8 +116,10 @@ describe("what REST shows of a marked session", () => {
       headers: { "idempotency-key": "k-2" },
     });
 
+    expect(prompted.status, prompted.body).toBe(409);
+    expect(JSON.parse(prompted.body)).toMatchObject({ reason: "session_deleting" });
+    expect(deleted.status, deleted.body).toBe(202);
     for (const res of [prompted, deleted]) {
-      expect(res.status, res.body).toBeLessThan(300);
       expect(res.body).not.toMatch(/deleteRequestedAt|lastTurnId/);
       expect(res.body).not.toContain(MARK);
       expect(res.body).not.toContain(LAST_TURN);

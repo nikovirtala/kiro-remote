@@ -577,7 +577,7 @@
     },
     {
       "name": "kiro_delete_session",
-      "description": "Permanently delete a session and its cloud sandbox. Pass idempotencyKey (the same value on every retry of this call) so a retry runs at most once within 24 hours; reusing a key with different input is refused.",
+      "description": "Permanently delete a session and its cloud sandbox. The call answers at once and does not wait for a turn: a running turn is ended within about a minute and fails with the reason session_deleted, so its work in progress is lost, and work under way may still have reached GitHub. Until the session is deleted, kiro_get_session, kiro_list_sessions and kiro_wait_for_events say deleting: true, and a prompt, a link, a wait or any other change is refused with the reason session_deleting; deleting it again, unlinking a pull request and stopping a wait are accepted. Reading it afterwards answers not found. Pass idempotencyKey (the same value on every retry of this call) so a retry runs at most once within 24 hours; reusing a key with different input is refused.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

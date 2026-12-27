@@ -868,9 +868,9 @@ export class LambdaConsumer {
           await this.finishedAfterDelete(rt, turnId, { started: false });
           return;
         }
-        if (args.turnId) {
-          // The turn row is the record from here on; the queue entry says it started.
-          await this.repo.startQueuedPrompt(id, turnId);
+        if (args.turnId && !(await this.queuedPromptStarted(rt, turnId))) {
+          // The prompt was failed while the turn was being stored: its failure is the turn's end.
+          return;
         }
         await this.runTurn(rt, engine, turnId, args.prompt, { afterSeq, turnOrdinal: 1 }, opts);
       },
@@ -1067,6 +1067,61 @@ export class LambdaConsumer {
     await this.prompt(rt, item, content, turnId, opts, undefined, true);
   }
 
+  /**
+   * The turn of a queued prompt is stored: say on the queue that the prompt has started, and
+   * whether the turn may go on (issue 9gb0zaa7). The API fails the open prompts of a session right
+   * after it writes the delete mark, and a drain that finds the mark fails them too, `delivered`
+   * ones included, so the prompt of a turn that is being stored can fail between the write of the
+   * turn and this call. `startQueuedPrompt` then answers false, or throws when its write meets the
+   * transaction that fails the prompt (`TransactionConflictException`, which the SDK does not try
+   * again).
+   *
+   * Nothing is ended here and the prompt's status is not asked: what ends the turn is the delete,
+   * which decides once, from the rows, who owns the end ({@link endTurnOfDeleted}). So when the
+   * answer is false or an error, the session is read, and a read that fails counts as "no mark"
+   * (DL-26):
+   *
+   *  - deleted: the late finish, as for a turn that finds its session deleted
+   *    ({@link finishedAfterDelete}).
+   *  - marked: the turn does not run, and the row stays `running` for the delete command behind
+   *    this one ({@link stopForDeleting}, step `prompt_start`).
+   *  - otherwise: as before this change. The error is thrown (the message is delivered again), and
+   *    a false answer goes on with the turn.
+   */
+  private async queuedPromptStarted(rt: SessionRuntime, turnId: string): Promise<boolean> {
+    let error: unknown;
+    try {
+      if (await this.repo.startQueuedPrompt(rt.id, turnId)) {
+        return true;
+      }
+    } catch (err) {
+      error = err;
+    }
+    let item: SessionMetaItem | null = null;
+    try {
+      item = await this.repo.getSession(rt.id);
+    } catch (err) {
+      this.logger.warn("mark_read_failed", {
+        sessionId: rt.id,
+        turnId,
+        step: "prompt_start",
+        error: String(err),
+      });
+    }
+    if (item?.status === "deleted") {
+      await this.finishedAfterDelete(rt, turnId);
+      return false;
+    }
+    if (item?.deleteRequestedAt !== undefined) {
+      await this.stopForDeleting(rt, turnId, undefined, "prompt_start");
+      return false;
+    }
+    if (error !== undefined) {
+      throw error;
+    }
+    return true;
+  }
+
   /** Return a wake turn's inbox items to pending, or drop them when the session can no longer run. */
   private async releaseWake(id: string, turnId: string, trigger: TurnTrigger): Promise<void> {
     const ids = trigger.inboxIds ?? [];
@@ -1128,8 +1183,9 @@ export class LambdaConsumer {
       await this.finishedAfterDelete(rt, tid, { started: false });
       return;
     }
-    if (queuedPrompt) {
-      await this.repo.startQueuedPrompt(id, tid);
+    if (queuedPrompt && !(await this.queuedPromptStarted(rt, tid))) {
+      // The prompt was failed while the turn was being stored: its failure is the turn's end.
+      return;
     }
     const cloudId = rt.kiroSessionId;
     if (!cloudId) {
@@ -2153,7 +2209,12 @@ export class LambdaConsumer {
   /**
    * End a turn that was running when its session was deleted: failed, with `reason`, and a
    * `turn.failed` event, unless it ended before (the first ending stands, and then nothing is
-   * written). A turn row that is not there gets the event only.
+   * written). A turn whose prompt owns the end ({@link endedByItsPrompt}: the prompt failed, and its
+   * `turn.failed` is in the log) gets its row ended and no event, whether its row is there or not:
+   * the prompt's event is the turn's one end. That is asked before the row is ended, so that a read
+   * that fails throws while the row still says `running` and the redelivery asks again; asked after,
+   * a redelivery would find the row ended and write nothing, and the turn would have no end when
+   * the prompt's event is missing.
    */
   private async endTurnOfDeleted(
     rt: SessionRuntime,
@@ -2162,14 +2223,15 @@ export class LambdaConsumer {
   ): Promise<void> {
     // No catch: a write that fails here fails the command, which is delivered again, and the turn
     // row, not this call, says whether the turn still has to end.
+    if (await this.endedByItsPrompt(rt.id, turnId, reason)) {
+      await this.repo.finishTurn(rt.id, turnId, { status: "failed", stopReason: reason });
+      return;
+    }
     const ended = await this.repo.finishTurn(rt.id, turnId, {
       status: "failed",
       stopReason: reason,
     });
     if (ended === "already_ended") {
-      return;
-    }
-    if (ended === "missing" && (await this.endedByItsPrompt(rt.id, turnId, reason))) {
       return;
     }
     await this.cloud.writeEvent(
@@ -2188,13 +2250,16 @@ export class LambdaConsumer {
   }
 
   /**
-   * A turn with no row, in a marked session, whose prompt is on the queue: the turn's start was
-   * stored on the session and its row never written (the answer of the write was lost, the mark
+   * A turn of a marked session whose prompt is on the queue and never started: its row is there
+   * (the prompt was failed between the write of the turn and the call that marks it started, or the
+   * worker died there) or not (the answer of the write of the turn's start was lost, the mark
    * landed, and the write sent again was refused as `deleting`). The prompt's own end writes the
-   * one `turn.failed` of that turn, so the turn does not write a second one. True when the prompt
-   * owns the end: it has failed, and its `turn.failed` is in the event log. A prompt whose event
-   * could not be written (the queue swallows that) leaves the turn without an end, so it is false
-   * then and the turn writes its own.
+   * one `turn.failed` of that turn, so the turn does not write a second one; a prompt still open is
+   * failed here first. True when the prompt owns the end: it has failed, and its `turn.failed` is
+   * in the event log. A prompt whose event could not be written (the queue swallows that, or the
+   * API died between the two) leaves the turn without an end, so it is false then and the turn
+   * writes its own. What is left: a caller that has written the prompt's status and not yet its
+   * event when this looks, and then writes it, gives the turn two ends (issue cbqytesc).
    */
   private async endedByItsPrompt(
     id: string,
@@ -2365,7 +2430,8 @@ export class LambdaConsumer {
       | "session_new"
       | "session_new_write"
       | "session_load"
-      | "prompt" = "turn_write",
+      | "prompt"
+      | "prompt_start" = "turn_write",
   ): Promise<void> {
     this.logger.info("turn_not_started_session_deleting", { sessionId: rt.id, turnId, at });
     this.forget(rt.id, rt.kiroSessionId);

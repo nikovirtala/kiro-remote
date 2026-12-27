@@ -1,0 +1,22 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAV8XRS9BH0TZ42D2HPGFK39
+subject: p4tbzmx1
+type: commented
+at: 2026-12-27T08:12:27Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  text: |-
+    Two more ways to leave an owed close unread, found while reading TurnSettler.settled in task 1.4 (issue 9gb0zaa7). Neither is fixed there.
+
+    (a) A clear of an owed close whose answer is lost, and that the SDK sends again, finds nothing owed. `Repository.takeOwedClose` is one UpdateItem that sets `closeAfterQueue` to false and returns the item it wrote over (`ALL_OLD`), and the settle asks for the close only when the answer says `wasOwed`. If the answer to the first send is lost and the SDK sends the same UpdateItem again, the second finds the flag already false, answers `wasOwed: false`, and the settle sends no harvest message with the decision. The first send did clear the flag, so nothing is owed any more and nothing asked: the session stays until another turn ends. A fix has to keep what was owed somewhere that survives the repeat (the turn it was cleared for on the item, say), or ask for the decision before it clears the flag.
+
+    (b) One post-merge turn settled twice at the same moment, while an older close is owed, can still send its second message without `sinceTurnId`. Of two settles of the same turn that both read `closeAfterQueue`, the one whose `takeOwedClose` wins reads `sinceTurnId` from the flag and sends the harvest with it. The other finds nothing owed, but its own turn asks for the close (`autoClose` is true), so `autoClose = taken.result === "written" && (taken.wasOwed || autoClose)` holds, `sinceTurnId` stays unset (it is read only when `taken.wasOwed`), and it sends a harvest message that asks for the decision without it. That decision harvests this turn alone and not the turns since the older close, so a pull request that one of them opened is not looked at. Both messages name the same turn, which the bridge's check of the last turn does not tell apart.
+
+    Done when gets one more condition for each: a lost answer of the clear that is sent again still gets the decision made, and two settles of one turn send the same `sinceTurnId`.

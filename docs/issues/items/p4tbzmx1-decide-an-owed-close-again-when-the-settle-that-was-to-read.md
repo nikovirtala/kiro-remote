@@ -8,7 +8,14 @@ Found in task 1.5 (`zyttczxc`). `TurnSettler.settled` clears the flag with `oweC
 
 A third way to leave the flag unread: an owed close waits for the queue, and a queued prompt that fails without a turn (`not_sent`, `session_deleted`, `session_failed`, `session_busy`; `failQueuedPrompt` in `packages/core/src/service/queue.ts`) has no turn to settle, so no settle reads `closeAfterQueue` once that prompt was the last one in the queue. The close stays owed with an empty queue until some other turn ends.
 
+Two more ways, found in task 1.4 (`9gb0zaa7`) and not fixed there:
+
+- A clear of an owed close whose answer is lost, and that the SDK sends again, finds nothing owed. `Repository.takeOwedClose` is one UpdateItem that clears the flag and returns the item it wrote over; the settle asks for the close only when the answer says `wasOwed`. The first send cleared the flag, the second answers `wasOwed: false`, so nothing asks for the decision and the session stays until another turn ends.
+- One post-merge turn settled twice at the same moment, while an older close is owed, can still send its second message without `sinceTurnId`. The settle whose clear finds nothing owed asks for the close anyway (its own turn does), and `sinceTurnId` is read only when the clear found it owed, so that message harvests this turn alone and not the turns since the older close.
+
 ## Done when
 - A failed send of the decision leaves the flag set, or is retried
 - A queued prompt that fails without a turn and leaves the queue empty makes the owed close be decided
 - A test for each
+- A clear of an owed close whose answer is lost and that is sent again still gets the decision made
+- Two settles of one turn send the same `sinceTurnId`, and a test for each

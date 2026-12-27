@@ -27,15 +27,16 @@ read. `kiro_wait_for_events` takes no `wait` argument and no idempotency key.
 
 ## What the answer holds
 
-| Field                               | Use                                                                                             |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `events`                            | At most 30, oldest first, each with `seq`, `turnId`, `type`, `rawType`, `payload`.              |
-| `text`                              | The agent's message text from those events, cut at 8000 characters.                             |
-| `nextCursor`                        | The `seq` of the last returned event, or `after` when there was none (see below).               |
-| `turnStatus`                        | `provisioning`, `running`, `idle`, `awaiting_permission` or `null`.                             |
-| `pendingPermissionCount`            | Always 0 on cloud sessions.                                                                     |
-| `eventsTruncated`, `droppedEvents`  | More than 30 events were found. The cursor stops at the 30th, so the next call continues there. |
-| `textTruncated`, `droppedTextChars` | The text was cut. The cursor does not go back for it: use `kiro_get_transcript`.                |
+| Field                               | Use                                                                                                                                                                                                                                            |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `events`                            | At most 30, oldest first, each with `seq`, `turnId`, `type`, `rawType`, `payload`.                                                                                                                                                             |
+| `text`                              | The agent's message text from those events, cut at 8000 characters.                                                                                                                                                                            |
+| `nextCursor`                        | The `seq` of the last returned event, or `after` when there was none (see below).                                                                                                                                                              |
+| `turnStatus`                        | `provisioning`, `running`, `idle`, `awaiting_permission` or `null`.                                                                                                                                                                            |
+| `pendingPermissionCount`            | Always 0 on cloud sessions.                                                                                                                                                                                                                    |
+| `deleting`                          | Only there, as `true`, while the session is being deleted: stop sending to it. The turn that runs ends as `failed` with `session_deleted` within about a minute. A poll that was waiting when the delete was accepted answers at once with it. |
+| `eventsTruncated`, `droppedEvents`  | More than 30 events were found. The cursor stops at the 30th, so the next call continues there.                                                                                                                                                |
+| `textTruncated`, `droppedTextChars` | The text was cut. The cursor does not go back for it: use `kiro_get_transcript`.                                                                                                                                                               |
 
 ## `types` and a long log
 

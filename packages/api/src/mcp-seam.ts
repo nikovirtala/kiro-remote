@@ -56,6 +56,8 @@ export interface ClientSession {
   updatedAt: string;
   /** `external`: Kiro said the session no longer exists, so kiro-remote closed its record (a list shows it). */
   deletedReason?: "external";
+  /** Present, and `true`, only while the session is being deleted (a delete was accepted, it is not `deleted` yet). */
+  deleting?: true;
   /** Linked pull requests (present when the session is fetched by id). */
   links?: ClientLink[];
   /** Pull requests the session waits for (present when the session is fetched by id). */
@@ -149,6 +151,8 @@ export interface ClientEventsPage {
   events: ClientEvent[];
   nextCursor: number;
   turnStatus: string | null;
+  /** Present, and `true`, only while the session is being deleted. */
+  deleting?: true;
   /** Present when later events are stored but held back behind a missing one; poll again. */
   held?: true;
 }

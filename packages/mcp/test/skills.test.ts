@@ -167,6 +167,26 @@ describe("the skill's cleaning-up guidance", () => {
     expect(cleaning).toContain("Delete only sessions you launched");
   });
 
+  it("says that a delete answers at once and ends the running turn, that work under way may have reached GitHub, and what session_deleting means; no sentence says that a delete waits", () => {
+    const text = skill("SKILL.md");
+    const cleaning = text.slice(text.indexOf("## Cleaning up"));
+    expect(cleaning).toMatch(/answers `status: "deleting"` at once/);
+    expect(cleaning).toMatch(/does not wait for a turn/);
+    expect(cleaning).toMatch(/running is ended within about a minute/);
+    expect(cleaning).toMatch(/reached GitHub/);
+    expect(cleaning).toContain("`deleting: true`");
+    expect(cleaning).toMatch(/`session_deleting`: stop, do not retry/);
+    const cloud = skill("references/cloud-sessions.md");
+    expect(cloud).toContain("## A session that is being deleted");
+    expect(cloud).toMatch(/`session_deleting`: the session is being deleted/);
+    // What the old text said: a delete is asynchronous and queued behind the turn.
+    for (const file of ["SKILL.md", "references/cloud-sessions.md", "references/turn-loop.md"]) {
+      expect(skill(file), file).not.toMatch(
+        /behind (any|the) (running )?turn|asynchronous|waits for the turn/i,
+      );
+    }
+  });
+
   it("says a not-found session after a merge is expected, and who deletes it otherwise", () => {
     const text = skill("references/pull-requests.md");
     expect(text).toMatch(/`not found`\s+afterwards is expected/);

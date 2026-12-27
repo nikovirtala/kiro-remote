@@ -127,6 +127,8 @@ export interface WaitForEventsResult {
   text: string;
   nextCursor: number;
   turnStatus: string | null;
+  /** Present, and `true`, only while the session is being deleted. */
+  deleting?: true;
   pendingPermissionCount: number;
   eventsTruncated: boolean;
   /** Count of events dropped because of the {@link MAX_EVENTS} cap. */
@@ -187,6 +189,7 @@ export async function collectEvents(
     text,
     nextCursor,
     turnStatus: page.turnStatus,
+    ...(page.deleting ? { deleting: true as const } : {}),
     pendingPermissionCount,
     eventsTruncated,
     droppedEvents,

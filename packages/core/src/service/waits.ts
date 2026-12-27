@@ -28,7 +28,7 @@ import {
 import {
   effectMark,
   type IdempotentRun,
-  loadOwned,
+  loadOwnedForChange,
   type ServiceDeps,
   toWaitView,
 } from "./index.ts";
@@ -56,7 +56,7 @@ export async function waitForPullRequest(
     await askForCheck(deps, sessionId, written.pr, source);
     return { wait: written, created: true };
   }
-  const session = await loadOwned(deps, principal, sessionId);
+  const session = await loadOwnedForChange(deps, principal, sessionId);
   authorize(principal, "link", { createdBy: session.createdBy });
   const ref = parsePrRef(input);
   if (!ref) {
