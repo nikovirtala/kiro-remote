@@ -101,7 +101,9 @@ const placesOf = (view: FrameLocator) =>
     add("log", document.getElementById("log"));
     add("box", document.getElementById("compose-text"));
     for (const b of Array.from(document.querySelectorAll("button"))) {
-      if (!b.closest("#log")) {
+      // The pull requests stand below the footer and come when a read says so: pull-requests.test.ts
+      // holds what is above them still.
+      if (!b.closest("#log") && !b.closest("#prs")) {
         add(`button#${b.id}`, b);
       }
     }

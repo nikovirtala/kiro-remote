@@ -190,7 +190,7 @@ describe("what a call's answer or rejection is", () => {
         payload: { turn: { id: T2, status: "queued" } },
         text: "",
       }),
-    ).toEqual({ type: "answered", clickId: "c1", turnId: T2 });
+    ).toEqual({ type: "answered", clickId: "c1", turnId: T2, pr: null });
   });
 
   it("is an answer without a turn for a raw task handle, or for anything that names none (SV-55)", () => {
@@ -212,6 +212,7 @@ describe("what a call's answer or rejection is", () => {
         type: "answered",
         clickId: "c1",
         turnId: null,
+        pr: null,
       });
     }
   });

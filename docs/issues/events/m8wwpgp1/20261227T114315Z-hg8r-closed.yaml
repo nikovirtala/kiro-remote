@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVMZR6FEGN768N5Z64FHG8R
+subject: m8wwpgp1
+type: closed
+at: 2026-12-27T11:43:15Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "Tests for each of the four actions: packages/mcp/test/browser/pull-requests.test.ts has, for link, unlink, wait and stop, 'accepted by the call's answer', 'accepted by a read when the answer is lost', 'refused in plain words at the end of the part' and 'not confirmed: Try again sends the same key once, and Discard frees the others'; the rules are in test/view-actions-pulls.test.ts ('how each of the four ends', 'one click on pull requests at a time', and 'a record read decides an accepted click (sequences)'), and session-view.test.ts runs all four on the real server. Address and owner/repo#n count as the same: the rules compare by lower-case owner/repo#n (test/view-actions-pulls.test.ts 'a pull request given as an address and as owner/repo#n'), and the browser test links one spelling and finds the other already linked, both ways. Hidden when the GitHub feature is off: the card reads kiro_capabilities once, while on screen, when it opens a session, offers no pull request action unless server.github.enabled is true, and says in one line under the rows that GitHub wakes no session there ('says in one line under the list that nothing wakes the session', 'offers nothing when kiro_capabilities cannot be read'; src/view/views.test.ts for once only and not off screen). Screenshots wide and phone-sized: eleven states at 390 and 900 pixels in light and dark, and text at 200% at 390, on the branch session-views/2.4-screenshots and in pull request 94."
+data:
+  resolution: done

@@ -22,6 +22,7 @@ describe("the rules of an action stand alone", () => {
     expect(files.sort()).toEqual([
       "errors.ts",
       "index.ts",
+      "pr-words.ts",
       "pr.ts",
       "rules.ts",
       "text.ts",
@@ -35,7 +36,7 @@ describe("the rules of an action stand alone", () => {
       (m) => m[1] as string,
     );
     for (const s of specifiers) {
-      expect(s, `${file} imports ${s}`).toMatch(/^\.\/[a-z]+\.ts$/);
+      expect(s, `${file} imports ${s}`).toMatch(/^\.\/[a-z-]+\.ts$/);
     }
   });
 

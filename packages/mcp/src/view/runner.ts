@@ -22,6 +22,7 @@ import {
   type Click,
   createState,
   failureOf,
+  type GithubFeature,
   type Ignored,
   newIdempotencyKey,
   outcomeEvent,
@@ -91,6 +92,23 @@ export class ActionRunner {
     const clickId = this.fresh("click.");
     const key = newIdempotencyKey(this.opts.randomBytes());
     return this.apply({ type: "click", clickId, key, action: "send", text, now }, true);
+  }
+
+  /**
+   * The person chose Link, Unlink, Wait or Stop for this pull request, as an address or as
+   * `owner/repo#n`. Null when a call was made. Each click has a key of its own (SV-36), and the
+   * same button for the same pull request does nothing until its click has ended (SV-47).
+   */
+  pull(action: "link" | "unlink" | "wait" | "stop", pr: string): Ignored | null {
+    const now = this.opts.clock.now();
+    const clickId = this.fresh("click.");
+    const key = newIdempotencyKey(this.opts.randomBytes());
+    return this.apply({ type: "click", clickId, key, action, pr, now }, true);
+  }
+
+  /** What `kiro_capabilities` said about the GitHub feature. It is read once, by the page, for every session. */
+  github(feature: GithubFeature): void {
+    this.apply({ type: "github", feature }, false);
   }
 
   /** The person chose Try again: the same call with the same key and text. */
@@ -171,7 +189,16 @@ export class ActionRunner {
           failure: failureOf(thrown),
         }),
       )
-      .then((event) => this.apply(event.type === "failed" ? { ...event, attempt } : event, false));
+      .then((event) =>
+        this.apply(
+          event.type === "failed"
+            ? { ...event, attempt }
+            : event.type === "answered"
+              ? { ...event, now: this.opts.clock.now() }
+              : event,
+          false,
+        ),
+      );
   }
 
   /** Tell what became accepted since the last event: the one place it is known. */

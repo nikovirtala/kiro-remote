@@ -66,6 +66,7 @@ export const record = (over: Partial<SessionRecord> = {}): SessionRecord => ({
   updatedAt: "2026-12-25T10:00:00Z",
   links: [],
   waits: [],
+  closesOnMerge: false,
   ...over,
 });
 

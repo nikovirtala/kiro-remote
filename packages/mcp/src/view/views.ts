@@ -10,12 +10,13 @@
  * call a tool, and a function for each screen that draws a state.
  */
 
-import type { ActionsState, Click } from "./actions/index.ts";
+import type { ActionsState, Click, GithubFeature } from "./actions/index.ts";
 import { type CallTool, type Clock, Follower } from "./follower.ts";
 import type { ListState } from "./list.ts";
 import { ListFollower } from "./list-follower.ts";
 import { ActionRunner, type RunnerOptions } from "./runner.ts";
 import type { ViewState } from "./state.ts";
+import { decodeGithub } from "./wire.ts";
 
 export type Screen = "none" | "list" | "session";
 
@@ -46,6 +47,13 @@ export class Views {
    * come back to it, and a second one cannot be made for the same click.
    */
   private readonly runners = new Map<string, ActionRunner>();
+  /**
+   * Whether the deployment has the GitHub feature, from `kiro_capabilities`. It is read when the
+   * first session is shown, and not again unless that read failed and the person chooses Refresh:
+   * the feature does not change while a card lives. Until it is known pull requests are not offered.
+   */
+  private githubNow: GithubFeature = "unknown";
+  private githubReading = false;
 
   constructor(opts: ViewsOptions) {
     this.opts = opts;
@@ -136,6 +144,10 @@ export class Views {
 
   setOnScreen(onScreen: boolean): void {
     this.onScreen = onScreen;
+    // A card off screen makes no call (SV-18): the feature is asked for when it comes back.
+    if (onScreen && this.githubNow === "unknown" && this.screenNow === "session") {
+      void this.readGithub();
+    }
     this.list?.setOnScreen(onScreen);
     this.session?.setOnScreen(onScreen);
   }
@@ -155,6 +167,37 @@ export class Views {
       this.list?.refresh();
     } else if (this.screenNow === "session") {
       this.session?.refresh();
+      if (this.githubNow === "failed" && this.onScreen) {
+        void this.readGithub();
+      }
+    }
+  }
+
+  /** What `kiro_capabilities` said about the GitHub feature. */
+  get github(): GithubFeature {
+    return this.githubNow;
+  }
+
+  /** Ask `kiro_capabilities` whether the GitHub feature is deployed, and tell every session's runner. */
+  private async readGithub(): Promise<void> {
+    if (this.githubReading || !this.onScreen) {
+      return;
+    }
+    this.githubReading = true;
+    let feature: GithubFeature = "failed";
+    try {
+      const outcome = await this.opts.callTool("kiro_capabilities", {});
+      if (!outcome.isError) {
+        const said = decodeGithub(outcome.payload);
+        feature = said === "unknown" ? "failed" : said;
+      }
+    } catch {
+      // Not known: the card then offers nothing for pull requests, and says so.
+    }
+    this.githubReading = false;
+    this.githubNow = feature;
+    for (const runner of this.runners.values()) {
+      runner.github(feature);
     }
   }
 
@@ -181,14 +224,18 @@ export class Views {
         ...(this.opts.onAccepted ? { onAccepted: this.opts.onAccepted } : {}),
       });
       this.runners.set(sessionId, runner);
+      if (this.githubNow !== "unknown") {
+        runner.github(this.githubNow);
+      }
     }
     return runner;
   }
 
   private follow(sessionId: string, title: string | null): void {
+    const runner = this.runnerFor(sessionId);
     const session = new Follower({
       sessionId,
-      runner: this.runnerFor(sessionId),
+      runner,
       title,
       clock: this.opts.clock,
       callTool: this.opts.callTool,
@@ -202,5 +249,8 @@ export class Views {
     this.screenNow = "session";
     session.setOnScreen(this.onScreen);
     session.start();
+    if (this.githubNow === "unknown" && this.onScreen) {
+      void this.readGithub();
+    }
   }
 }

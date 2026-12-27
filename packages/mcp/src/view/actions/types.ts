@@ -130,6 +130,29 @@ export interface Click {
   /** The pull request as the server's record or answer spells it, for the note. */
   readonly ref: string | null;
   readonly clickedAt: number;
+  /**
+   * When the click became accepted, on the page's clock: the time of the read that showed its
+   * effect, or the time the answer came (the answer's event says so). Null before, and for an
+   * answer that did not say when. The card needs it to tell a wait that is over from one that a
+   * read has not shown yet.
+   */
+  readonly acceptedAt: number | null;
+  /**
+   * A click on a pull request that has nothing more to say: a record read after it was accepted
+   * showed its effect, two such reads in a row showed the opposite (the record decides), or a
+   * newer click on pull requests was made. Final. Always false for a follow-up and a delete.
+   */
+  readonly finished: boolean;
+  /**
+   * When a record read, sent after the click was accepted, first showed the opposite of its
+   * effect. The card reads once more before it believes it (a read may not see a write yet).
+   */
+  readonly doubtedAt: number | null;
+  /**
+   * An accepted wait that two record reads in a row did not list: the pull request had likely
+   * merged or closed already, which woke the session at once. Said until dismissed.
+   */
+  readonly notListed: boolean;
   /** When the latest attempt (the click or a retry) was sent. */
   readonly attemptAt: number;
   readonly attempts: number;
@@ -174,8 +197,17 @@ export interface SessionFacts {
   readonly at: number;
 }
 
+/**
+ * Whether the deployment has the GitHub feature, as `kiro_capabilities` said when the card opened.
+ * `unknown`: not read yet. `failed`: the read failed. Pull requests are offered only when `on`: a
+ * link on a deployment without it is accepted and wakes nothing, so a card that was not told
+ * must not say that it does.
+ */
+export type GithubFeature = "unknown" | "on" | "off" | "failed";
+
 export interface ActionsState {
   readonly sessionId: string;
+  readonly github: GithubFeature;
   /** Null until the first read says. Nothing is offered until then. */
   readonly session: SessionFacts | null;
   /** The pull requests of the latest record, compared keys. Null until a record is read. */
@@ -260,6 +292,7 @@ export type ClickEvent =
 
 export type ActionEvent =
   | ClickEvent
+  | { readonly type: "github"; readonly feature: GithubFeature }
   | { readonly type: "arm-delete" }
   | { readonly type: "disarm-delete" }
   | {
@@ -269,6 +302,8 @@ export type ActionEvent =
       readonly turnId?: string | null;
       /** The pull request as the answer's `link` or `wait` spells it. */
       readonly pr?: string | null;
+      /** When the answer came, on the page's clock. */
+      readonly now?: number;
     }
   | {
       readonly type: "failed";

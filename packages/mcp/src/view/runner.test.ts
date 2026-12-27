@@ -45,6 +45,7 @@ function build() {
 
 /** The first read: an idle session that takes a follow-up. */
 function opened(t: ReturnType<typeof build>, status = "idle"): void {
+  t.runner.github("on");
   t.runner.read({
     startedAt: t.clock.now(),
     activity: { session: { status, deleting: false }, turns: [], queue: { items: [] } },
@@ -329,5 +330,120 @@ describe("what a runner never does", () => {
       expect(t.runner.send("hello"), JSON.stringify(parts)).toBe("not-offered");
       expect(t.calls).toHaveLength(0);
     }
+  });
+});
+
+describe("a pull request that is linked, unlinked, waited for or stopped", () => {
+  it("makes one call for each of the four, with its tool, the pull request as it was read and a key of its own", async () => {
+    const t = build();
+    opened(t);
+    // The record has what an unlink and a stop need.
+    t.runner.read({
+      startedAt: t.clock.now(),
+      record: { links: [{ pr: "me/tool#1" }], waits: [{ pr: "me/tool#2" }] },
+    });
+    t.clock.t += 10;
+    for (const [action, pr] of [
+      ["link", "https://github.com/Me/Tool/pull/7"],
+      ["unlink", "me/tool#1"],
+      ["wait", "me/tool#8"],
+      ["stop", "me/tool#2"],
+    ] as const) {
+      expect(t.runner.pull(action, pr)).toBeNull();
+      // One click on pull requests at a time: the next waits for this one's answer.
+      t.calls.at(-1)?.answer(ok({}));
+      await settle();
+    }
+    expect(t.calls.map((c) => [c.tool, c.args.pr])).toEqual([
+      ["kiro_link_pull_request", "Me/Tool#7"],
+      ["kiro_unlink_pull_request", "me/tool#1"],
+      ["kiro_wait_for_pull_request", "me/tool#8"],
+      ["kiro_stop_waiting_for_pull_request", "me/tool#2"],
+    ]);
+    const keys = t.calls.map((c) => c.args.idempotencyKey);
+    expect(new Set(keys).size).toBe(4);
+    for (const call of t.calls) {
+      expect(call.args).toMatchObject({ sessionId: S1 });
+      expect(call.timeoutMs).toBe(CALL_TIMEOUT_MS);
+    }
+    expect(t.woken.filter((w) => w === "sent")).toHaveLength(4);
+  });
+
+  it("makes one call for a double click, in either spelling, and does nothing for text that is not a pull request", () => {
+    const t = build();
+    opened(t);
+    expect(t.runner.pull("link", "me/tool#7")).toBeNull();
+    expect(t.runner.pull("link", "me/tool#7")).toBe("busy");
+    expect(t.runner.pull("link", "https://github.com/me/tool/pull/7")).toBe("busy");
+    expect(t.runner.pull("link", "<b>x</b>")).toBe("bad-pr");
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it("takes the answer as an accepted action and says when, so that the card can tell a wait that is over", async () => {
+    const t = build();
+    opened(t);
+    t.runner.pull("wait", "me/tool#7");
+    t.clock.t += 40;
+    t.calls[0]?.answer(ok({ wait: { pr: "me/tool#7" } }));
+    await settle();
+    const click = t.runner.state.clicks[0];
+    expect(click).toMatchObject({
+      stage: "accepted",
+      by: "answer",
+      acceptedAt: t.clock.now(),
+      ref: "me/tool#7",
+    });
+    // Told once, with the pull request as the server names it, for the note (task 2.3).
+    expect(t.accepted).toHaveLength(1);
+    expect(t.accepted[0]?.ref).toBe("me/tool#7");
+    expect(t.woken).toEqual(["sent", "accepted"]);
+  });
+
+  it("is accepted by a read when the answer is lost, and a later rejection does not undo it (SV-55, SV-57)", async () => {
+    const t = build();
+    opened(t);
+    t.runner.pull("link", "me/tool#7");
+    t.runner.read({
+      startedAt: t.clock.now(),
+      record: { links: [{ pr: "me/tool#7" }], waits: [] },
+    });
+    expect(t.runner.state.clicks[0]).toMatchObject({ stage: "accepted", by: "read" });
+    t.calls[0]?.reject(new Error("The connection was lost"));
+    await settle();
+    expect(t.runner.state.clicks[0]?.stage).toBe("accepted");
+    expect(t.accepted).toHaveLength(1);
+  });
+
+  it("is refused with the server's words, and Try again after a lost answer sends the same key", async () => {
+    const t = build();
+    opened(t);
+    t.runner.pull("link", "me/tool#7");
+    t.calls[0]?.answer(error("pull request me/tool#7 is already linked to another session"));
+    await settle();
+    expect(t.runner.state.clicks[0]).toMatchObject({
+      stage: "refused",
+      reason: "linked-elsewhere",
+    });
+    expect(t.runner.pull("wait", "me/tool#8")).toBeNull();
+    t.calls[1]?.reject(new Error("The connection was lost"));
+    await settle();
+    const wait = t.runner.state.clicks[1] as Click;
+    expect(wait.stage).toBe("unconfirmed");
+    expect(t.runner.retry(wait.id)).toBeNull();
+    expect(t.calls[2]?.args.idempotencyKey).toBe(t.calls[1]?.args.idempotencyKey);
+  });
+
+  it("offers nothing before the deployment has said that it has the GitHub feature", () => {
+    const t = build();
+    t.runner.github("failed");
+    t.runner.read({
+      startedAt: t.clock.now(),
+      activity: { session: { status: "idle", deleting: false }, turns: [], queue: { items: [] } },
+    });
+    t.clock.t += 10;
+    expect(t.runner.pull("link", "me/tool#7")).toBe("not-offered");
+    expect(t.calls).toHaveLength(0);
+    t.runner.github("on");
+    expect(t.runner.pull("link", "me/tool#7")).toBeNull();
   });
 });

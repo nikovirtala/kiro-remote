@@ -70,7 +70,13 @@ export const toolUpdate = (turnId: string | null, id: string, status: string) =>
 export type World = ReturnType<typeof buildWorld>;
 
 /** A real service over memory, owned by `user-1`, with helpers to write a session's history. */
-export function buildWorld(opts: { now?: () => number } = {}) {
+export function buildWorld(
+  opts: {
+    now?: () => number;
+    /** The deployment has the GitHub feature (a queue for the GitHub consumer), with this auto-close setting. */
+    github?: { autoClose: "off" | "after_turn" };
+  } = {},
+) {
   const clock = opts.now ?? Date.now;
   const base = clock() - AGO_MS;
   const ddb = new MemoryDdb();
@@ -86,6 +92,12 @@ export function buildWorld(opts: { now?: () => number } = {}) {
     repo,
     queue: { enqueue: async () => {} },
     allowedRepos: ["*/*"],
+    ...(opts.github
+      ? {
+          githubQueue: { send: async () => {} },
+          githubAutoCloseOnMerge: opts.github.autoClose,
+        }
+      : {}),
   } as unknown as ServiceDeps;
   const client = new InProcessClient({ service, repo, kiroCliVersion: async () => "1.2.3" });
 

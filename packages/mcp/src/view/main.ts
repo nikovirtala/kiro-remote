@@ -12,6 +12,7 @@ import {
   applyHostStyleVariables,
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
+import { parsePr, pullForm } from "./actions/index.ts";
 import { rowTitle } from "./list.ts";
 import {
   clearSession,
@@ -28,6 +29,7 @@ import {
   setRefresh,
 } from "./render.ts";
 import { renderList, renderListReading } from "./render-list.ts";
+import { renderPullForm } from "./render-pulls.ts";
 import { Views } from "./views.ts";
 import { openingOf, outcomeOf, type ToolResultLike } from "./wire.ts";
 
@@ -309,7 +311,83 @@ async function main(): Promise<void> {
     renderCompose(refs, follower.state);
   });
 
-  refs.refresh.addEventListener("click", () => views.refresh());
+  // Pull requests. The field and its two buttons link and wait; the entries of the list unlink and
+  // stop; the entries above it say what became of a click and offer Try again, Discard and Dismiss.
+  // A button that is `aria-disabled` stays in the tab order, says why, and does nothing.
+  const pull = (action: "link" | "unlink" | "wait" | "stop", pr: string): boolean => {
+    const follower = views.follower;
+    if (!follower) {
+      return false;
+    }
+    const made = follower.pull(action, pr);
+    if (made && (action === "link" || action === "wait")) {
+      refs.pr.sent = follower.actions.clicks.at(-1)?.id ?? null;
+    }
+    renderPullForm(refs.pr, follower.state);
+    return made;
+  };
+  const isOff = (button: HTMLElement) => button.getAttribute("aria-disabled") === "true";
+  refs.pr.link.addEventListener("click", () => {
+    if (!isOff(refs.pr.link)) {
+      pull("link", refs.pr.field.value);
+    }
+  });
+  refs.pr.wait.addEventListener("click", () => {
+    if (!isOff(refs.pr.wait)) {
+      pull("wait", refs.pr.field.value);
+    }
+  });
+  refs.pr.field.addEventListener("input", () => {
+    const state = views.sessionState;
+    if (state) {
+      renderPullForm(refs.pr, state);
+    }
+  });
+  // When the person leaves the field with text that cannot be read, a screen reader hears so.
+  refs.pr.field.addEventListener("change", () => {
+    const state = views.sessionState;
+    if (state && refs.pr.field.value.trim() !== "" && parsePr(refs.pr.field.value) === null) {
+      refs.announce.textContent = "";
+      refs.announce.textContent = pullForm(state.actions, refs.pr.field.value).hint;
+    }
+  });
+  // A row's one button: Unlink or Stop waiting.
+  refs.pr.list.addEventListener("click", (e) => {
+    const button = (e.target as Element | null)?.closest<HTMLButtonElement>("button[data-act]");
+    const pr = button?.dataset.pr;
+    const act = button?.dataset.act;
+    if (!button || !pr || isOff(button) || (act !== "unlink" && act !== "stop")) {
+      return;
+    }
+    pull(act, pr);
+  });
+  // The place at the end: Try again, Discard and Dismiss of the one click on pull requests.
+  refs.pr.placeButtons.addEventListener("click", (e) => {
+    const button = (e.target as Element | null)?.closest<HTMLButtonElement>("button[data-act]");
+    const follower = views.follower;
+    const clickId = button?.dataset.click;
+    if (!button || !follower || !clickId || isOff(button)) {
+      return;
+    }
+    switch (button.dataset.act) {
+      case "retry":
+        follower.retry(clickId);
+        break;
+      case "discard":
+        follower.discard(clickId);
+        break;
+      case "dismiss":
+        follower.dismiss(clickId);
+        break;
+    }
+    renderPullForm(refs.pr, follower.state);
+  });
+
+  refs.refresh.addEventListener("click", () => {
+    // Rows whose pull request has left the record go now.
+    refs.pr.forget = true;
+    views.refresh();
+  });
   refs.more.addEventListener("click", () => views.loadMore());
   refs.list.addEventListener("click", (e) => {
     const button = (e.target as Element | null)?.closest<HTMLElement>("button.srow");

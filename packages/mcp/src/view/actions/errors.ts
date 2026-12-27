@@ -125,6 +125,22 @@ function turnIdOf(payload: unknown): string | null {
 }
 
 /**
+ * The pull request that `kiro_link_pull_request` (`{ link: { pr } }`) or `kiro_wait_for_pull_request`
+ * (`{ wait: { pr } }`) answered with, as the server's record spells it. Null when the answer has
+ * none: the other tools, and a raw task handle.
+ */
+function prOf(payload: unknown): string | null {
+  const body = payload as { link?: unknown; wait?: unknown } | null | undefined;
+  for (const part of [body?.link, body?.wait]) {
+    const pr = (part as { pr?: unknown } | null | undefined)?.pr;
+    if (typeof pr === "string" && pr !== "") {
+      return pr;
+    }
+  }
+  return null;
+}
+
+/**
  * The event for a call that was answered. An error result is a failure. Any other result is an
  * answer (SV-55): a raw task handle, which a host that declares Tasks gives for a tool that
  * answers with a task, is one too, and has no turn in it. The turn then comes from a read.
@@ -133,5 +149,10 @@ export function outcomeEvent(clickId: string, outcome: CallOutcome): ActionEvent
   if (outcome.isError) {
     return { type: "failed", clickId, failure: { kind: "tool-error", text: outcome.text } };
   }
-  return { type: "answered", clickId, turnId: turnIdOf(outcome.payload) };
+  return {
+    type: "answered",
+    clickId,
+    turnId: turnIdOf(outcome.payload),
+    pr: prOf(outcome.payload),
+  };
 }

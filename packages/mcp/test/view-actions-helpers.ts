@@ -95,8 +95,12 @@ export class Card {
   readonly results: StepResult[] = [];
   private n = 0;
 
-  constructor(sessionId: string = S1) {
+  /** A card of a deployment with the GitHub feature, as `kiro_capabilities` said; `github` says otherwise. */
+  constructor(sessionId: string = S1, github: "on" | "off" | "failed" | "unknown" = "on") {
     this.state = createState(sessionId);
+    if (github !== "unknown") {
+      this.send({ type: "github", feature: github });
+    }
   }
 
   /** Move the clock. */
@@ -143,8 +147,9 @@ export class Card {
     return this.click("delete");
   }
 
+  /** The call answered, now: the runner stamps an answer with its clock. */
   answer(clickId: string, turnId?: string | null, pr?: string | null): StepResult {
-    return this.send({ type: "answered", clickId, turnId, pr });
+    return this.send({ type: "answered", clickId, turnId, pr, now: this.now });
   }
 
   fail(clickId: string, failure: CallFailure, attempt?: number): StepResult {

@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVM2ZT5FQX5X6DC8AS0SZGD
+subject: jb07bnjw
+type: opened
+at: 2026-12-27T11:27:32Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: kiro_get_session reads links and waits with eventually consistent reads, so a read right after a link or an unlink may not show it
+  template: task
+  template_version: 1
