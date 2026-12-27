@@ -8,6 +8,12 @@
  * "Task not found" like any unknown id. A tool's delete does not wait for a turn: the session is
  * marked as being deleted when the tool answers, and the running turn is ended within about a
  * minute. The task is working until the session reads deleted, and then completed.
+ *
+ * A delete that Kiro does not confirm is tried again by the bridge for 24 hours (ADR 25z69sk5), and
+ * the task stays working with the same words all that time: the caller did nothing wrong and has
+ * nothing to do. It completes when the session reads `deleted`. When that is `unconfirmed`, Kiro
+ * never said that the session is gone, so the task completes with `unconfirmed: true` and a
+ * message that sends the person to Kiro Web. A task is read for as long as `DELETE_TASK_TTL_MS`.
  */
 
 import type {
@@ -31,6 +37,10 @@ export interface DeleteTaskStoreDeps {
 
 /** What a delete task says while the session is not deleted yet: the mark is written when the tool answers. */
 export const DELETING_MESSAGE = "The session is being deleted.";
+
+/** What a delete task says when its session was closed without Kiro's confirmation. */
+export const DELETE_UNCONFIRMED_MESSAGE =
+  "The session is deleted here, but Kiro did not confirm it. It may still exist: look for it in Kiro Web.";
 
 /** The later of two ISO times, so a task never says it changed before it was created. */
 const later = (a: string, b: string): string => (b > a ? b : a);
@@ -115,10 +125,16 @@ export function taskForDelete(ref: DeleteTaskRef, state: ClientSessionState): De
       statusMessage: DELETING_MESSAGE,
     } as DetailedTaskV2;
   }
-  const structuredContent = { sessionId: ref.sessionId, status: "deleted" as const };
+  const unconfirmed = state.deletedReason === "unconfirmed";
+  const structuredContent = {
+    sessionId: ref.sessionId,
+    status: "deleted" as const,
+    ...(unconfirmed ? { unconfirmed: true as const } : {}),
+  };
   return {
     ...base,
     status: "completed",
+    ...(unconfirmed ? { statusMessage: DELETE_UNCONFIRMED_MESSAGE } : {}),
     result: {
       resultType: "complete",
       // A tool result's text block is the JSON of its structuredContent.

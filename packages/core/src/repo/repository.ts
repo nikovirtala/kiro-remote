@@ -130,6 +130,21 @@ export interface IdleSessionRef {
   updatedAt: string;
 }
 
+/** A session whose delete was accepted long ago and is not `deleted`: the reconcile sends the delete again. */
+export interface MarkedSessionRef {
+  id: string;
+  createdBy: string;
+  deleteRequestedAt: string;
+}
+
+/** What one scan of the table gives the scheduled reconcile ({@link Repository.listSessionsToReconcile}). */
+export interface ReconcileScan {
+  /** The idle sessions with a Kiro session to ask about, least recently updated first, at most the limit. */
+  idle: IdleSessionRef[];
+  /** Every marked session that is not `deleted` and whose mark is older than the cut-off, whatever its status. */
+  lostDeletes: MarkedSessionRef[];
+}
+
 /** The idempotency key a call holds: what a write needs to record its effect on the reservation. */
 export interface IdempotencyHold {
   sub: string;
@@ -879,36 +894,60 @@ export class Repository {
   }
 
   /**
-   * The idle sessions that have a Kiro session to ask about, across accounts, least recently updated
-   * first (at most `limit`). Read by the scheduled reconcile with one paged Scan of the table that
-   * keeps only session META items (there is no index of sessions by status). The filter runs in
-   * DynamoDB, so what comes back is small; the Scan still reads the table, which is why it runs
-   * every few hours and not more often.
+   * What the scheduled reconcile works on, from one paged Scan of the table that keeps only session
+   * META items (there is no index of sessions by status). The filter runs in DynamoDB, so what
+   * comes back is small; the Scan still reads the table, which is why it runs every few hours and
+   * not more often. It reads the same pages for both lists: the second list adds no read.
+   *
+   *  - `idle`: the idle sessions that have a Kiro session to ask about, across accounts, least
+   *    recently updated first (at most `limit`).
+   *  - `lostDeletes`: every session that is not `deleted` and whose `deleteRequestedAt` is before
+   *    `markedBefore` (an ISO time), whatever its status and outside `limit` (DL-21, design 5.1):
+   *    its delete command was lost, since a delete is tried for less time than that (5.5). Such a
+   *    session is not in `idle`: the delete takes it, and a `session/load` of it would ask Kiro
+   *    for a session that is on its way out.
    */
-  async listIdleSessionsToReconcile(limit: number): Promise<IdleSessionRef[]> {
-    const found: IdleSessionRef[] = [];
+  async listSessionsToReconcile(limit: number, markedBefore: string): Promise<ReconcileScan> {
+    const idle: IdleSessionRef[] = [];
+    const lostDeletes: MarkedSessionRef[] = [];
     let start: Record<string, unknown> | undefined;
     do {
       const res = await this.ddb.send(
         new ScanCommand({
           TableName: this.table,
-          FilterExpression: "SK = :meta AND #status = :idle AND attribute_exists(kiroSessionId)",
+          FilterExpression:
+            "SK = :meta AND ((#status = :idle AND attribute_exists(kiroSessionId)) OR " +
+            "(#status <> :deleted AND deleteRequestedAt < :before))",
           ExpressionAttributeNames: { "#status": "status" },
-          ExpressionAttributeValues: { ":meta": META_SK, ":idle": "idle" },
-          ProjectionExpression: "id, createdBy, #status, kiroSessionId, updatedAt, SK",
+          ExpressionAttributeValues: {
+            ":meta": META_SK,
+            ":idle": "idle",
+            ":deleted": "deleted",
+            ":before": markedBefore,
+          },
+          ProjectionExpression:
+            "id, createdBy, #status, kiroSessionId, updatedAt, deleteRequestedAt, SK",
           ExclusiveStartKey: start,
         }),
       );
       for (const raw of res.Items ?? []) {
         const item = raw as Partial<SessionMetaItem>;
         if (
-          item.SK === META_SK &&
-          item.status === "idle" &&
-          typeof item.id === "string" &&
-          typeof item.createdBy === "string" &&
-          typeof item.kiroSessionId === "string"
+          item.SK !== META_SK ||
+          typeof item.id !== "string" ||
+          typeof item.createdBy !== "string" ||
+          item.status === "deleted"
         ) {
-          found.push({
+          continue;
+        }
+        if (typeof item.deleteRequestedAt === "string" && item.deleteRequestedAt < markedBefore) {
+          lostDeletes.push({
+            id: item.id,
+            createdBy: item.createdBy,
+            deleteRequestedAt: item.deleteRequestedAt,
+          });
+        } else if (item.status === "idle" && typeof item.kiroSessionId === "string") {
+          idle.push({
             id: item.id,
             createdBy: item.createdBy,
             kiroSessionId: item.kiroSessionId,
@@ -918,8 +957,11 @@ export class Repository {
       }
       start = res.LastEvaluatedKey;
     } while (start);
-    found.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.id.localeCompare(b.id));
-    return found.slice(0, limit);
+    idle.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.id.localeCompare(b.id));
+    lostDeletes.sort(
+      (a, b) => a.deleteRequestedAt.localeCompare(b.deleteRequestedAt) || a.id.localeCompare(b.id),
+    );
+    return { idle: idle.slice(0, limit), lostDeletes };
   }
 
   /** List a user's sessions via GSI1, newest first. */

@@ -189,6 +189,14 @@ not reported: the delete is accepted, and the bridge fails what is still open.
   its answer, the prompt failed with `session_deleted`, and is not refused.
 - **The session counts toward the limit** of 10 active sessions until it is `deleted`, and the
   **429** message counts it (`cloud session limit reached (10/10)`).
+- **It is `deleted` when Kiro has said so.** When Kiro does not answer, the bridge tries again for 24
+  hours, and the session stays as above, with `deleting: true`. Then the record is closed as
+  `unconfirmed`: `GET /v1/sessions` lists it with `status: "deleted"` and
+  `deletedReason: "unconfirmed"`, `GET /v1/sessions/{id}/state` carries the same field, and
+  `GET /v1/sessions/{id}` answers **404** with the detail `session not found: <id> (its delete was not
+  confirmed by Kiro: look for the session in Kiro Web, it may still be there)` to its owner. The
+  Kiro session may live on and hold a slot there. A retry of the `DELETE` with its `Idempotency-Key`
+  answers success for such a session ([the MCP guide](./mcp.md#deleting-a-session)).
 
 ```text
 DELETE /v1/sessions/01JABC          Idempotency-Key: k-1

@@ -994,6 +994,9 @@ export class KiroRemote extends Construct {
     // starts the engine with a dummy key and writes CONFIG#CAPS.
     this.table.grantReadWriteData(this.consumerFn);
     this.bucket.grantReadWrite(this.consumerFn);
+    // `grantConsumeMessages` carries `sqs:ChangeMessageVisibility` on this queue, which the consumer
+    // uses to set the wait before a delete that Kiro did not confirm is delivered again (design
+    // 5.5). A test pins that it is granted to this role and this queue alone (construct.test.ts).
     this.commandQueue.grantConsumeMessages(this.consumerFn);
     this.commandQueue.grantSendMessages(this.consumerFn);
     this.consumerFn.addToRolePolicy(readKiroKeys());

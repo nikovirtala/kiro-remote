@@ -114,6 +114,44 @@ describe("a session kiro-remote closed because Kiro no longer has it", () => {
   });
 });
 
+describe("a session whose delete Kiro never confirmed", () => {
+  const get = (h: ReturnType<typeof buildHarness>, path: string, sub = "user-1") =>
+    route(h.ctx, {
+      ...req({ method: "GET", path }),
+      headers: authHeader(mintToken({ sub })),
+    });
+
+  test("GET /v1/sessions/{id} is 404 and tells its owner to look in Kiro Web, and nobody else anything", async () => {
+    const h = buildHarness();
+    h.seedSession({ id: "S1", status: "deleted", deletedReason: "unconfirmed" });
+    const res = await get(h, "/v1/sessions/S1");
+    expect(res.status).toBe(404);
+    expect(JSON.parse(res.body).detail).toContain("look for the session in Kiro Web");
+    expect(JSON.parse(res.body).detail).not.toContain("outside kiro-remote");
+    expect(JSON.parse((await get(h, "/v1/sessions/S1", "user-2")).body).detail).toBe(
+      "session not found: S1",
+    );
+  });
+
+  test("GET /v1/sessions lists it as deleted with deletedReason unconfirmed, and /state says so", async () => {
+    const h = buildHarness();
+    h.seedSession({ id: "S1", status: "deleted", deletedReason: "unconfirmed" });
+    h.seedSession({ id: "S2", status: "deleted" });
+    const list = JSON.parse((await get(h, "/v1/sessions")).body).sessions as Array<{
+      id: string;
+      deletedReason?: string;
+    }>;
+    expect(list.find((s) => s.id === "S1")?.deletedReason).toBe("unconfirmed");
+    expect(JSON.parse((await get(h, "/v1/sessions/S1/state")).body)).toMatchObject({
+      status: "deleted",
+      deletedReason: "unconfirmed",
+    });
+    expect(JSON.parse((await get(h, "/v1/sessions/S2/state")).body)).not.toHaveProperty(
+      "deletedReason",
+    );
+  });
+});
+
 describe("GET /v1/models", () => {
   test("reads the MODELS row from DynamoDB", async () => {
     const h = buildHarness();

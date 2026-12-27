@@ -7,10 +7,17 @@
 import { resultFromTaskOutcome, withTasks } from "@modelcontextprotocol/ext-tasks/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { MAX_CLOUD_SESSIONS } from "@nikovirtala/kiro-remote-core";
+import {
+  DELETE_RESEND_AFTER_MS,
+  DELETE_RETRY_WINDOW_MS,
+  DELETE_TASK_TTL_MS,
+  MAX_CLOUD_SESSIONS,
+  RECONCILE_INTERVAL_HOURS,
+} from "@nikovirtala/kiro-remote-core";
 import { describe, expect, it, vi } from "vitest";
 import { createHttpTransportHandler } from "../src/http-transport.ts";
 import { callTool, createMcpServerFactory } from "../src/server.ts";
+import { DELETING_MESSAGE } from "../src/tasks/delete-store.ts";
 import { DeleteTaskStore, TASK_KIND_DEFAULTS } from "../src/tasks/index.ts";
 import {
   buildInProcess,
@@ -67,6 +74,55 @@ describe("kiro_delete_session over /mcp", () => {
       content: [{ type: "text", text: JSON.stringify({ sessionId: SESSION, status: "deleted" }) }],
       structuredContent: { sessionId: SESSION, status: "deleted" },
     });
+    await session.close();
+  });
+
+  it("completes with unconfirmed: true, and says to look in Kiro Web, when Kiro never confirmed it", async () => {
+    const h = harness("running");
+    const handler = createHttpTransportHandler({ client: h.client, tasks: TASKS });
+    const session = withTasks(httpPort(handler, P));
+    const execution = await session.callTool("kiro_delete_session", { sessionId: SESSION });
+    if (execution.kind !== "task") throw new Error("expected a task");
+
+    // What the bridge writes when it closes the record without Kiro's answer.
+    const key = `SESSION#${SESSION}\u0000META`;
+    h.ddb.put({
+      ...(h.ddb.items.get(key) as Record<string, unknown>),
+      status: "deleted",
+      activeTurnId: null,
+      deletedReason: "unconfirmed",
+      updatedAt: "2026-11-30T22:00:00.000Z",
+    });
+    const { outcome } = await execution.settle();
+
+    expect(outcome.status).toBe("completed");
+    expect(resultFromTaskOutcome(outcome)).toMatchObject({
+      structuredContent: { sessionId: SESSION, status: "deleted", unconfirmed: true },
+    });
+    expect(await session.task(execution.handle.taskId).snapshot()).toMatchObject({
+      status: "completed",
+      statusMessage: expect.stringContaining("Kiro Web"),
+    });
+    await session.close();
+  });
+
+  it("a session Kiro confirmed completes with no unconfirmed field and no message", async () => {
+    const h = harness();
+    const handler = createHttpTransportHandler({ client: h.client, tasks: TASKS });
+    const session = withTasks(httpPort(handler, P));
+    const execution = await session.callTool("kiro_delete_session", { sessionId: SESSION });
+    if (execution.kind !== "task") throw new Error("expected a task");
+    markDeleted(h);
+
+    const { outcome } = await execution.settle();
+
+    expect(resultFromTaskOutcome(outcome)).toMatchObject({
+      structuredContent: { sessionId: SESSION, status: "deleted" },
+    });
+    expect(JSON.stringify(resultFromTaskOutcome(outcome))).not.toContain("unconfirmed");
+    expect(await session.task(execution.handle.taskId).snapshot()).not.toHaveProperty(
+      "statusMessage",
+    );
     await session.close();
   });
 
@@ -204,6 +260,45 @@ describe("the delete store", () => {
     await expect(
       store.create({ ttlMs: 60_000, context: { kind: "delete", sessionId: SESSION } }),
     ).rejects.toThrow(/cannot be read/);
+  });
+
+  it("a delete that Kiro does not confirm is a working task for the whole time it is tried, and then not found", async () => {
+    const h = harness("running");
+    let now = 1_000;
+    const store = new DeleteTaskStore({ client: h.client, principal: () => P, now: () => now });
+    const handle = await store.create({
+      ttlMs: TASK_KIND_DEFAULTS.delete.ttlMs,
+      context: { kind: "delete", sessionId: SESSION },
+    });
+    const HOUR = 60 * 60 * 1000;
+
+    // The bridge tries for 24 hours from the mark, and the attempt after that closes the record: up
+    // to 15 minutes later. The reconcile sends a command that was lost 25 hours after the mark, at
+    // its next run (every 6 hours). The task says the same words, "working", through all of it.
+    for (const hours of [
+      0.5,
+      1,
+      12,
+      23,
+      24.25,
+      DELETE_RESEND_AFTER_MS / HOUR + RECONCILE_INTERVAL_HOURS,
+    ]) {
+      now = 1_000 + hours * HOUR;
+      expect(await store.get(handle.taskId), `after ${hours} hours`).toMatchObject({
+        status: "working",
+        statusMessage: DELETING_MESSAGE,
+      });
+    }
+    expect(TASK_KIND_DEFAULTS.delete.ttlMs).toBe(DELETE_TASK_TTL_MS);
+    expect(TASK_KIND_DEFAULTS.delete.ttlMs).toBeGreaterThan(
+      DELETE_RETRY_WINDOW_MS + 15 * 60 * 1000,
+    );
+    expect(TASK_KIND_DEFAULTS.delete.ttlMs).toBeGreaterThan(
+      DELETE_RESEND_AFTER_MS + RECONCILE_INTERVAL_HOURS * HOUR,
+    );
+    // Then the task is gone, like any task past its TTL.
+    now = 1_000 + DELETE_TASK_TTL_MS + 1;
+    expect(await store.get(handle.taskId)).toBeUndefined();
   });
 
   it("a task past its TTL is not found", async () => {

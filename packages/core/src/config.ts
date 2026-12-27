@@ -161,6 +161,39 @@ export const RECONCILE_INTERVAL_HOURS = 6;
  */
 export const RECONCILE_MAX_SESSIONS = 200;
 
+/**
+ * How long a delete that Kiro does not confirm is tried again, from the mark (`deleteRequestedAt`).
+ * An attempt that fails later than this closes the record as `unconfirmed` (DL-19, ADR 25z69sk5). It
+ * has to stay well under the command queue's retention of 4 days, which drops a command, and under
+ * {@link DELETE_RESEND_AFTER_MS}.
+ */
+export const DELETE_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How old the mark of a session that is not `deleted` has to be before the scheduled reconcile
+ * sends its delete again (DL-21): an hour more than {@link DELETE_RETRY_WINDOW_MS}, so a delete
+ * that is still being tried is never sent a second time. The command it sends gets one attempt.
+ */
+export const DELETE_RESEND_AFTER_MS = 25 * 60 * 60 * 1000;
+
+/** The shortest wait before the next attempt of a delete that Kiro did not confirm (DL-27). */
+export const DELETE_RETRY_MIN_WAIT_MS = 30 * 1000;
+
+/**
+ * The longest wait before the next attempt, and what the command queue's visibility timeout is
+ * anyway: a failed command comes back after this when nothing sets a shorter wait (DL-27).
+ */
+export const DELETE_RETRY_MAX_WAIT_MS = 15 * 60 * 1000;
+
+/**
+ * How long the task of a delete stays readable: a delete is tried again for
+ * {@link DELETE_RETRY_WINDOW_MS}, and the record is closed by the attempt after that (at most 15
+ * minutes later, plus the three calls of up to a minute that an attempt takes). A command that was
+ * lost altogether is sent again by the reconcile, at {@link DELETE_RESEND_AFTER_MS} plus up to
+ * {@link RECONCILE_INTERVAL_HOURS} hours. 32 hours covers both with an hour to spare.
+ */
+export const DELETE_TASK_TTL_MS = 32 * 60 * 60 * 1000;
+
 /** The most pull requests (and base branches) one sweep run reads. What is left waits for the next run. */
 export const SWEEP_MAX_PR_READS = 100;
 

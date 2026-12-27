@@ -733,6 +733,33 @@ describe("KiroRemote Lambda bridge", () => {
     ]);
   });
 
+  test("only the consumer may change a message's visibility, and only on the command queue", () => {
+    // A delete that Kiro did not confirm is tried again after a wait that the consumer sets as the
+    // visibility timeout of its own message (docs/design/delete-during-a-turn.md 5.5, ADR 25z69sk5).
+    // The permission is `sqs:ChangeMessageVisibility` on the command queue, in the consumer's role,
+    // and nowhere else: not on the GitHub queue, not for the API, the catch-up or any other function.
+    const granted: Array<{ role: string | undefined; resource: unknown }> = [];
+    for (const policy of Object.values(t.findResources("AWS::IAM::Policy"))) {
+      const props = policy.Properties as {
+        PolicyDocument: { Statement: Array<{ Action?: string | string[]; Resource?: unknown }> };
+        Roles?: Array<{ Ref?: string }>;
+      };
+      for (const stmt of props.PolicyDocument.Statement) {
+        const actions = ([] as string[]).concat(stmt.Action ?? []);
+        if (
+          actions.some((a) => a === "sqs:ChangeMessageVisibility" || a === "sqs:*" || a === "*")
+        ) {
+          granted.push({ role: props.Roles?.[0]?.Ref, resource: stmt.Resource });
+        }
+      }
+    }
+    expect(granted).toHaveLength(1);
+    expect(granted[0]?.role).toContain("BridgeConsumerFn");
+    expect(granted[0]?.resource).toEqual({
+      "Fn::GetAtt": [expect.stringContaining("CommandQueue"), "Arn"],
+    });
+  });
+
   test("grants the consumer scoped data-plane access to its own table/bucket/queues/secret", () => {
     // Find the consumer role (the function with the 15-minute timeout) and
     // collect the service prefixes it is granted: DynamoDB, S3, SQS,

@@ -1,0 +1,23 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAWA95W7A463WW3MQ5H6W3FH
+subject: 4v8fxyc0
+type: closed
+at: 2026-12-27T17:55:24Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: |-
+  Each condition, in this change (branch delete-during-a-turn/2.2-until-confirmed):
+  - The hour in which Kiro is down is a test with a clock: packages/bridge/test/delete-until-confirmed.test.ts, 'the hour in which Kiro is down', on the in-memory fake and on the AWS Emulator. Nine failed attempts at 12:02:07, 12:02:40, 12:03:23, 12:04:49, 12:07:41, 12:13:25, 12:24:53, 12:39:56 and 12:54:59 (the design's list within half a minute), each followed by the wait set on the message (the age of the mark held between 30 s and 15 min), the one at 13:10:02 confirms, the turn and the queued prompt end once at the first attempt, a prompt is refused by the repository's write meanwhile, and Kiro is asked initialize, session/delete, session/load in each failed attempt.
+  - Confirmed by session/load after a failed call (and not by one that fails or finds the session); closed at once without a Kiro id or with a login that has no usable key (unconfirmed, Kiro not asked); unconfirmed for an attempt that fails after 24 hours: tests at 23 hours, exactly 24 hours (not closed), 24 hours and a millisecond and 25 hours (closed).
+  - A failed read of the key is tried again and closes nothing before 24 hours (test for 10 minutes, 23 hours, then 24 hours and a millisecond); packages/bridge/test/kiro-keys.test.ts follows.
+  - A retry of a delete with its key answers success for unconfirmed and not for external (packages/core/test/delete-unconfirmed.test.ts); the not-found text says to look in Kiro Web, in core, the REST route and the state read the delete task uses; the delete task completes with unconfirmed: true and a message, and its TTL is 32 hours instead of 1.
+  - The visibility timeout is set on the emulator: packages/bridge/test/delete-visibility-emulator.test.ts (a FIFO queue, the consumer, a Kiro that is down: delivered again after the 30 s the consumer set and not after the queue's 300 s) and packages/bridge/test/esm-visibility/run.sh (a Lambda event source mapping); a failing call to set it, or a record with no receipt handle, leaves the 15 minutes and counts DeleteRetryWaitNotSet. sqs:ChangeMessageVisibility on the command queue, in the consumer's role only, is pinned in packages/cdk/src/construct.test.ts.
+  - Metrics and log lines are in docs/deploy.md with what to do when one is not zero. Left out: the skill and the tool description (issue tzdn7fh4).
+data:
+  resolution: done

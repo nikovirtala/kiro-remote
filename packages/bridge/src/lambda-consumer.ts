@@ -17,7 +17,10 @@
  *  - launch: `initialize` + cloud-sandbox `session/new`, then the first turn.
  *  - prompt: remote `session/load` (its replay is history and is not
  *    recorded), then `session/prompt`.
- *  - delete: remote `session/delete` (best-effort), then mark the row deleted.
+ *  - delete: remote `session/delete`, then mark the row deleted only when Kiro has confirmed it (a
+ *    `session/delete` that succeeds, or a `session/load` that says the session does not exist); until
+ *    then it is tried again, and after 24 hours or for a login with no usable key the row is closed as
+ *    `unconfirmed`.
  * Each turn's live updates are normalized, coalesced and appended to the event
  * log. The session META is re-read at the start of every command, because
  * another container (or a catch-up) may have moved the session on.
@@ -132,6 +135,10 @@ import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import {
   type Command,
   type CommandQueue,
+  DELETE_RESEND_AFTER_MS,
+  DELETE_RETRY_MAX_WAIT_MS,
+  DELETE_RETRY_MIN_WAIT_MS,
+  DELETE_RETRY_WINDOW_MS,
   type EventItem,
   type FeedSource,
   failOpenQueuedPrompts,
@@ -186,6 +193,7 @@ import { type MetricSink, Metrics, powertoolsMetricSink } from "./metrics.ts";
 import { TurnSettler } from "./settle.ts";
 import { traced } from "./tracer.ts";
 import type { SpawnFn } from "./transport.ts";
+import { type MessageVisibility, SqsMessageVisibility } from "./visibility.ts";
 
 /**
  * Detach from a running turn when less than this much invocation time is left.
@@ -274,6 +282,44 @@ export interface LambdaContext {
 /** An SQS handler: a batch in, the partial-failure report out. */
 export type SQSHandler = (event: SQSEvent, context?: LambdaContext) => Promise<SQSBatchResponse>;
 
+/**
+ * A delete that Kiro did not confirm and that is tried again (design 5.5, ADR 25z69sk5): the command
+ * fails, and the queue delivers it again after `waitMs`. Thrown by the delete, caught by
+ * {@link LambdaConsumer}'s handling of a record, which sets that wait as the message's visibility
+ * timeout before it reports the failure.
+ */
+export class DeleteNotConfirmedError extends Error {
+  readonly waitMs: number;
+  constructor(sessionId: string, waitMs: number) {
+    super(
+      `the delete of session ${sessionId} is not confirmed by Kiro; tried again in ${waitMs} ms`,
+    );
+    this.name = "DeleteNotConfirmedError";
+    this.waitMs = waitMs;
+  }
+}
+
+/**
+ * The wait before the next attempt of a delete that Kiro did not confirm: as long as the delete has
+ * waited already (the age of the mark), at least {@link DELETE_RETRY_MIN_WAIT_MS} and at most
+ * {@link DELETE_RETRY_MAX_WAIT_MS}. The waits double, 30 seconds, 1, 2, 4 and 8 minutes, then every
+ * 15 minutes, and no counter is stored (DL-27).
+ */
+export function deleteRetryWaitMs(markAgeMs: number): number {
+  return Math.min(DELETE_RETRY_MAX_WAIT_MS, Math.max(DELETE_RETRY_MIN_WAIT_MS, markAgeMs));
+}
+
+/**
+ * How long ago the session's delete was accepted, in milliseconds, or null when that is not known:
+ * the session has no mark (its write failed) or the mark is not a time. A clock that is behind the
+ * mark's gives 0 and not a negative age.
+ */
+function markAgeOf(item: SessionMetaItem | null, nowMs: number): number | null {
+  const at =
+    item?.deleteRequestedAt === undefined ? Number.NaN : Date.parse(item.deleteRequestedAt);
+  return Number.isFinite(at) ? Math.max(0, nowMs - at) : null;
+}
+
 /** Per-invocation options. */
 export interface HandleOptions {
   /** Remaining invocation time; without it a turn never detaches. */
@@ -319,6 +365,8 @@ export interface ConsumerDeps {
   /** Wake plumbing; defaults are built from the queue URLs in the config. */
   commandQueue?: CommandQueue;
   githubQueue?: GithubQueue;
+  /** Sets the visibility timeout of the command being handled (default: SQS, for the command queue). */
+  visibility?: MessageVisibility;
   /** Detach margin (default: env `DETACH_MARGIN_MS`, else {@link DETACH_MARGIN_MS}). */
   detachMarginMs?: number;
   /** The timers of a turn's race (default: the real ones). */
@@ -381,6 +429,7 @@ export class LambdaConsumer {
   private readonly scheduler: CatchUpScheduler | undefined;
   private readonly settler: TurnSettler;
   private readonly commandQueue: CommandQueue | undefined;
+  private readonly visibility: MessageVisibility | undefined;
   private readonly kiroKeys: KiroKeys;
   private readonly env: NodeJS.ProcessEnv;
   private readonly spawnFn?: SpawnFn;
@@ -403,6 +452,7 @@ export class LambdaConsumer {
     scheduler: CatchUpScheduler | undefined;
     settler: TurnSettler;
     commandQueue: CommandQueue | undefined;
+    visibility: MessageVisibility | undefined;
     kiroKeys: KiroKeys;
     env: NodeJS.ProcessEnv;
     spawnFn?: SpawnFn;
@@ -419,6 +469,7 @@ export class LambdaConsumer {
     this.scheduler = args.scheduler;
     this.settler = args.settler;
     this.commandQueue = args.commandQueue;
+    this.visibility = args.visibility;
     this.kiroKeys = args.kiroKeys;
     this.env = args.env;
     if (args.spawnFn) {
@@ -485,6 +536,12 @@ export class LambdaConsumer {
         ? new SqsCommandQueue({ sqs, queueUrl: deps.config.commandQueueUrl })
         : undefined);
 
+    const visibility =
+      deps.visibility ??
+      (deps.config.commandQueueUrl
+        ? new SqsMessageVisibility({ sqs, queueUrl: deps.config.commandQueueUrl })
+        : undefined);
+
     const kiroToLocal = new Map<string, string>();
     const cloud = new CloudSession({ repo, logger, metrics, now });
     const settler = new TurnSettler({
@@ -506,6 +563,7 @@ export class LambdaConsumer {
       scheduler,
       settler,
       commandQueue,
+      visibility,
       kiroKeys,
       env,
       ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
@@ -675,6 +733,12 @@ export class LambdaConsumer {
         }
         return false;
       }
+      if (err instanceof DeleteNotConfirmedError) {
+        // Expected while Kiro does not answer: not an error line. The wait is set before the failure
+        // is reported, so the command comes back then and not after the queue's 15 minutes.
+        await this.setRetryWait(record, command.sessionId, err.waitMs);
+        return true;
+      }
       this.logger.error("command_dispatch_error", {
         kind: command.kind,
         sessionId: command.sessionId,
@@ -699,6 +763,40 @@ export class LambdaConsumer {
         error: String(err),
       });
     }
+  }
+
+  /**
+   * Make the queue deliver this record's command again after `waitMs` and not after the queue's 15
+   * minutes: the message's visibility timeout is set to the wait, in whole seconds, before the
+   * record is reported as failed. A call that fails, or a record without a receipt handle, leaves
+   * the 15 minutes: the delete is tried again later and not sooner, and the metric
+   * `DeleteRetryWaitNotSet` counts it.
+   */
+  private async setRetryWait(record: SQSRecord, sessionId: string, waitMs: number): Promise<void> {
+    const seconds = Math.ceil(waitMs / 1000);
+    let why: string | null = null;
+    if (!this.visibility) {
+      why = "no_queue";
+    } else if (!record.receiptHandle) {
+      why = "no_receipt_handle";
+    } else {
+      try {
+        await this.visibility.set(record.receiptHandle, seconds);
+      } catch (err) {
+        why = "call_failed";
+        this.logger.warn("delete_retry_wait_failed", {
+          sessionId,
+          waitSeconds: seconds,
+          error: String(err),
+        });
+      }
+    }
+    if (why !== null) {
+      this.metrics.count("DeleteRetryWaitNotSet", 1, { why });
+      this.logger.warn("delete_retry_wait_not_set", { sessionId, waitSeconds: seconds, why });
+      return;
+    }
+    this.logger.info("delete_retry_scheduled", { sessionId, waitSeconds: seconds });
   }
 
   /** Dispatch a command by kind. */
@@ -2467,22 +2565,162 @@ export class LambdaConsumer {
 
   /* -------------------------------- delete --------------------------------- */
 
-  /** Delete the cloud session (remote session/delete, best-effort) and mark the row deleted. */
+  /**
+   * Delete the cloud session in Kiro and close the record when Kiro has confirmed it (design 5.5, ADR
+   * 25z69sk5). In order:
+   *
+   *  - A session that is `deleted` already is not asked again: what its first delete left undone is
+   *    finished. A session with no Kiro id has nothing to confirm and is closed at once.
+   *  - Otherwise Kiro is asked: `session/delete`, and when that fails a `session/load` in the same
+   *    engine. Confirmed is a delete that succeeded, or a load that says the session does not exist
+   *    ({@link isKiroSessionNotFound}). The record is closed, as a plain delete.
+   *  - A login with no usable key (DL-19) can't ask, so the record is closed at once as `unconfirmed`.
+   *  - Any other failure, including a key that could not be read this time (DL-20), leaves the
+   *    session as it is, ends the turn the delete interrupted (once: a turn that has ended stays
+   *    ended), and either closes the record as `unconfirmed` when the attempt fails later than
+   *    {@link DELETE_RETRY_WINDOW_MS} after the mark, or asks the queue to deliver the command again
+   *    after the age of the mark, held between 30 seconds and 15 minutes ({@link deleteRetryWaitMs}).
+   *    A mark that is not known (a write that failed and a record that can't be read) gives no age:
+   *    the command fails as it did before and comes back after the queue's 15 minutes. Every
+   *    delivery asks Kiro first, so a command that comes late, or that the reconcile sent again,
+   *    still gets its chance.
+   */
   private async markDeleted(id: string, source: FeedSource): Promise<void> {
     const { rt, item } = await this.refresh(id);
-    const kiroSessionId = rt.kiroSessionId;
-    if (kiroSessionId) {
-      try {
-        const apiKey = await this.keyOf(item);
-        await this.withEngine(apiKey, async (engine) => {
-          await engine.initialize();
-          await engine.deleteRemote(kiroSessionId);
-        });
-      } catch (err) {
-        this.logger.warn("delete_session_engine_failed", { sessionId: id, error: String(err) });
+    try {
+      await this.deleteAttempt(id, source, rt, item);
+    } catch (err) {
+      if (err instanceof DeleteNotConfirmedError) {
+        throw err;
       }
+      // Any other failure of an attempt (a write that is throttled after Kiro confirmed, or while the
+      // turn ends) sets the wait too whenever the mark is known (DL-27); without a mark the command
+      // fails as it did and comes back after the queue's 15 minutes. The error stays in the log.
+      const age = markAgeOf(item, this.now());
+      if (age === null) {
+        throw err;
+      }
+      this.logger.warn("delete_attempt_failed", {
+        sessionId: id,
+        markAgeMs: age,
+        error: String(err),
+      });
+      throw new DeleteNotConfirmedError(id, deleteRetryWaitMs(age));
     }
-    await this.finishDelete(id, source, "session_deleted");
+  }
+
+  /** One attempt of {@link markDeleted}, on the session as it was read. */
+  private async deleteAttempt(
+    id: string,
+    source: FeedSource,
+    rt: SessionRuntime,
+    item: SessionMetaItem | null,
+  ): Promise<void> {
+    const kiroSessionId = rt.kiroSessionId;
+    if (item?.status === "deleted" || !kiroSessionId) {
+      await this.finishDelete(id, source, "session_deleted");
+      return;
+    }
+    const failure = await this.askKiroToDelete(item, kiroSessionId);
+    if (failure === null) {
+      await this.finishDelete(id, source, "session_deleted");
+      return;
+    }
+    if (failure.cause === "no_key") {
+      await this.closeUnconfirmed(id, source, "no_key", kiroSessionId, item);
+      return;
+    }
+    const age = markAgeOf(item, this.now());
+    this.metrics.count("DeleteNotConfirmed", 1, { cause: failure.cause });
+    this.logger.warn("delete_not_confirmed", {
+      sessionId: id,
+      kiroSessionId,
+      cause: failure.cause,
+      markAgeMs: age,
+      error: String(failure.error),
+    });
+    if (age !== null && age > DELETE_RETRY_WINDOW_MS) {
+      await this.closeUnconfirmed(id, source, "window", kiroSessionId, item);
+      return;
+    }
+    // The first attempt that fails ends the turn and the queued prompts were failed by the command
+    // before it asked Kiro; a later attempt finds both ended and writes nothing (DL-18, design 5.6).
+    const turnId = item?.activeTurnId ?? rt.activeTurnId;
+    if (turnId) {
+      await this.endTurnOfDeleted(rt, turnId, "session_deleted");
+    }
+    if (age === null) {
+      throw new Error(
+        `the delete of session ${id} is not confirmed by Kiro and its mark is not known`,
+      );
+    }
+    throw new DeleteNotConfirmedError(id, deleteRetryWaitMs(age));
+  }
+
+  /**
+   * One attempt to have Kiro delete a session, and what it came to: `null` when Kiro has confirmed
+   * that the session is gone, otherwise why not. A failed `session/delete` is followed by a
+   * `session/load` in the same engine: only its answer "not found" (the session does not exist) is
+   * a confirmation, and any other answer, or none, leaves the failure of the delete. No call is made
+   * for a login with no usable key (`no_key`); a key that could not be read this time is
+   * `key_unreadable`.
+   */
+  private async askKiroToDelete(
+    item: SessionMetaItem | null,
+    kiroSessionId: string,
+  ): Promise<{ cause: "no_key" | "key_unreadable" | "kiro"; error: unknown } | null> {
+    let apiKey: string;
+    try {
+      apiKey = await this.keyOf(item);
+    } catch (error) {
+      if (error instanceof KiroKeyUnavailableError) {
+        return { cause: error.reason === "no_key" ? "no_key" : "key_unreadable", error };
+      }
+      throw error;
+    }
+    try {
+      await this.withEngine(apiKey, async (engine, home) => {
+        await engine.initialize();
+        try {
+          await engine.deleteRemote(kiroSessionId);
+        } catch (deleteError) {
+          try {
+            await engine.loadRemote(kiroSessionId, home.workspace);
+          } catch (loadError) {
+            if (isKiroSessionNotFound(loadError, kiroSessionId)) {
+              this.logger.info("delete_confirmed_by_load", { kiroSessionId });
+              return;
+            }
+          }
+          throw deleteError;
+        }
+      });
+      return null;
+    } catch (error) {
+      return { cause: "kiro", error };
+    }
+  }
+
+  /**
+   * Close the record of a delete that Kiro never confirmed, as `unconfirmed` (DL-19): the session may
+   * live on in Kiro, and what a client reads says to look in Kiro Web. A line at warn and a metric
+   * that should stay at zero; ids only.
+   */
+  private async closeUnconfirmed(
+    id: string,
+    source: FeedSource,
+    why: "no_key" | "window",
+    kiroSessionId: string,
+    item: SessionMetaItem | null,
+  ): Promise<void> {
+    this.metrics.count("DeletesUnconfirmed", 1, { why });
+    this.logger.warn("delete_unconfirmed", {
+      sessionId: id,
+      kiroSessionId,
+      why,
+      markAgeMs: markAgeOf(item, this.now()),
+    });
+    await this.finishDelete(id, source, "session_deleted", "unconfirmed");
   }
 
   /**
@@ -2494,6 +2732,7 @@ export class LambdaConsumer {
     id: string,
     source: FeedSource,
     reason: "session_deleted" | "session_deleted_externally",
+    closedAs?: "unconfirmed",
   ): Promise<void> {
     const { rt } = await this.refresh(id);
     const kiroSessionId = rt.kiroSessionId;
@@ -2508,7 +2747,9 @@ export class LambdaConsumer {
       // delete ours, so the item this write replaces decides.
       ...(reason === "session_deleted_externally" && item.deleteRequestedAt === undefined
         ? { deletedReason: "external" as const }
-        : {}),
+        : closedAs === "unconfirmed"
+          ? { deletedReason: "unconfirmed" as const }
+          : {}),
     }));
     if (result === "written" && before?.deleteRequestedAt !== undefined) {
       // The time from the mark to `deleted`, counted by the write that made it so: a session that was
@@ -2615,8 +2856,17 @@ export class LambdaConsumer {
   }
 
   /**
-   * The scheduled reconcile, first half: send each idle session that has a Kiro session a
-   * `reconcile` command, least recently updated first and at most {@link RECONCILE_MAX_SESSIONS}.
+   * The scheduled reconcile, first half. From one scan of the table (the same pages as ever):
+   *
+   *  - for each session that is not `deleted` and whose mark is older than
+   *    {@link DELETE_RESEND_AFTER_MS}, whatever its status and outside the limit below, a `delete`
+   *    command (DL-21, design 5.1): its own command was lost, since a delete is tried for less
+   *    time than that. It gets one attempt, as every delete that fails later than
+   *    {@link DELETE_RETRY_WINDOW_MS} after the mark does, and the record is closed as `unconfirmed`
+   *    if that fails;
+   *  - for each idle session that has a Kiro session, a `reconcile` command, least recently updated
+   *    first and at most {@link RECONCILE_MAX_SESSIONS}.
+   *
    * The commands are grouped by session, so each runs in order with that session's other commands,
    * and the consumer's reserved concurrency bounds how many ask Kiro at once.
    */
@@ -2625,9 +2875,26 @@ export class LambdaConsumer {
       this.logger.warn("reconcile_no_command_queue");
       return;
     }
-    const sessions = await this.repo.listIdleSessionsToReconcile(RECONCILE_MAX_SESSIONS);
+    const { idle, lostDeletes } = await this.repo.listSessionsToReconcile(
+      RECONCILE_MAX_SESSIONS,
+      new Date(this.now() - DELETE_RESEND_AFTER_MS).toISOString(),
+    );
     const run = ulid();
-    for (const s of sessions) {
+    for (const s of lostDeletes) {
+      await this.commandQueue.enqueue({
+        kind: "delete",
+        sub: s.createdBy,
+        sessionId: s.id,
+        commandId: `resend-${run}-${s.id}`,
+        source: "bridge",
+      });
+      this.metrics.count("DeletesResent");
+      this.logger.warn("delete_resent", {
+        sessionId: s.id,
+        markAgeMs: Math.max(0, this.now() - Date.parse(s.deleteRequestedAt)),
+      });
+    }
+    for (const s of idle) {
       await this.commandQueue.enqueue({
         kind: "reconcile",
         sub: s.createdBy,
@@ -2635,7 +2902,10 @@ export class LambdaConsumer {
         commandId: `reconcile-${run}-${s.id}`,
       });
     }
-    this.logger.info("reconcile_requested", { sessions: sessions.length });
+    this.logger.info("reconcile_requested", {
+      sessions: idle.length,
+      deletesResent: lostDeletes.length,
+    });
   }
 
   /**
@@ -2858,7 +3128,7 @@ export class LambdaConsumer {
   /**
    * End a turn that was running when its session was deleted: failed, with `reason`, and a
    * `turn.failed` event, unless it ended before (the first ending stands, and then nothing is
-   * written). A turn whose prompt owns the end ({@link endedByItsPrompt}: the prompt failed, and its
+   * written, except the event of an ending by this delete whose event is missing from the log). A turn whose prompt owns the end ({@link endedByItsPrompt}: the prompt failed, and its
    * `turn.failed` is in the log) gets its row ended and no event, whether its row is there or not:
    * the prompt's event is the turn's one end. That is asked before the row is ended, so that a read
    * that fails throws while the row still says `running` and the redelivery asks again; asked after,
@@ -2881,9 +3151,18 @@ export class LambdaConsumer {
       stopReason: reason,
     });
     if (ended === "already_ended") {
-      return;
-    }
-    if (ended === "missing" && (await this.endedInLog(rt.id, turnId, 0))) {
+      // Ended by an earlier attempt of this delete whose event never got written (the write failed
+      // after the row was ended): the session stays readable while the delete is tried again, and a
+      // client that polls the events waits for this end. Write it when the log has none, once.
+      const row = await this.repo.getTurn(rt.id, turnId);
+      if (
+        row?.status !== "failed" ||
+        row.stopReason !== reason ||
+        (await this.endedInLog(rt.id, turnId, 0))
+      ) {
+        return;
+      }
+    } else if (ended === "missing" && (await this.endedInLog(rt.id, turnId, 0))) {
       // A turn with no row has no record of its end but the log, and every path that finds the
       // session deleted comes here: a delete delivered twice, a late worker, a worker that ends an
       // unsent turn (q9q48kas, closed). The event is written once.

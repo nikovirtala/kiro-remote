@@ -332,6 +332,7 @@ export function buildOpenApiDocument(config: FacadeConfig): Record<string, unkno
               id: { type: "string" },
               status: { type: "string" },
               updatedAt: { type: "string" },
+              deletedReason: { type: "string", enum: ["external", "unconfirmed"] },
             },
             required: ["id", "status", "updatedAt"],
           }),

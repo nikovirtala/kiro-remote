@@ -179,7 +179,7 @@ describe("every engine of a session has the key of the login that launched it", 
   });
 });
 
-/** The reason that the log line names, which no caller reads yet: 2.2 will. */
+/** The reason that the log line names: the delete reads it (DL-19, DL-20). */
 const reasonsLogged = (w: { secrets: { logs: string[] } }) =>
   w.secrets.logs
     .map((l) => JSON.parse(l) as { message?: string; reason?: string })
@@ -244,13 +244,28 @@ describe.each([
     expect(reasonsLogged(w)).toEqual([reason]);
   });
 
-  test("a delete closes the record", async () => {
-    const w = await without([FOLLOW_UP], IDLE);
-    await w.send(command("delete"));
-    expect(w.specs).toEqual([]);
-    expect((await w.repo.getSession(SID))?.status).toBe("deleted");
-    expect(reasonsLogged(w)).toEqual([reason]);
-  });
+  // DL-19 and DL-20: a login with no usable key can't ask Kiro, so its record is closed at once as
+  // `unconfirmed`; a key that could not be read this time is a failed attempt, tried again.
+  test(
+    reason === "no_key"
+      ? "a delete closes the record at once as unconfirmed"
+      : "a delete is tried again and the session stays",
+    async () => {
+      const w = await without([FOLLOW_UP], IDLE);
+      const answer = await w.send(command("delete"));
+      expect(w.specs).toEqual([]);
+      expect(reasonsLogged(w)).toEqual([reason]);
+      const session = await w.repo.getSession(SID);
+      if (reason === "no_key") {
+        expect(answer.batchItemFailures).toEqual([]);
+        expect(session).toMatchObject({ status: "deleted", deletedReason: "unconfirmed" });
+      } else {
+        expect(answer.batchItemFailures).toEqual([{ itemIdentifier: "m" }]);
+        expect(session?.status).toBe("idle");
+        expect(session?.deletedReason).toBeUndefined();
+      }
+    },
+  );
 });
 
 describe("the key is read before anything about the session changes", () => {
@@ -321,12 +336,13 @@ describe("when the engine's directory cannot be made", () => {
     expect(w.specs).toEqual([]);
   });
 
-  test("the reconcile and a delete go on as without a key", async () => {
+  test("the reconcile leaves the session, and a delete is tried again", async () => {
     const w = await broken([GONE], IDLE);
     await w.send(command("reconcile"));
     expect((await w.repo.getSession(SID))?.status).toBe("idle");
-    await w.send(command("delete"));
-    expect((await w.repo.getSession(SID))?.status).toBe("deleted");
+    // No engine could ask Kiro, so nothing is confirmed: the session stays and the command comes back.
+    expect((await w.send(command("delete"))).batchItemFailures).toEqual([{ itemIdentifier: "m" }]);
+    expect((await w.repo.getSession(SID))?.status).toBe("idle");
   });
 });
 
