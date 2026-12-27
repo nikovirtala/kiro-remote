@@ -122,6 +122,10 @@ export interface ClientWaitState {
     turnId: string | null;
     dropReason: string | null;
     createdAt: string;
+    /** Turns claimed for the wake that ended with `not_sent`; the sixth drops it with `not_sent`. */
+    unsentAttempts?: number;
+    /** When a pending wake is due. */
+    notBefore?: string;
   } | null;
 }
 

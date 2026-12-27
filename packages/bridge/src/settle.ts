@@ -284,6 +284,22 @@ export class TurnSettler {
     }
   }
 
+  /**
+   * Ask for a drain of the inbox at `dueAt` (ms) plus 2 seconds, as a delayed message on the GitHub
+   * queue (`enqueueWake` holds a debounced item the same way), so that a wake item that is not due
+   * yet is taken when it is. SQS delays a message 15 minutes at most, which is more than the longest
+   * wait of a wake that was not sent (14 minutes). Throws when the message cannot be sent, so that a
+   * caller that is itself retried retries. A no-op when the GitHub feature is off (no wakes then).
+   */
+  async drainLater(sessionId: string, dueAt: number): Promise<void> {
+    if (!this.d.githubQueue) {
+      return;
+    }
+    const delaySeconds = Math.ceil(Math.max(0, dueAt - this.d.now()) / 1000) + 2;
+    await this.d.githubQueue.send({ kind: "drain", sessionId }, delaySeconds);
+    this.d.logger.info("wake_drain_scheduled", { sessionId, delaySeconds });
+  }
+
   /** Drain now (used when a wake turn could not start); never throws. */
   async drainSoon(sessionId: string): Promise<void> {
     try {

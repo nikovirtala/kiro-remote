@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAV9QTHE2Y8ZCB5N03NE8J1G
+subject: 77fyvpsa
+type: closed
+at: 2026-12-27T08:26:41Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+reason: "1. turn-never-sent.test.ts stops a follow-up (queued prompt, wake, idle prompt) at the write of the row, at the write behind it, at the load and at the write of 'sending', delivers the command again, and the turn ends failed with not_sent (a worker that dies and a write that fails). 2. The same for a launch: the session ends failed, not provisioning ('launch' cells; 'a launch that cannot even say it failed' for a first write that fails together with the write of failed). 3. A turn whose prompt was sent is caught up: the cells 'dies/fails right after the prompt' complete at the recorded place, 'the redelivery's end is refused' falls through to a catch-up, and 'an open row without the field' (a row of the version before) is caught up as on main (no place, afterSeq 0). lambda-consumer.test.ts and follow-mark.test.ts pass; the two leftover-catch-up expectations in lambda-consumer.test.ts now carry turnOrdinal, which the row records."
+data:
+  resolution: done

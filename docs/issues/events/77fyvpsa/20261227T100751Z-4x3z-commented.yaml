@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVFH2CJ0J9FPZKZHQ6A4X3Z
+subject: 77fyvpsa
+type: commented
+at: 2026-12-27T10:07:51Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  text: "Brought up to date after the second review of #92: a launch whose end stopped after it wrote idle or failed, before its settle, is finished by its redelivery (the row read where the launch was issued already), and a launch that failed before its turn had a row is settled again, so the prompts on its queue are failed with session_failed. Tests: turn-never-sent.test.ts, 'with P2 on the queue'."

@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAVD5A2Z5SG64PKF3MNFSTTE
+subject: zkat313y
+type: proposed
+at: 2026-12-27T09:26:28Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  title: Retry a wake whose prompt Kiro never got a bounded number of times, with the count on its inbox item
+  template: nygard
+  template_version: 1

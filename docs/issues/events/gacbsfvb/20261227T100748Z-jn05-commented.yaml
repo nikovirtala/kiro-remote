@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVFH087RP14VC9T9BG6JN05
+subject: gacbsfvb
+type: commented
+at: 2026-12-27T10:07:48Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  text: "A correction to the close reason, after the second review of #92: the sentence about the one case left is not true as written. Every prompt that the API accepts has an entry on the queue (a steer or reject prompt to an idle session one that is claimed for its command, sent with queued: true), and an entry that has failed or started keeps a later delivery from starting it, so a prompt the API sends never starts late. What is left is a prompt command without an entry (from an API of the version before the queue) whose failed row could not be written, an open row without sendState written by a worker of the version before, and a worker of the version before that still puts a row without the condition during a deploy. Also: a duplicate of a queued prompt, a launch or a wake that comes to the same container after its turn's end stopped behind the give-back now reaches the read of the row too (steer reads it before the queue's entry and issuedTurns; a launch that was issued already reads it), and the settle that end left undone runs; turn-never-sent.test.ts, 'an end that stopped after the session was given back, with P2 on the queue', 18 cases."

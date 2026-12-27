@@ -3,7 +3,8 @@
  * ask Kiro the same things in the same order, and write the same rows in the same order, as they
  * did before. What is new is the reads of the mark: one before `session/new` or `session/load`, and
  * one before the prompt, and nothing else. The expected lists were taken from `main` before this
- * change (the commit that task 1.3 is based on) by running this file there.
+ * change (the commit that task 1.3 is based on) by running this file there; the write of the turn's
+ * `sendState` is the one line that a later change added to each (see `BASELINE`).
  */
 
 import type { Command } from "@nikovirtala/kiro-remote-core";
@@ -76,13 +77,19 @@ for (const [name, make, enabled] of backends) {
   });
 }
 
-/** What `main` did, for each kind of turn: what Kiro was asked, what was written, and how many reads of META there were. */
+/**
+ * What `main` did, for each kind of turn: what Kiro was asked, what was written, and how many reads
+ * of META there were. The one write that the change of `fix/turn-never-sent` adds is in each list:
+ * `UpdateCommand TURN# SET sendState`, a conditional write of the turn's row right before the
+ * prompt, which is the whole cost of the mark in writes (reads are as on `main`).
+ */
 const BASELINE: Record<string, { calls: string[]; writes: string[]; reads: number }> = {
   launch: {
     calls: ["initialize", "session/new", "session/prompt"],
     writes: [
       "UpdateCommand META SET #version = #version + :one, updatedAt = :updatedAt, GSI1SK = :updatedAt, #status = :status, #activeTurnId = :activeTurnId, #kiroSessionId = :kiroSessionId, #model = :model, #mode = :mode, #effort = :effort, #lastTurnId = :lastTurnId",
       "PutCommand TURN#",
+      "UpdateCommand TURN# SET sendState = :sending, turnOrdinal = :ordinal, sendingAt = :at",
       "UpdateCommand META SET eventSeq = eventSeq + :one",
       "PutCommand EVT#",
       "UpdateCommand META SET eventSeq = eventSeq + :one",
@@ -94,7 +101,9 @@ const BASELINE: Record<string, { calls: string[]; writes: string[]; reads: numbe
       "UpdateCommand META SET #version = #version + :one, updatedAt = :updatedAt, GSI1SK = :updatedAt, #status = :status, #activeTurnId = :activeTurnId, #kiroSessionId = :kiroSessionId",
       "UpdateCommand TURN# SET #status = :status, stopReason = :stopReason, endedAt = :endedAt",
     ],
-    reads: 8,
+    // 8 on `main`. The read of the session behind `session/new` is gone: the first write takes the
+    // launch's settings from the item that it reads anyway (fix/turn-never-sent).
+    reads: 7,
   },
   "queued prompt": {
     calls: ["initialize", "session/load", "session/prompt"],
@@ -102,6 +111,7 @@ const BASELINE: Record<string, { calls: string[]; writes: string[]; reads: numbe
       "UpdateCommand META SET #version = #version + :one, updatedAt = :updatedAt, GSI1SK = :updatedAt, #status = :status, #activeTurnId = :activeTurnId, #kiroSessionId = :kiroSessionId, #lastTurnId = :lastTurnId",
       "PutCommand TURN#",
       "UpdateCommand QPROMPT# SET #status = :status",
+      "UpdateCommand TURN# SET sendState = :sending, turnOrdinal = :ordinal, sendingAt = :at",
       "UpdateCommand META SET eventSeq = eventSeq + :one",
       "PutCommand EVT#",
       "UpdateCommand META SET eventSeq = eventSeq + :one",
@@ -122,6 +132,7 @@ const BASELINE: Record<string, { calls: string[]; writes: string[]; reads: numbe
       "PutCommand TURN#",
       "UpdateCommand META SET eventSeq = eventSeq + :one",
       "PutCommand EVT#",
+      "UpdateCommand TURN# SET sendState = :sending, turnOrdinal = :ordinal, sendingAt = :at",
       "UpdateCommand META SET eventSeq = eventSeq + :one",
       "PutCommand EVT#",
       "UpdateCommand META SET eventSeq = eventSeq + :one",

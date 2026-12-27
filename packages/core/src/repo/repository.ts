@@ -33,6 +33,8 @@ import {
   OAUTH_TX_TTL_MS,
   PERMISSION_TIMEOUT_MS,
   QUEUED_PROMPT_TTL_MS,
+  WAKE_UNSENT_DELAYS_MS,
+  WAKE_UNSENT_MAX_ATTEMPTS,
 } from "../config.ts";
 import {
   isLockedStatus,
@@ -111,6 +113,7 @@ import type {
   SessionLinkItem,
   SessionMetaItem,
   TurnItem,
+  TurnSendState,
   UnmatchedItem,
   WaitSource,
 } from "./types.ts";
@@ -290,6 +293,25 @@ export interface SessionPatch {
  *  - `missing`: there is no such turn.
  */
 export type TurnEnd = "ended" | "already_ended" | "missing";
+
+/**
+ * What {@link Repository.endUnsentTurn} did. As {@link TurnEnd}, and `sent` when the row is open
+ * but does not say `not_sent` (the worker marked it `sending`, or it is a row of the version
+ * before the mark): Kiro may have the prompt, so nothing was written.
+ */
+export type UnsentTurnEnd = TurnEnd | "sent";
+
+/** What {@link Repository.markPromptSending} did: `ended` and `missing` leave nothing to send. */
+export type PromptMark = "marked" | "ended" | "missing";
+
+/** What a turn row says about its prompt ({@link Repository.getTurnSend}). */
+export interface TurnSend {
+  status: TurnItem["status"];
+  stopReason: string | null;
+  sendState?: TurnSendState;
+  turnOrdinal?: number;
+  sendingAt?: string;
+}
 
 export interface RepositoryDeps {
   ddb: DynamoDBDocumentClient;
@@ -925,31 +947,48 @@ export class Repository {
   /* -------------------------------- Turns -------------------------------- */
 
   /**
-   * Write a turn row, and say `deleted` when the session is deleted: a turn must not start on a
-   * session whose delete has landed, or its row would read `running` for ever. The row is written
-   * first and the session read after, so that whichever of the two the delete follows, one of them
-   * ends the row: a delete that lands after the write ends it with the turn it finds running
-   * (`activeTurnId`), and one that landed before is seen by the read, which ends the row here as
-   * failed (`session_deleted`, or `session_deleted_externally`) without an event, since the delete
-   * wrote its own. A turn row with no session META (a test, a session that is gone) is kept.
+   * Write a turn row, only when there is none, and say `deleted` when the session is deleted: a
+   * turn must not start on a session whose delete has landed, or its row would read `running` for
+   * ever. The row is written first and the session read after, so that whichever of the two the
+   * delete follows, one of them ends the row: a delete that lands after the write ends it with the
+   * turn it finds running (`activeTurnId`), and one that landed before is seen by the read, which
+   * ends the row here as failed (`session_deleted`, or `session_deleted_externally`) without an
+   * event, since the delete wrote its own. A turn row with no session META (a test, a session that
+   * is gone) is kept.
+   *
+   * Says `exists` and writes nothing when the turn has a row already: a turn that has ended stays
+   * ended (ADR 8kq404jn), and the caller reads the row ({@link getTurnSend}) to know whether it is
+   * its own (the same put sent again after a lost answer) or one that another delivery wrote. A
+   * worker of the version before puts without the condition, for as long as it runs during a deploy.
    */
   async putTurn(
     turn: Omit<TurnItem, "prompt"> & { prompt: string },
-  ): Promise<"written" | "deleted"> {
+  ): Promise<"written" | "deleted" | "exists"> {
     const prompt = await this.spill(
       `prompts/${turn.sessionId}`,
       turn.prompt,
       INLINE_PROMPT_MAX_BYTES,
     );
-    await this.ddb.send(
-      new PutCommand({
-        TableName: this.table,
-        Item: { ...turn, prompt, ...this.headOf(prompt, turn.prompt) },
-      }),
-    );
+    let exists = false;
+    try {
+      await this.ddb.send(
+        new PutCommand({
+          TableName: this.table,
+          Item: { ...turn, prompt, ...this.headOf(prompt, turn.prompt) },
+          ConditionExpression: "attribute_not_exists(PK)",
+        }),
+      );
+    } catch (err) {
+      if ((err as { name?: string }).name !== "ConditionalCheckFailedException") {
+        throw err;
+      }
+      exists = true;
+    }
+    // Read after the write in both cases: a row that is there (this put's own first try, whose
+    // answer was lost, or another delivery's) may have landed after the delete read the session.
     const session = await this.getSession(turn.sessionId);
     if (!session || !isLockedStatus(session.status)) {
-      return "written";
+      return exists ? "exists" : "written";
     }
     await this.finishTurn(turn.sessionId, turn.id, {
       status: "failed",
@@ -1433,6 +1472,33 @@ export class Repository {
     turnId: string,
     patch: { status: TurnItem["status"]; stopReason: string | null },
   ): Promise<TurnEnd> {
+    const ended = await this.endTurnRow(sessionId, turnId, patch, false);
+    return ended === "sent" ? "already_ended" : ended;
+  }
+
+  /**
+   * End a turn row as {@link finishTurn} does, but only while the row says its prompt has not been
+   * sent (`sendState` `not_sent`). The condition is in the write, so that of a worker that marks the
+   * row `sending` ({@link markPromptSending}) and a worker that ends it for a prompt Kiro never got,
+   * the one whose write comes first stands, and the other is refused: a prompt is never sent for a
+   * turn that has been ended as unsent, and a turn is never ended as unsent after its prompt may
+   * have been sent. Says `sent` for a row that is open and does not say `not_sent`, which includes a
+   * row of the version before the mark (nothing is known about it).
+   */
+  async endUnsentTurn(
+    sessionId: string,
+    turnId: string,
+    patch: { status: TurnItem["status"]; stopReason: string | null },
+  ): Promise<UnsentTurnEnd> {
+    return this.endTurnRow(sessionId, turnId, patch, true);
+  }
+
+  private async endTurnRow(
+    sessionId: string,
+    turnId: string,
+    patch: { status: TurnItem["status"]; stopReason: string | null },
+    onlyUnsent: boolean,
+  ): Promise<UnsentTurnEnd> {
     const values: Record<string, unknown> = {
       ":status": patch.status,
       ":stopReason": patch.stopReason,
@@ -1442,6 +1508,9 @@ export class Repository {
       values[`:open${i}`] = status;
       return `:open${i}`;
     });
+    if (onlyUnsent) {
+      values[":notSent"] = "not_sent" satisfies TurnSendState;
+    }
     const key = { PK: sessionPk(sessionId), SK: turnSk(turnId) };
     try {
       await this.ddb.send(
@@ -1449,7 +1518,9 @@ export class Repository {
           TableName: this.table,
           Key: key,
           UpdateExpression: "SET #status = :status, stopReason = :stopReason, endedAt = :endedAt",
-          ConditionExpression: `attribute_exists(PK) AND #status IN (${open.join(", ")})`,
+          ConditionExpression: `attribute_exists(PK) AND #status IN (${open.join(", ")})${
+            onlyUnsent ? " AND sendState = :notSent" : ""
+          }`,
           ExpressionAttributeNames: { "#status": "status" },
           ExpressionAttributeValues: values,
         }),
@@ -1463,7 +1534,85 @@ export class Repository {
     const row = await this.ddb.send(
       new GetCommand({ TableName: this.table, Key: key, ConsistentRead: true }),
     );
-    return row.Item ? "already_ended" : "missing";
+    if (!row.Item) {
+      return "missing";
+    }
+    const status = (row.Item as { status?: TurnItem["status"] }).status;
+    return onlyUnsent && status !== undefined && OPEN_TURN_STATUSES.includes(status)
+      ? "sent"
+      : "already_ended";
+  }
+
+  /**
+   * Record, right before the prompt is sent, that it is about to be, with the turn's place in
+   * Kiro's history. Written only while the turn is open, so that a prompt is never sent for a turn
+   * that was ended in the meantime (`ended`; `missing` when there is no row). Writing it again with
+   * the same place is harmless, which a write whose answer was lost needs.
+   */
+  async markPromptSending(
+    sessionId: string,
+    turnId: string,
+    turnOrdinal: number,
+  ): Promise<PromptMark> {
+    const values: Record<string, unknown> = {
+      ":sending": "sending" satisfies TurnSendState,
+      ":ordinal": turnOrdinal,
+      ":at": this.nowIso(),
+    };
+    const open = OPEN_TURN_STATUSES.map((status, i) => {
+      values[`:open${i}`] = status;
+      return `:open${i}`;
+    });
+    const key = { PK: sessionPk(sessionId), SK: turnSk(turnId) };
+    try {
+      await this.ddb.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: key,
+          UpdateExpression: "SET sendState = :sending, turnOrdinal = :ordinal, sendingAt = :at",
+          ConditionExpression: `attribute_exists(PK) AND #status IN (${open.join(", ")})`,
+          ExpressionAttributeNames: { "#status": "status" },
+          ExpressionAttributeValues: values,
+        }),
+      );
+      return "marked";
+    } catch (err) {
+      if ((err as { name?: string }).name !== "ConditionalCheckFailedException") {
+        throw err;
+      }
+    }
+    const row = await this.ddb.send(
+      new GetCommand({ TableName: this.table, Key: key, ConsistentRead: true }),
+    );
+    return row.Item ? "ended" : "missing";
+  }
+
+  /**
+   * What a turn row says about its prompt, without reading the prompt itself (which may be an S3
+   * object). Consistent. Null when there is no row.
+   */
+  async getTurnSend(sessionId: string, turnId: string): Promise<TurnSend | null> {
+    const res = await this.ddb.send(
+      new GetCommand({
+        TableName: this.table,
+        Key: { PK: sessionPk(sessionId), SK: turnSk(turnId) },
+        ConsistentRead: true,
+        ProjectionExpression: "#status, stopReason, sendState, turnOrdinal, sendingAt",
+        ExpressionAttributeNames: { "#status": "status" },
+      }),
+    );
+    const item = res.Item as (TurnSend & Record<string, unknown>) | undefined;
+    if (!item) {
+      return null;
+    }
+    // Only these fields, whatever the table's answer holds (a test double may ignore the projection).
+    return {
+      status: item.status,
+      stopReason: item.stopReason ?? null,
+      ...(item.sendState !== undefined ? { sendState: item.sendState } : {}),
+      ...(item.turnOrdinal !== undefined ? { turnOrdinal: item.turnOrdinal } : {}),
+      ...(item.sendingAt !== undefined ? { sendingAt: item.sendingAt } : {}),
+    };
   }
 
   /* ------------------------------ PR links ------------------------------- */
@@ -2306,6 +2455,73 @@ export class Repository {
         (item) => wakeDraft(item, "wake.released", { turnId }),
       );
     }
+  }
+
+  /**
+   * Give back a wake's items whose turn ended with `not_sent` (ADR zkat313y). Only an item still `delivered` for `turnId` is changed, so an
+   * earlier try of the same end, or a drain that claimed the item for another turn since, is left
+   * as it is. The item counts the attempt (`unsentAttempts`) and goes back to `pending`, not due
+   * before {@link WAKE_UNSENT_DELAYS_MS} of its count has passed (`wake.released`); the attempt
+   * that reaches {@link WAKE_UNSENT_MAX_ATTEMPTS} drops it with the reason `not_sent`
+   * (`wake.dropped`).
+   *
+   * Says when the latest of these items is due (`dueAt`, ms), whether this call or an earlier one
+   * released it, so that the caller asks for a drain then; null when none of them waits so.
+   */
+  async releaseUnsentWake(
+    sessionId: string,
+    ids: string[],
+    turnId: string,
+  ): Promise<{ released: number; dropped: number; dueAt: number | null }> {
+    let released = 0;
+    let dropped = 0;
+    let dueAt: number | null = null;
+    const nowMs = this.now();
+    for (const id of ids) {
+      const item = await this.getInboxItem(sessionId, id);
+      if (!item) {
+        continue;
+      }
+      if (item.status === "delivered" && item.deliveredTurnId === turnId) {
+        const attempts = (item.unsentAttempts ?? 0) + 1;
+        if (attempts >= WAKE_UNSENT_MAX_ATTEMPTS) {
+          if (
+            await this.inboxTransition(
+              sessionId,
+              id,
+              "delivered",
+              { status: "dropped", dropReason: "not_sent", unsentAttempts: attempts },
+              { name: "deliveredTurnId", value: turnId },
+              (it) => wakeDraft(it, "wake.dropped", { reason: "not_sent" }),
+            )
+          ) {
+            dropped++;
+          }
+          continue;
+        }
+        const delay = WAKE_UNSENT_DELAYS_MS[attempts - 1] ?? 0;
+        const notBefore = new Date(nowMs + delay).toISOString();
+        if (
+          await this.inboxTransition(
+            sessionId,
+            id,
+            "delivered",
+            { status: "pending", deliveredTurnId: null, unsentAttempts: attempts, notBefore },
+            { name: "deliveredTurnId", value: turnId },
+            (it) => wakeDraft(it, "wake.released", { turnId }),
+          )
+        ) {
+          released++;
+          dueAt = Math.max(dueAt ?? 0, nowMs + delay);
+        }
+        continue;
+      }
+      // Released by an earlier try of this end: it still needs the drain that takes it when due.
+      if (item.status === "pending" && (item.unsentAttempts ?? 0) > 0) {
+        dueAt = Math.max(dueAt ?? 0, Date.parse(item.notBefore));
+      }
+    }
+    return { released, dropped, dueAt };
   }
 
   /** Drop pending items with a recorded reason. Returns how many were dropped. */

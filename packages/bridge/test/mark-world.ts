@@ -274,30 +274,35 @@ export function worldOn(b: Backend) {
         ...over,
       }),
     );
-    const logLines: string[] = [];
-    const spawner = fakeAgentSpawner(scenarios);
-    const sink = new CollectingMetricSink();
-    const consumer = await LambdaConsumer.create({
-      config: {
-        tableName: b.table,
-        bucketName: "b",
-        workspaceRoot: await mkdtemp(join(tmpdir(), "kiro-remote-follow-")),
-        region: "us-east-1",
-      },
-      ddb: b.client as never,
-      s3: new MemoryS3() as never,
-      spawnFn: spawner.spawnFn,
-      catchUpScheduler: scheduler,
-      commandQueue: commands,
-      githubQueue,
-      detachMarginMs: 100,
-      logger: createLogger({ level: "debug", sink: (l) => logLines.push(l) }),
-      metricSink: sink,
-      env: {},
-      kiroKeys: opts.kiroKeys ?? testKiroKeys,
-      now: b.clock.now,
-      timers: opts.timers ?? b.clock,
-    });
+    /** A worker on this session's table: its own runtimes, engine, log and metrics, as a container has. */
+    const build = async (workerScenarios: unknown[]) => {
+      const logLines: string[] = [];
+      const spawner = fakeAgentSpawner(workerScenarios);
+      const sink = new CollectingMetricSink();
+      const consumer = await LambdaConsumer.create({
+        config: {
+          tableName: b.table,
+          bucketName: "b",
+          workspaceRoot: await mkdtemp(join(tmpdir(), "kiro-remote-follow-")),
+          region: "us-east-1",
+        },
+        ddb: b.client as never,
+        s3: new MemoryS3() as never,
+        spawnFn: spawner.spawnFn,
+        catchUpScheduler: scheduler,
+        commandQueue: commands,
+        githubQueue,
+        detachMarginMs: 100,
+        logger: createLogger({ level: "debug", sink: (l) => logLines.push(l) }),
+        metricSink: sink,
+        env: {},
+        kiroKeys: opts.kiroKeys ?? testKiroKeys,
+        now: b.clock.now,
+        timers: opts.timers ?? b.clock,
+      });
+      return { consumer, logLines, spawner, sink };
+    };
+    const { consumer, logLines, spawner, sink } = await build(scenarios);
     const cmd = <C extends Command>(c: C): C => ({ ...c, sessionId: id });
     const send = (c: Command, mid = "m", options = {}) =>
       consumer.handleEvent(ev(cmd(c), mid), options);
@@ -332,6 +337,25 @@ export function worldOn(b: Backend) {
       commands,
       githubQueue,
       scheduler,
+      /**
+       * Another worker on the same table, queues and clock, as a second container or the next
+       * invocation after a worker died would be: no runtime, an engine and a log of its own.
+       */
+      async another(otherScenarios: unknown[]) {
+        const o = await build(otherScenarios);
+        const oLogs = () =>
+          o.logLines.map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.message);
+        return {
+          consumer: o.consumer,
+          logLines: o.logLines,
+          spawner: o.spawner,
+          sink: o.sink,
+          logs: oLogs,
+          said: (message: string) => oLogs().filter((l) => l.message === message),
+          send: (c: Command, mid = "m", options = {}) =>
+            o.consumer.handleEvent(ev(cmd(c), mid), options),
+        };
+      },
     };
     made.push({ w: world });
     return world;

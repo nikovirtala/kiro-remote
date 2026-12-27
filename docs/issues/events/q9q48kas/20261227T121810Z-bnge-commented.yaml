@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVPZP9TRZQNDVEF8WSQBNGE
+subject: q9q48kas
+type: commented
+at: 2026-12-27T12:18:10Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  text: "Rebased on #93: endedByItsPrompt is asked for turns with a row too (#93's order) and in sessions without the mark; only a turn.failed says that the prompt owned the end. delete-command-mark.test.ts has one end for each state of the queue's entry, with a row and without, in a session that Kiro no longer has: 16 cases."

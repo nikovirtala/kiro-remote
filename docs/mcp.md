@@ -362,12 +362,12 @@ under, and the prompt ends in one of two ways, never silently:
     annotation `{ turnId, whenBusy, reason }` (`{ turnId, launch: true, reason }`
     for a launch's first turn).
 
-| `reason`          | Why                                                                                                      |
-| ----------------- | -------------------------------------------------------------------------------------------------------- |
-| `session_deleted` | The session was deleted while the prompt waited (by you, or found deleted).                              |
-| `session_failed`  | The session never provisioned, so nothing can run.                                                       |
-| `not_sent`        | The prompt was stored but could not be sent to the bridge; the call returned an error. It will not run.  |
-| `session_busy`    | A `reject` prompt found the session busy when its turn was about to start (another prompt got in first). |
+| `reason`          | Why                                                                                                                                                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `session_deleted` | The session was deleted while the prompt waited (by you, or found deleted).                                                                                                                                                                                        |
+| `session_failed`  | The session never provisioned, so nothing can run.                                                                                                                                                                                                                 |
+| `not_sent`        | The prompt did not reach Kiro. It could not be sent to the bridge (the call returned an error), or the bridge took it and a write failed or a worker stopped before it sent the prompt (the turn reads `failed` with this reason). It will not run: send it again. |
+| `session_busy`    | A `reject` prompt found the session busy when its turn was about to start (another prompt got in first).                                                                                                                                                           |
 
 **`kiro_get_session` shows the queue.** `queue` lists, oldest first, every prompt
 still to run and the latest that started or failed (a `steer` or `reject` prompt
@@ -779,10 +779,15 @@ in its `_meta` client capabilities:
 - `kiro_wait_for_pull_request`: the task follows the wait to the end of the wake
   turn it causes ([waiting for a pull request](./github.md#waiting-for-a-pull-request)).
   It is `working` while the PR is open, while the wake waits for the session to
-  be idle and while the wake turn runs, and `completed` with
+  be idle, while a wake whose turn ended with `not_sent` waits to be sent again
+  ("the wake could not be sent to the session (try 2 of 6) and is sent again after
+  <time>"), and while the wake turn runs, and `completed` with
   `{ sessionId, pr, outcome, turnId, text }` (outcome `merged`, `closed` or
   `gone`; text, the wake turn's final text). A dropped wake or a failed wake turn
-  fails the task with the reason; a wait removed before the PR merged reads
+  fails the task with the reason; a wake dropped after six turns that ended with `not_sent`
+  fails it with `not_sent`, and says that the session stays open (a wake with
+  `autoClose` closes nothing then), and so does a wake whose turn ended with `not_sent`
+  in a session that was deleted, since nothing tries it again; a wait removed before the PR merged reads
   `cancelled`, and a session deleted before it reads `failed` with
   `session_deleted`. `tasks/cancel` removes the wait while it still waits, as
   `kiro_stop_waiting_for_pull_request` does; once the wait fired it changes

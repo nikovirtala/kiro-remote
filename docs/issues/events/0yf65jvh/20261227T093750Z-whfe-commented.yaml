@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVDT3NRRMYBPPV8J9VMWHFE
+subject: 0yf65jvh
+type: commented
+at: 2026-12-27T09:37:50Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  text: "Brought up to date after the review of #92 (same branch, amended): a wait on a wake's turn now ends. The wake's items go back to pending, counted, and are sent again after 1, 2, 4, 8 and 14 minutes; the sixth turn that is not sent drops them with not_sent, and the wait task fails with not_sent and says that the session stays open (ADR zkat313y). Tested in turn-never-sent.test.ts ('a wait whose wake is never sent ends') and mcp/test/tasks-wait.test.ts. A turn that has ended stays ended: putTurn writes a row only when there is none, a command that carries a turn id reads the row before it starts the turn, and a redelivery that ends a turn with no row writes a failed one (best effort)."

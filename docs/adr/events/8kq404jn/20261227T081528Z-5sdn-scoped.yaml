@@ -1,0 +1,18 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAV93A47DN7RHEGB0Y2C5SDN
+subject: 8kq404jn
+type: scoped
+at: 2026-12-27T08:15:28Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  set:
+    - packages/bridge/src/cloud-session.ts
+    - packages/core/src/repo/repository.ts
+    - packages/core/src/repo/types.ts

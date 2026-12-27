@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAV9K9SWQX8GCBJEEQ4CS1QT
+subject: k55r702j
+type: commented
+at: 2026-12-27T08:24:12Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  text: "From the fix of 0yf65jvh and 77fyvpsa (branch fix/turn-never-sent): the first write after session/new of an unmarked launch (patchSession in LambdaConsumer.launch) is now caught. When it throws, the launch fails (launch_first_write_failed, session failed, not provisioning for ever in a container that took the launch for one that ran), and the id of the Kiro session that session/new made is in that log line. That Kiro session is still left: nothing deletes it and nothing names it. This does not decide whether it can be found and deleted; it only does not make it worse."

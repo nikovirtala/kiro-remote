@@ -111,7 +111,10 @@ run and the latest that started or failed, each
 `GET /v1/sessions/{id}/turns/{turnId}` answers for a prompt that has no turn yet:
 `status: "queued"`, or `"failed"` with the reason in `stopReason`, and `sentAs`
 says how it was sent (`queue`, `steer`, `reject`, or `launch` for a session's first
-turn). A turn that has started has no `sentAs`. A failed prompt
+turn). A turn that has started has no `sentAs`. A turn that started, and whose prompt the bridge
+did not get to Kiro (a write failed, or the worker stopped before it sent the prompt), reads
+`status: "failed"` with `stopReason: "not_sent"`; its session is `idle` again, and a launch's
+session is `failed`. A failed prompt
 is also a `turn.failed` event on the session's event log (`turnId` = the prompt's
 id, `rawType: "queued_prompt_failed"`, payload `{ source, whenBusy, reason }`, or
 `{ source, launch: true, reason }` for a session's first turn) and a

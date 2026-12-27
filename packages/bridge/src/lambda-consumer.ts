@@ -91,6 +91,20 @@
  * `session/new` ran) stores the Kiro id alone and leaves that Kiro session to the delete command, or
  * deletes it itself when that write fails too ({@link LambdaConsumer.keepKiroSessionForDelete}).
  *
+ * A TURN WHOSE PROMPT KIRO NEVER GOT (ADR 8kq404jn, ADR zkat313y)
+ * A turn is given to the session (`beginResume`, or a launch's first write), then its row is written
+ * once, `not_sent`, then the worker loads the session, and right before the prompt it records
+ * `sending` on the row with the turn's place in Kiro's history ({@link CloudSession.markPromptSending}).
+ * A command that carries a turn id reads the row first: a turn that has a row is never started
+ * again, and what its end left undone is finished ({@link LambdaConsumer.finishRecordedTurn}).
+ * A command that is delivered again and finds its turn active reads the row
+ * ({@link LambdaConsumer.catchUpLeftover}): an ended row is finished at once; no row, or
+ * `not_sent`, is a prompt Kiro never got, and the turn ends once as failed with `not_sent`
+ * ({@link LambdaConsumer.endUnsentTurn}); `sending` is caught up at the recorded place; a row
+ * without the field comes from a worker of the version before and is caught up as it was then. A
+ * wake's items whose turn was not sent go back to pending for a bounded retry: six tries over 29
+ * minutes, then dropped with `not_sent`.
+ *
  * AN AUTOMATIC CLOSE (design 5.4, {@link LambdaConsumer.carryOutClose})
  * A `delete` command with source `webhook` names the turn it was decided after (`afterTurnId`) and
  * does not end a turn. It writes the mark only when the session is idle, that turn is still the
@@ -131,9 +145,14 @@ import {
   Repository,
   type SessionInputs,
   type SessionMetaItem,
+  type SessionWrite,
   SqsCommandQueue,
   SqsGithubQueue,
+  sessionPk,
+  type TurnSend,
   type TurnTrigger,
+  turnSk,
+  type UnsentTurnEnd,
 } from "@nikovirtala/kiro-remote-core";
 import { ulid } from "ulid";
 import {
@@ -150,6 +169,7 @@ import {
   CloudSession,
   createRuntime,
   type SessionRuntime,
+  sendOf,
   stateOf,
   UnsupportedCloudOperationError,
 } from "./cloud-session.ts";
@@ -782,7 +802,39 @@ export class LambdaConsumer {
 
     if (await this.cloud.launchAlreadyIssued(id, rt)) {
       this.logger.info("launch_idempotent_skip", { sessionId: id });
-      await this.catchUpLeftover(item);
+      if (args.turnId !== undefined && item !== null && item.activeTurnId !== args.turnId) {
+        // The session does not hold the launch's turn: an earlier delivery ended it, and that end
+        // may have stopped after it gave the session back (`idle`, or `failed`), before the settle
+        // that starts or fails the next queued prompt. As in `steer`, the row says what is left.
+        const row = await this.repo.getTurnSend(id, args.turnId);
+        if (row !== null) {
+          this.logger.info("turn_already_recorded", {
+            sessionId: id,
+            turnId: args.turnId,
+            status: row.status,
+            stopReason: row.stopReason,
+          });
+          await this.finishRecordedTurn(rt, {
+            turnId: args.turnId,
+            row,
+            launch: true,
+            afterSeq: item.eventSeq,
+            prompt: args.prompt,
+          });
+          return;
+        }
+        if (item.status === "failed") {
+          // A launch that failed before its turn had a row (`failLaunch`), and may have stopped
+          // after it wrote `failed`: its settle fails the prompts that wait on the queue.
+          await this.settle(rt, { sessionId: id, turnId: null, outcome: "session_failed" });
+          return;
+        }
+      }
+      await this.catchUpLeftover(rt, item, {
+        launch: true,
+        prompt: args.prompt,
+        ...(args.turnId ? { turnId: args.turnId } : {}),
+      });
       return;
     }
     let apiKey: string;
@@ -832,16 +884,42 @@ export class LambdaConsumer {
         this.cloud.applyMachine(rt, { kind: "provisioned" });
         this.cloud.applyMachine(rt, { kind: "prompt.sent" });
         rt.activeTurnId = turnId;
-        const current = await this.repo.getSession(id);
-        if (current) {
-          const { result } = await this.repo.patchSession(id, {
-            status: rt.machine.session,
-            activeTurnId: turnId,
-            kiroSessionId,
-            model: args.model ?? current.model,
-            mode: args.mode ?? current.mode,
-            effort: args.effort ?? current.effort,
-          });
+        {
+          let written: SessionWrite;
+          try {
+            // The settings the launch did not set are kept from the item that the write reads (and
+            // whose version it checks): no read of its own stands outside this try. A session that
+            // is not there (`missing`) goes on, as before the mark.
+            written = (
+              await this.repo.patchSession(id, (current) => ({
+                status: rt.machine.session,
+                activeTurnId: turnId,
+                kiroSessionId,
+                model: args.model ?? current.model,
+                mode: args.mode ?? current.mode,
+                effort: args.effort ?? current.effort,
+              }))
+            ).result;
+          } catch (err) {
+            // The write that gives the session its first turn failed, and the worker is alive. The
+            // session is `provisioning` still (the write is not known to have landed, and when it
+            // did, the failure below overwrites it), and a redelivery in this container would take
+            // the launch for one that ran (`rt.launched`) and leave it so for ever. The launch
+            // fails, as one that could not start. The Kiro session that `session/new` made is named
+            // nowhere and is left (issue:k55r702j); its id is logged for whoever looks for it.
+            this.logger.error("launch_first_write_failed", {
+              sessionId: id,
+              turnId,
+              kiroSessionId,
+              error: String(err),
+            });
+            rt.machine = { session: "provisioning", turn: null };
+            rt.kiroSessionId = null;
+            rt.activeTurnId = null;
+            await this.failLaunch(rt, err);
+            return;
+          }
+          const result = written;
           if (result === "deleted") {
             // Deleted while the sandbox started: the delete found no Kiro session to remove, so
             // this one is removed here (best effort), and no turn starts.
@@ -861,18 +939,39 @@ export class LambdaConsumer {
         this.metrics.count("LaunchPath", 1, { path: "engine" });
         this.logger.info("session_launched", { sessionId: id, path: "engine", kiroSessionId });
 
-        // The launch turn is the session's first turn.
-        if (!(await this.cloud.recordTurnStart(rt, turnId, args.prompt, USER_TRIGGER))) {
-          // The delete landed after the Kiro id was written; it may have read the row before.
-          await this.deleteOrphanRemote(engine, id, kiroSessionId);
-          await this.finishedAfterDelete(rt, turnId, { started: false });
+        // The launch turn is the session's first turn. A write that fails from here until the prompt
+        // is sent leaves a turn that Kiro never got: it ends as failed, and so does the session.
+        const unsent = { turnId, launch: true, afterSeq, sure: true, prompt: args.prompt } as const;
+        try {
+          const recorded = await this.cloud.recordTurnStart(rt, turnId, args.prompt, USER_TRIGGER);
+          if (recorded === "deleted") {
+            // The delete landed after the Kiro id was written; it may have read the row before.
+            await this.deleteOrphanRemote(engine, id, kiroSessionId);
+            await this.finishedAfterDelete(rt, turnId, { started: false });
+            return;
+          }
+          if (recorded !== "written") {
+            // Another delivery wrote this turn's row: it is not started a second time.
+            await this.finishRecordedTurn(rt, { ...unsent, row: recorded.exists });
+            return;
+          }
+          if (args.turnId && !(await this.queuedPromptStarted(rt, turnId))) {
+            // A marked or deleted session: the delete ends the turn (see queuedPromptStarted).
+            return;
+          }
+        } catch (err) {
+          // Not marked: Kiro has not got the prompt, so the turn ends as never sent.
+          await this.endUnsentTurn(rt, { ...unsent, cause: err });
           return;
         }
-        if (args.turnId && !(await this.queuedPromptStarted(rt, turnId))) {
-          // The prompt was failed while the turn was being stored: its failure is the turn's end.
-          return;
-        }
-        await this.runTurn(rt, engine, turnId, args.prompt, { afterSeq, turnOrdinal: 1 }, opts);
+        await this.runTurn(
+          rt,
+          engine,
+          turnId,
+          args.prompt,
+          { afterSeq, turnOrdinal: 1, launch: true },
+          opts,
+        );
       },
       (err) => this.failLaunch(rt, err),
     );
@@ -883,6 +982,11 @@ export class LambdaConsumer {
    * something its owner can put right, so the event log says so first.
    */
   private async failLaunch(rt: SessionRuntime, err: unknown): Promise<void> {
+    // Until `failed` is written this runtime has not launched: any read or write below that throws
+    // brings the command back, and the redelivery to this warm container must launch (or fail)
+    // again, not take the launch for one that ran and leave the session `provisioning` for ever.
+    rt.launched = false;
+    rt.machine = { session: "provisioning", turn: null };
     if (await this.isDeleted(rt.id)) {
       // Deleted while it launched: it stays deleted, and nobody is told the launch failed.
       await this.finishedAfterDelete(rt, null, { started: false });
@@ -903,14 +1007,17 @@ export class LambdaConsumer {
         this.now(),
       );
     }
-    rt.launched = true;
     this.cloud.applyMachine(rt, { kind: "provision_failed" });
     rt.activeTurnId = null;
     rt.turnStartedAt = null;
+    // A write that throws here leaves `rt.launched` false (above): the redelivery launches again,
+    // as a container that has not seen the session would (a Kiro session that this one made, if
+    // any, is the leak of issue:k55r702j).
     const { result } = await this.repo.patchSession(rt.id, {
       status: rt.machine.session,
       activeTurnId: null,
     });
+    rt.launched = true;
     if (result === "deleted") {
       await this.finishedAfterDelete(rt, null, { started: false });
       return;
@@ -944,8 +1051,33 @@ export class LambdaConsumer {
     const { rt, item } = await this.refresh(id);
     if (turnId !== undefined && item?.activeTurnId === turnId) {
       this.logger.info("prompt_idempotent_skip", { sessionId: id, turnId });
-      await this.catchUpLeftover(item);
+      await this.catchUpLeftover(rt, item, { prompt: content, ...(trigger ? { trigger } : {}) });
       return;
+    }
+    if (turnId !== undefined) {
+      // The session does not hold this turn. A turn that has a row was started by an earlier
+      // delivery of this command (ADR 8kq404jn), whose end may have stopped after it gave the
+      // session back: the settle, which ends the row and starts the next queued prompt, may not
+      // have run. Read before the queue's entry and `issuedTurns`, which only say that the turn was
+      // taken: the row is never started again, and what its end left undone is finished.
+      const row = await this.repo.getTurnSend(id, turnId);
+      if (row !== null) {
+        this.logger.info("turn_already_recorded", {
+          sessionId: id,
+          turnId,
+          status: row.status,
+          stopReason: row.stopReason,
+        });
+        await this.finishRecordedTurn(rt, {
+          turnId,
+          row,
+          launch: false,
+          afterSeq: item?.eventSeq ?? 0,
+          prompt: content,
+          ...(trigger ? { trigger } : {}),
+        });
+        return;
+      }
     }
     if (turnId !== undefined && queued) {
       await this.startQueuedPrompt(rt, item, content, turnId, opts);
@@ -1076,17 +1208,22 @@ export class LambdaConsumer {
    * transaction that fails the prompt (`TransactionConflictException`, which the SDK does not try
    * again).
    *
-   * Nothing is ended here and the prompt's status is not asked: what ends the turn is the delete,
-   * which decides once, from the rows, who owns the end ({@link endTurnOfDeleted}). So when the
-   * answer is false or an error, the session is read, and a read that fails counts as "no mark"
-   * (DL-26):
+   * Nothing is ended here: in a marked or deleted session what ends the turn is the delete, which
+   * decides once, from the rows, who owns the end ({@link endTurnOfDeleted}). So when the answer is
+   * false or an error, the session is read first, and a read that fails counts as "no mark"
+   * (DL-26); the prompt's entry is read only in a session that is not marked, below:
    *
    *  - deleted: the late finish, as for a turn that finds its session deleted
    *    ({@link finishedAfterDelete}).
    *  - marked: the turn does not run, and the row stays `running` for the delete command behind
    *    this one ({@link stopForDeleting}, step `prompt_start`).
-   *  - otherwise: as before this change. The error is thrown (the message is delivered again), and
-   *    a false answer goes on with the turn.
+   *  - otherwise the error is thrown. The callers hold it in the try that ends a turn whose prompt
+   *    Kiro never got ({@link endUnsentTurn}), so the turn ends once as failed with `not_sent` and
+   *    the session is given back (ADR 8kq404jn).
+   *  - a false answer in a session that is not marked: the entry is read. One that has started is
+   *    this worker's own write, whose answer was lost, and the turn goes on. One that has failed
+   *    (the API failed it as `not_sent` after a send that it took for lost, issue w2d84w8s) must not
+   *    run: an error is thrown, as above, and the prompt's own `turn.failed` is the turn's one end.
    */
   private async queuedPromptStarted(rt: SessionRuntime, turnId: string): Promise<boolean> {
     let error: unknown;
@@ -1118,6 +1255,10 @@ export class LambdaConsumer {
     }
     if (error !== undefined) {
       throw error;
+    }
+    const entry = await this.repo.getQueuedPrompt(rt.id, turnId);
+    if (entry?.status === "failed") {
+      throw new Error(`the queued prompt failed before its turn started: ${entry.failReason}`);
     }
     return true;
   }
@@ -1154,6 +1295,23 @@ export class LambdaConsumer {
       keyError = err;
     }
     const tid = turnId ?? ulid();
+    if (turnId !== undefined) {
+      // `steer` has read the turn's row: there is none.
+      if (trigger?.inboxIds && trigger.inboxIds.length > 0) {
+        // A wake starts only while its items are still claimed for it. Items that went back to
+        // pending (its turn ended unsent, and the row of that end could not be written) or that a
+        // drain claimed for another turn since are not its own any more: running it would send the
+        // same wake twice.
+        const ids = new Set(trigger.inboxIds);
+        const held = (await this.repo.queryInbox(id)).some(
+          (i) => ids.has(i.id) && i.status === "delivered" && i.deliveredTurnId === turnId,
+        );
+        if (!held) {
+          this.logger.info("wake_items_not_held", { sessionId: id, turnId });
+          return;
+        }
+      }
+    }
     const begun = await this.cloud.beginResume(rt, id, turnId, tid);
     if (begun === "duplicate") {
       return;
@@ -1164,10 +1322,31 @@ export class LambdaConsumer {
       await this.stopForDeleting(rt, tid, trigger, "turn_write");
       return;
     }
-    if (
-      begun === "deleted" ||
-      !(await this.cloud.recordTurnStart(rt, tid, prompt, trigger ?? USER_TRIGGER))
-    ) {
+    // A write that fails from here until the prompt is sent leaves a turn that Kiro never got, and
+    // the worker knows it: the turn ends as failed now (the redelivery would end it as well).
+    const unsent = {
+      turnId: tid,
+      launch: false,
+      afterSeq,
+      sure: true,
+      prompt,
+      ...(trigger ? { trigger } : {}),
+    } as const;
+    let recorded: Awaited<ReturnType<CloudSession["recordTurnStart"]>> = "deleted";
+    if (begun !== "deleted") {
+      try {
+        recorded = await this.cloud.recordTurnStart(rt, tid, prompt, trigger ?? USER_TRIGGER);
+      } catch (err) {
+        await this.endUnsentTurn(rt, { ...unsent, cause: err });
+        return;
+      }
+    }
+    if (typeof recorded === "object") {
+      // Another delivery wrote the row between the read above and the put: not started twice.
+      await this.finishRecordedTurn(rt, { ...unsent, row: recorded.exists });
+      return;
+    }
+    if (recorded === "deleted") {
       // Deleted since the command was read: the turn does not start, and a prompt that was
       // claimed for it fails as the delete would have failed it.
       if (queuedPrompt) {
@@ -1183,9 +1362,17 @@ export class LambdaConsumer {
       await this.finishedAfterDelete(rt, tid, { started: false });
       return;
     }
-    if (queuedPrompt && !(await this.queuedPromptStarted(rt, tid))) {
-      // The prompt was failed while the turn was being stored: its failure is the turn's end.
-      return;
+    if (queuedPrompt) {
+      try {
+        if (!(await this.queuedPromptStarted(rt, tid))) {
+          // A marked or deleted session: the delete ends the turn (see queuedPromptStarted).
+          return;
+        }
+      } catch (err) {
+        // Not marked: Kiro has not got the prompt, so the turn ends as never sent.
+        await this.endUnsentTurn(rt, { ...unsent, cause: err });
+        return;
+      }
     }
     const cloudId = rt.kiroSessionId;
     if (!cloudId) {
@@ -1248,13 +1435,42 @@ export class LambdaConsumer {
     engine: KasEngine,
     turnId: string,
     text: string,
-    place: { afterSeq: number; turnOrdinal: number },
+    place: { afterSeq: number; turnOrdinal: number; launch?: true },
     opts: HandleOptions,
     trigger?: TurnTrigger,
   ): Promise<void> {
     const cloudId = rt.kiroSessionId;
     if (!cloudId) {
       throw new Error("runTurn needs a cloud session id");
+    }
+
+    // Record on the turn's row that the prompt is about to be sent, with the turn's place in Kiro's
+    // history. It is the last write before the prompt and stands BEFORE the read of the mark below,
+    // so nothing slow comes between that read and the prompt. One conditional write of the turn row
+    // for each turn. The write is refused for a row that has ended, so a worker that was slow (and
+    // whose turn a redelivery has ended as never sent) does not send the prompt afterwards. A write
+    // that fails leaves a prompt that was not sent, and the worker knows it.
+    let marked: Awaited<ReturnType<CloudSession["markPromptSending"]>> | undefined;
+    let markError: unknown;
+    try {
+      marked = await this.cloud.markPromptSending(rt, turnId, place.turnOrdinal);
+    } catch (err) {
+      markError = err;
+    }
+    if (marked === "ended") {
+      await this.stopForEndedTurn(rt, turnId);
+      return;
+    }
+    if (marked !== "marked") {
+      await this.endUnsentTurn(rt, {
+        turnId,
+        launch: place.launch === true,
+        afterSeq: place.afterSeq,
+        sure: true,
+        ...(trigger ? { trigger } : {}),
+        cause: markError ?? new Error("the turn's row is gone"),
+      });
+      return;
     }
 
     // The third of the three reads (DL-7), right before the prompt is sent to Kiro. Only code that
@@ -1623,13 +1839,45 @@ export class LambdaConsumer {
   /* -------------------------------- catch-up ------------------------------- */
 
   /**
-   * Schedule a catch-up for a turn a redelivered command finds still running
-   * (its first delivery died before it could detach). The turn's ordinal is
-   * not known here, so the catch-up falls back to the replay's last turn and
-   * writes nothing when that turn's text diverges from the log.
+   * A redelivered command finds the turn it carries still active: its first delivery stopped
+   * before the turn ended. The turn's row says what the first worker had done (ADR 8kq404jn):
+   *
+   *  - a row that has ended: its worker stopped before it gave the session back. It is finished at
+   *    once ({@link finishRecordedTurn}), not left to a catch-up that would keep the session
+   *    `running` for 6 hours.
+   *  - no row, or `not_sent`: Kiro never got the prompt. The turn ends once as failed
+   *    ({@link endUnsentTurn}); nothing starts it again, since the first worker may still be alive.
+   *    When the end is refused because that worker has just written `sending`, the turn is caught
+   *    up like the next case.
+   *  - `sending`: the prompt may have been sent. A catch-up looks for the turn at the place the
+   *    row records (`turnOrdinal`). A replay that does not hold the turn there leaves the round
+   *    pending, and the turn ends at {@link CATCH_UP_MAX_AGE_MS} as `catch_up_expired`; it is never
+   *    given another turn's answer.
+   *  - no field (an open row written by a worker of the version before the mark): nothing is known,
+   *    and the catch-up has no place, so it takes the replay's last turn and writes nothing when that
+   *    turn's text diverges from the log (`planCatchUp`). This is the only catch-up that starts
+   *    without a place. It matters for as long as such a row can be open and its command can be
+   *    delivered again: the 6 hours of a catch-up, and the 4 days that the command queue keeps a
+   *    message that is not deleted, after the deploy that brings the field. Delete this branch, and
+   *    the ordinal's `?` in {@link CatchUpMessage}, when that time has passed.
    */
-  private async catchUpLeftover(item: SessionMetaItem | null): Promise<void> {
+  private async catchUpLeftover(
+    rt: SessionRuntime,
+    item: SessionMetaItem | null,
+    ctx: { trigger?: TurnTrigger; launch?: boolean; turnId?: string; prompt?: string } = {},
+  ): Promise<void> {
     if (item?.status !== "running" || !item.activeTurnId || !item.kiroSessionId) {
+      return;
+    }
+    if (ctx.turnId !== undefined && ctx.turnId !== item.activeTurnId) {
+      // A launch delivered again long after its own turn: the turn that runs now is another one,
+      // and not this command's to end or to catch up. (A launch command of the version before
+      // carries no turn id and cannot tell.)
+      this.logger.info("launch_redelivered_for_another_turn", {
+        sessionId: item.id,
+        turnId: ctx.turnId,
+        activeTurnId: item.activeTurnId,
+      });
       return;
     }
     if (item.deleteRequestedAt !== undefined) {
@@ -1640,15 +1888,416 @@ export class LambdaConsumer {
       });
       return;
     }
+    const turnId = item.activeTurnId;
+    let turn = await this.repo.getTurnSend(item.id, turnId);
+    let send = sendOf(turn);
+    this.logger.info("turn_redelivered", { sessionId: item.id, turnId, send });
+    const which = {
+      turnId,
+      launch: ctx.launch === true,
+      afterSeq: 0,
+      ...(ctx.prompt !== undefined ? { prompt: ctx.prompt } : {}),
+      ...(ctx.trigger ? { trigger: ctx.trigger } : {}),
+    };
+    if (turn !== null && turn.status !== "queued" && turn.status !== "running") {
+      // The turn's row has ended and the session still runs it: the worker that ended it stopped
+      // before it gave the session back. Finished now, not after a catch-up's 6 hours.
+      await this.finishRecordedTurn(rt, { ...which, row: turn });
+      return;
+    }
+    if (send === "never_sent") {
+      const ended = await this.endUnsentTurn(rt, { ...which, sure: false });
+      if (ended !== "may_be_sent") {
+        return;
+      }
+      // The first worker marked the row `sending` between our read and our write.
+      turn = await this.repo.getTurnSend(item.id, turnId);
+      send = sendOf(turn);
+    }
     await this.startCatchUp({
       kind: "catchUp",
       sessionId: item.id,
       kiroSessionId: item.kiroSessionId,
-      turnId: item.activeTurnId,
+      turnId,
       afterSeq: 0,
       attempt: 1,
       detachedAt: this.now(),
+      ...(send === "may_be_sent" && turn?.turnOrdinal !== undefined
+        ? { turnOrdinal: turn.turnOrdinal }
+        : {}),
     });
+  }
+
+  /**
+   * Kiro never got a turn's prompt: end the turn once, as failed with `not_sent`, and the session
+   * with it (a launch's session ends `failed`, any other goes back to `idle`). The order is the
+   * order of what can be retried: each step is idempotent and the turn row, written first, is the
+   * one the redelivery reads, so a worker that stops between two steps, or a write that fails,
+   * leaves a turn that the next delivery finishes (it finds its row `failed` with `not_sent`).
+   *
+   *  1. The row: ended as failed. `sure` is a worker that has not sent the prompt and knows it
+   *     (a write failed before it); otherwise (a redelivery) only a row that still says `not_sent`
+   *     is ended, in one conditional write, so that of this worker and a first worker that is only
+   *     slow, whose write of `sending` is refused for an ended row, one stands.
+   *  2. A wake's items go back to pending, counted and not due for a while, or are dropped at the
+   *     sixth try (`releaseUnsentWake`, ADR zkat313y), and a delayed drain is asked for when they
+   *     are due. This comes before the session is given back, so that a send that fails brings
+   *     the command back. The prompt on the queue is failed with `not_sent` (it writes a
+   *     `turn.failed` of its own: the one end of the turn).
+   *  3. A `turn.failed` is written unless the log has one for the turn already.
+   *  4. The session goes back to `idle` (`failed` for a launch), with no active turn, when it still
+   *     holds the turn: a later delivery that finishes this end leaves a session that moved on.
+   *  5. The settle starts the next queued prompt and drains the inbox; it skips the wake's items
+   *     while they are not due, so they cannot go round, and takes the others at once.
+   *
+   * A turn with no row gets a failed one, with the command's prompt (best effort), so that a later
+   * delivery reads it as ended and does not start it.
+   *
+   * A marked or deleted session keeps its own way of ending the turn: nothing is ended here, and the
+   * delete command does it (`session_deleted`), as for a turn that was stopped for the mark.
+   *
+   * Says `may_be_sent` when a redelivery's conditional end was refused because the row no longer
+   * says `not_sent`; `stopped` when something else owns the end of the turn; `ended` otherwise.
+   */
+  private async endUnsentTurn(
+    rt: SessionRuntime,
+    turn: {
+      turnId: string;
+      launch: boolean;
+      afterSeq: number;
+      sure: boolean;
+      trigger?: TurnTrigger;
+      cause?: unknown;
+      /** The prompt, for the failed row that a turn with no row gets. */
+      prompt?: string;
+    },
+  ): Promise<"ended" | "may_be_sent" | "stopped"> {
+    const { turnId, trigger } = turn;
+    const id = rt.id;
+    const session = await this.repo.getSession(id);
+    if (session === null || isLockedStatus(session.status)) {
+      await this.finishedAfterDelete(rt, turnId);
+      return "stopped";
+    }
+    if (session.deleteRequestedAt !== undefined) {
+      await this.stopForDeleting(rt, turnId, trigger, "turn_not_sent");
+      return "stopped";
+    }
+
+    const patch = { status: "failed", stopReason: "not_sent" } as const;
+    let end: UnsentTurnEnd = turn.sure
+      ? await this.repo.finishTurn(id, turnId, patch)
+      : await this.repo.endUnsentTurn(id, turnId, patch);
+    if (end === "missing") {
+      // No row: it gets a failed one, so that a later delivery of the command reads the turn as
+      // ended and does not start it. Best effort: a row that can never be written must not bring
+      // the command back for the 4 days the queue keeps it. A row that appeared meanwhile is ended
+      // with the condition, as a row that was there.
+      if ((await this.writeFailedRow(rt, turnId, turn.prompt, trigger)) === "exists") {
+        end = await this.repo.endUnsentTurn(id, turnId, patch);
+        if (end === "sent") {
+          return "may_be_sent";
+        }
+      }
+    }
+    if (end === "sent") {
+      return "may_be_sent";
+    }
+    if (end === "already_ended") {
+      // Ended by someone. A turn that failed is finished here: this call's own earlier try
+      // (`not_sent`), or the failure of a turn that could not load (the worker's `failTurn`, which
+      // died before it gave the session back). One that completed was ended by the worker that had
+      // sent the prompt, and a delete's ending (`session_deleted`) is the delete's: both are left.
+      const row = await this.repo.getTurnSend(id, turnId);
+      if (row?.status !== "failed" || row.stopReason?.startsWith("session_deleted")) {
+        return "stopped";
+      }
+    }
+
+    this.logger.error("turn_not_sent", {
+      sessionId: id,
+      turnId,
+      launch: turn.launch,
+      by: turn.sure ? "worker" : "redelivery",
+      row: end,
+      ...(turn.cause !== undefined ? { error: String(turn.cause) } : {}),
+    });
+    if (end !== "already_ended") {
+      // Counted once: a try that finishes an earlier try's end (the row is `failed` already) is not another failure.
+      this.metrics.count(turn.launch ? "CloudLaunchFailed" : "CloudTurnFailed");
+    }
+
+    if (trigger?.inboxIds && trigger.inboxIds.length > 0) {
+      // Nobody got the items: each goes back to pending, not due for 1, 2, 4, 8 or 14 minutes by
+      // the number of its unsent turns, and is dropped (`not_sent`) at the sixth. The drain that
+      // takes them then is asked for here, before the session is given back, so that a send that
+      // fails brings this command back; it is asked for also when an earlier try released them.
+      // The settle's own drain skips them while they are not due, so it cannot send them round.
+      const { dueAt } = await this.repo.releaseUnsentWake(id, trigger.inboxIds, turnId);
+      if (dueAt !== null) {
+        await this.settler.drainLater(id, dueAt);
+      }
+    }
+    await failQueuedPrompt(this.queueDeps, id, turnId, { reason: "not_sent", source: "bridge" });
+    if (!(await this.endedInLog(id, turnId, turn.afterSeq))) {
+      await this.cloud.writeEvent(
+        rt,
+        {
+          type: "turn.failed",
+          sessionId: id,
+          turnId,
+          replay: false,
+          rawType: "prompt_not_sent",
+          failureReason: "error",
+          payload: { source: "kiro-remote", reason: "not_sent", launch: turn.launch },
+        },
+        this.now(),
+      );
+    }
+
+    if (session.activeTurnId === turnId) {
+      // Given back only by the turn that holds it: a later delivery that finishes this end must
+      // not touch a session that has moved on.
+      if (turn.launch) {
+        rt.machine = { session: "failed", turn: null };
+      } else {
+        rt.machine = { session: "running", turn: "running" };
+        this.cloud.applyMachine(rt, { kind: "prompt.error" });
+      }
+      rt.activeTurnId = null;
+      rt.turnStartedAt = null;
+      if ((await this.cloud.persistSessionStatus(rt)) === "deleted") {
+        await this.finishedAfterDelete(rt, turnId, { started: false });
+        return "stopped";
+      }
+    }
+    await this.settle(rt, {
+      sessionId: id,
+      turnId,
+      outcome: turn.launch ? "session_failed" : "failed",
+      // A redelivery does not know where the turn began, and the turn wrote no event worth harvesting.
+      afterSeq: turn.sure ? turn.afterSeq : session.eventSeq,
+    });
+    return "ended";
+  }
+
+  /**
+   * The failed row of a turn that Kiro never got and that had no row (ADR 8kq404jn), with the
+   * prompt the command carries. Best effort: a write that fails is logged and the end goes on.
+   * Says `exists` when a row appeared since the turn was found without one.
+   */
+  private async writeFailedRow(
+    rt: SessionRuntime,
+    turnId: string,
+    prompt: string | undefined,
+    trigger: TurnTrigger | undefined,
+  ): Promise<"written" | "exists" | "not_written"> {
+    const at = new Date(this.now()).toISOString();
+    try {
+      const written = await this.repo.putTurn({
+        PK: sessionPk(rt.id),
+        SK: turnSk(turnId),
+        id: turnId,
+        sessionId: rt.id,
+        prompt: prompt ?? "",
+        status: "failed",
+        stopReason: "not_sent",
+        startedAt: at,
+        endedAt: at,
+        metering: null,
+        trigger: trigger ?? USER_TRIGGER,
+        sendState: "not_sent",
+      });
+      return written === "exists" ? "exists" : "written";
+    } catch (err) {
+      this.logger.warn("unsent_turn_row_not_written", {
+        sessionId: rt.id,
+        turnId,
+        error: String(err),
+      });
+      return "not_written";
+    }
+  }
+
+  /**
+   * A turn whose row is there when this delivery comes to start it, or that the session still runs
+   * after its row ended: another delivery started it, and it is never started again. What that
+   * delivery's end left undone is finished here, each step idempotent:
+   *
+   *  - a row that failed with `not_sent`, or is open and `not_sent`: the end of a turn Kiro never got
+   *    ({@link endUnsentTurn}), which finds the row ended and does the rest;
+   *  - a row that ended otherwise: its `turn.failed` when the log has none, the session given back
+   *    when it still holds the turn, and the settle (the harvest, the queue and the inbox) again;
+   *  - an open row that the session no longer holds: its worker gave the session back and stopped
+   *    before its settle ended the row, which would read `running` for ever. It ends as the log
+   *    says (`turn.completed` there, or `turn.failed`; completed when neither, since a worker gives
+   *    a failed turn back only after it has ended the row), then as above.
+   *
+   * A deleted session keeps its own way of ending the turn. So does a marked one, for the turn
+   * it holds; an open row that a marked session no longer holds is ended as its log says, since
+   * the delete ends only the turn it finds held.
+   *
+   * It can run more than once for a turn, and the second run changes nothing: the row's first
+   * ending stands, the end's event is written only when the log has none, the session is given
+   * back only while it holds the turn, a queued prompt is claimed by one drain, and the harvest is
+   * idempotent.
+   */
+  private async finishRecordedTurn(
+    rt: SessionRuntime,
+    turn: {
+      turnId: string;
+      row: TurnSend;
+      launch: boolean;
+      afterSeq: number;
+      trigger?: TurnTrigger;
+      prompt?: string;
+    },
+  ): Promise<void> {
+    const { turnId, row, trigger } = turn;
+    const id = rt.id;
+    const session = await this.repo.getSession(id);
+    if (session === null || isLockedStatus(session.status)) {
+      await this.finishedAfterDelete(rt, turnId);
+      return;
+    }
+    if (session.deleteRequestedAt !== undefined) {
+      // The delete ends the turn the session holds. An open row that it no longer holds would be
+      // ended by nobody: it ends as its log says, and the delete does the rest (the queue, the wakes).
+      const open = row.status === "queued" || row.status === "running";
+      if (open && session.activeTurnId !== turnId) {
+        const events = (await this.allEventsAfter(id, 0)).filter((e) => e.turnId === turnId);
+        const failedOnly =
+          events.some((e) => e.type === "turn.failed" && e.rawType !== "operation_rejected") &&
+          !events.some((e) => e.type === "turn.completed");
+        const unsent = row.sendState === "not_sent";
+        await this.repo.finishTurn(id, turnId, {
+          status: unsent || failedOnly ? "failed" : "completed",
+          stopReason: unsent ? "not_sent" : failedOnly ? null : "end_turn",
+        });
+      }
+      await this.stopForDeleting(rt, turnId, trigger, "turn_recorded");
+      return;
+    }
+    if (row.stopReason?.startsWith("session_deleted")) {
+      // A delete ended it: the delete's own way, which gives the session back (or closes it).
+      return;
+    }
+    const open = row.status === "queued" || row.status === "running";
+    if (
+      (row.status === "failed" && row.stopReason === "not_sent") ||
+      (open && row.sendState === "not_sent")
+    ) {
+      // Where the turn began is not known to this delivery: its end is looked for in the whole log.
+      // An open row has only been read here: its end is conditional on `not_sent`, so that a worker
+      // that is about to send the prompt, and writes `sending` first, keeps its turn.
+      const ended = await this.endUnsentTurn(rt, { ...turn, afterSeq: 0, sure: !open });
+      if (ended === "may_be_sent") {
+        const fresh = await this.repo.getTurnSend(id, turnId);
+        if (fresh !== null && fresh.sendState !== "not_sent") {
+          await this.finishRecordedTurn(rt, { ...turn, row: fresh });
+        }
+      }
+      return;
+    }
+    const held = session.activeTurnId === turnId;
+    if (open && held) {
+      // Another delivery wrote the row and may have sent the prompt (`sending`, or a row of the
+      // version before): not this delivery's to decide. A catch-up follows it, at its place when
+      // the row records one. Only a put that races another delivery of the same turn comes here.
+      if (session.kiroSessionId) {
+        await this.startCatchUp({
+          kind: "catchUp",
+          sessionId: id,
+          kiroSessionId: session.kiroSessionId,
+          turnId,
+          afterSeq: 0,
+          attempt: 1,
+          detachedAt: this.now(),
+          ...(row.sendState === "sending" && row.turnOrdinal !== undefined
+            ? { turnOrdinal: row.turnOrdinal }
+            : {}),
+        });
+      }
+      return;
+    }
+    const events = (await this.allEventsAfter(id, 0)).filter((e) => e.turnId === turnId);
+    const completedEv = events.find((e) => e.type === "turn.completed");
+    const failedEv = events.find(
+      (e) => e.type === "turn.failed" && e.rawType !== "operation_rejected",
+    );
+    let failed = row.status === "failed";
+    let stopReason = row.stopReason;
+    if (open) {
+      failed = failedEv !== undefined && completedEv === undefined;
+      const said = (completedEv?.payload as { stopReason?: string } | undefined)?.stopReason;
+      // The settle below ends the row with this outcome.
+      stopReason = failed ? null : (said ?? "end_turn");
+    }
+    this.logger.info("turn_finished_by_redelivery", {
+      sessionId: id,
+      turnId,
+      status: row.status,
+      held,
+    });
+    if (failed && failedEv === undefined) {
+      await this.cloud.writeEvent(
+        rt,
+        {
+          type: "turn.failed",
+          sessionId: id,
+          turnId,
+          replay: false,
+          rawType: "turn_failed",
+          failureReason: "error",
+          payload: { source: "kiro-remote", reason: stopReason ?? "turn_failed" },
+        },
+        this.now(),
+      );
+    }
+    if (held) {
+      rt.machine = { session: "running", turn: "running" };
+      this.cloud.applyMachine(
+        rt,
+        failed
+          ? { kind: "prompt.error" }
+          : { kind: "prompt.response", stopReason: stopReason ?? "end_turn" },
+      );
+      rt.activeTurnId = null;
+      rt.turnStartedAt = null;
+      if ((await this.cloud.persistSessionStatus(rt)) === "deleted") {
+        await this.finishedAfterDelete(rt, turnId, { started: false });
+        return;
+      }
+    }
+    await this.settle(rt, {
+      sessionId: id,
+      turnId,
+      outcome: failed ? "failed" : "completed",
+      ...(stopReason ? { stopReason } : {}),
+      // Where the turn began is not known here: the harvest reads the whole log (it is idempotent).
+      afterSeq: 0,
+    });
+  }
+
+  /**
+   * The worker's write of `sending` was refused: the turn's row has ended, which only a delete (the
+   * session is deleted, and the delete ended the turn) or a redelivery's end of an unsent turn does,
+   * and a redelivery cannot run while this worker does (the queue holds the group's next message
+   * for the visibility timeout, which is the function's timeout). The prompt is not sent. A deleted
+   * session is finished as for any late worker; otherwise whoever ended the turn owns the rest.
+   */
+  private async stopForEndedTurn(rt: SessionRuntime, turnId: string): Promise<void> {
+    const session = await this.repo.getSession(rt.id);
+    this.logger.warn("prompt_not_sent_turn_already_ended", {
+      sessionId: rt.id,
+      turnId,
+      status: session?.status ?? null,
+    });
+    if (session === null || isLockedStatus(session.status)) {
+      await this.finishedAfterDelete(rt, turnId, { started: false });
+      return;
+    }
+    this.forget(rt.id, rt.kiroSessionId);
   }
 
   /** Start the durable catch-up execution for a detached turn. */
@@ -2234,6 +2883,12 @@ export class LambdaConsumer {
     if (ended === "already_ended") {
       return;
     }
+    if (ended === "missing" && (await this.endedInLog(rt.id, turnId, 0))) {
+      // A turn with no row has no record of its end but the log, and every path that finds the
+      // session deleted comes here: a delete delivered twice, a late worker, a worker that ends an
+      // unsent turn (q9q48kas, closed). The event is written once.
+      return;
+    }
     await this.cloud.writeEvent(
       rt,
       {
@@ -2250,35 +2905,48 @@ export class LambdaConsumer {
   }
 
   /**
-   * A turn of a marked session whose prompt is on the queue and never started: its row is there
-   * (the prompt was failed between the write of the turn and the call that marks it started, or the
-   * worker died there) or not (the answer of the write of the turn's start was lost, the mark
-   * landed, and the write sent again was refused as `deleting`). The prompt's own end writes the
-   * one `turn.failed` of that turn, so the turn does not write a second one; a prompt still open is
-   * failed here first. True when the prompt owns the end: it has failed, and its `turn.failed` is
-   * in the event log. A prompt whose event could not be written (the queue swallows that, or the
-   * API died between the two) leaves the turn without an end, so it is false then and the turn
-   * writes its own. What is left: a caller that has written the prompt's status and not yet its
-   * event when this looks, and then writes it, gives the turn two ends (issue cbqytesc).
+   * Whether the event log holds an event that ends the turn: a `turn.failed` under its id that is
+   * not a refused command (a refused cancel writes `operation_rejected` under the id of the turn
+   * that runs, and ends nothing), or a `turn.completed`. It is the condition of `endsTurn` in
+   * packages/mcp/src/events.ts, written here because that function is private to the MCP package
+   * and the bridge does not depend on it. Reads the log after `afterSeq`.
+   */
+  private async endedInLog(id: string, turnId: string, afterSeq: number): Promise<boolean> {
+    return (await this.allEventsAfter(id, afterSeq)).some(
+      (e) =>
+        e.turnId === turnId &&
+        (e.type === "turn.completed" ||
+          (e.type === "turn.failed" && e.rawType !== "operation_rejected")),
+    );
+  }
+
+  /**
+   * A turn whose prompt is on the queue and never started, in a marked session or in one closed
+   * because Kiro no longer has it (q9q48kas, closed): its row is there (the prompt was failed
+   * between the write of the turn and the call that marks it started, or the worker died there) or
+   * not (the answer of the write of the turn's start was lost, the mark landed, and the write sent
+   * again was refused as `deleting`; or the worker died between the two writes). The prompt's own
+   * end writes the one `turn.failed` of that turn, so the turn does not write a second one; a
+   * prompt still open is failed here first. True when the prompt owns the end: it has failed, and
+   * its `turn.failed` is in the event log. Only a `turn.failed` says so: a `turn.completed` is the
+   * turn's own end, not its prompt's, so it never makes the row say that the prompt owned it. A
+   * prompt whose
+   * event could not be written (the queue swallows that, or the API died between the two) leaves
+   * the turn without an end, so it is false then and the turn writes its own. What is left: a
+   * caller that has written the prompt's status and not yet its event when this looks, and then
+   * writes it, gives the turn two ends (issue cbqytesc).
    */
   private async endedByItsPrompt(
     id: string,
     turnId: string,
     reason: "session_deleted" | "session_deleted_externally",
   ): Promise<boolean> {
-    if ((await this.repo.getSession(id))?.deleteRequestedAt === undefined) {
-      return false;
-    }
     const prompt = await this.repo.getQueuedPrompt(id, turnId);
     if (!prompt || prompt.status === "started") {
       return false;
     }
     // Nothing is written when it had failed already: the event of that failure stands, if it exists.
     await failQueuedPrompt(this.queueDeps, id, turnId, { reason, source: "bridge" });
-    // An event that ends this turn: a `turn.failed` under its id that is not a refused command (a
-    // refused cancel writes `operation_rejected` under the id of the turn that runs, and ends
-    // nothing). It is the condition of `endsTurn` in packages/mcp/src/events.ts, written here
-    // because that function is private to the MCP package and the bridge does not depend on it.
     return (await this.allEventsAfter(id, 0)).some(
       (e) => e.turnId === turnId && e.type === "turn.failed" && e.rawType !== "operation_rejected",
     );
@@ -2431,7 +3099,9 @@ export class LambdaConsumer {
       | "session_new_write"
       | "session_load"
       | "prompt"
-      | "prompt_start" = "turn_write",
+      | "prompt_start"
+      | "turn_not_sent"
+      | "turn_recorded" = "turn_write",
   ): Promise<void> {
     this.logger.info("turn_not_started_session_deleting", { sessionId: rt.id, turnId, at });
     this.forget(rt.id, rt.kiroSessionId);

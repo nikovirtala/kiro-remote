@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAV86MTR02GG02MKRMQ9W9TS
+subject: 77fyvpsa
+type: assigned
+at: 2026-12-27T07:59:49Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  set:
+    - kiro@example.com

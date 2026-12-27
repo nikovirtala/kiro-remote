@@ -151,7 +151,26 @@ export interface TurnItem {
   trigger?: TurnTrigger;
   /** The start of `prompt`, kept when it is a pointer to S3 (see {@link QueuedPromptItem.promptHead}). */
   promptHead?: string;
+  /**
+   * Whether the turn's prompt reached Kiro, as the bridge knows it (ADR 8kq404jn, what is stored for a
+   * turn before its prompt is sent). A turn row is written `not_sent`; the worker changes it to
+   * `sending` right before it sends the prompt, together with `turnOrdinal`. A row that says
+   * `not_sent` (or no row at all) is a prompt Kiro never got. A row that says `sending` may have
+   * been sent. Absent on a row written by a worker of the version before: nothing is known then.
+   */
+  sendState?: TurnSendState;
+  /**
+   * The turn's 1-based place among the turns of Kiro's history (the number of `turn_start` markers
+   * in the load replay before the prompt, plus one; 1 for a launch). Set with `sendState: "sending"`;
+   * a catch-up looks for the turn at this place.
+   */
+  turnOrdinal?: number;
+  /** When `sendState` became `sending`. ISO-8601. */
+  sendingAt?: string;
 }
+
+/** See {@link TurnItem.sendState}. */
+export type TurnSendState = "not_sent" | "sending";
 
 export type PrState = "open" | "closed" | "merged" | "unknown";
 export type LinkMethod = "harvest" | "trailer" | "manual";
@@ -278,6 +297,11 @@ export interface InboxItem {
   autoClose: boolean;
   /** What caused the wake (the change feed's `source`). Absent on items written before the feed. */
   origin?: FeedSource;
+  /**
+   * How many turns were claimed for this item and ended with `not_sent`
+   * (`Repository.releaseUnsentWake`). Absent on an item that never had one.
+   */
+  unsentAttempts?: number;
   ttl: number;
 }
 

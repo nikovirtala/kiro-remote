@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAVDT1HVPT5DGM3TPFHJZWQ9
+subject: 6ggwf33v
+type: closed
+at: 2026-12-27T09:37:48Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+reason: "1. A wake item that went back to pending after an unsent turn is taken again after a bounded time and dropped after a bounded number of attempts: Repository.releaseUnsentWake counts the attempt on the item (unsentAttempts), makes it not due for 1, 2, 4, 8 and 14 minutes, and drops it with not_sent at the sixth; the bridge sends one delayed drain for that time plus 2 seconds before it gives the session back (ADR zkat313y, proposed). The settle's drain takes the other pending items at once. 2. turn-never-sent.test.ts, 'the same write fails each time: six tries over 29 minutes, then the item is dropped with not_sent', on the in-memory fake and on the AWS Emulator: each try asserts the count, the due time, a drain that answers not_due before it, the delayed drain message (delay 62, 122, 242, 482, 842 s), and after the sixth the item dropped with not_sent and no further drain."
+data:
+  resolution: done

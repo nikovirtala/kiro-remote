@@ -184,12 +184,22 @@ export interface WaitState {
   wake: {
     id: string;
     outcome: "merged" | "closed" | "gone";
-    /** pending: waiting for the session to be idle; delivered: claimed for a turn; dropped. */
+    /**
+     * pending: waiting for the session to be idle, or (with `unsentAttempts`) to be sent again;
+     * delivered: claimed for a turn; dropped.
+     */
     status: "pending" | "delivered" | "dropped";
     /** The turn the wake runs as, once a drain claimed it. */
     turnId: string | null;
     dropReason: string | null;
     createdAt: string;
+    /**
+     * How many turns were claimed for the wake and ended with `not_sent`; 0 when
+     * none. The sixth drops it (`dropReason: "not_sent"`).
+     */
+    unsentAttempts: number;
+    /** When a pending wake is due: after a turn that was not sent, the time it is sent again. */
+    notBefore: string;
   } | null;
 }
 
@@ -238,6 +248,8 @@ export async function getWaitState(
           turnId: item.deliveredTurnId,
           dropReason: item.dropReason,
           createdAt: item.createdAt,
+          unsentAttempts: item.unsentAttempts ?? 0,
+          notBefore: item.notBefore,
         }
       : null,
   };

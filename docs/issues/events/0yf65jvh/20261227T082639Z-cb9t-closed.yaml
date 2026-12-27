@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAV9QSF8WPXSR48XNZ32CB9T
+subject: 0yf65jvh
+type: closed
+at: 2026-12-27T08:26:39Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+reason: "1. packages/bridge/test/turn-never-sent.test.ts, for a wake and for a queued prompt (and for an idle prompt and a launch): 'dies at the write of the turn's row' and 'fails at the write of the turn's row' fail that write after the session was given the turn, deliver the command again (to a fresh worker, and to the same container), and the fake engine's previous turn holds PREVIOUS ANSWER; no event under the new turn id contains it (noPreviousAnswer) in any of the 104 cells, on the in-memory fake and on the AWS Emulator. 2. The redelivery ends the turn once as failed with not_sent (row failed, one turn.failed, the session idle, the next prompt runs); the queued prompt is failed with not_sent, a wake's items are back to pending (cells 'ended' and 'a wake whose turn can never be written'). 3. A wait reads the turn as failed/not_sent (getTurnState in the same cells) and as a turn.failed event. 4. The same for a launch: the session ends failed, its prompt is failed with not_sent. Decision: ADR 8kq404jn (proposed)."
+data:
+  resolution: done

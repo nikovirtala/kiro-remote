@@ -33,7 +33,9 @@ const harness = (opts: { allowedRepos?: string[] } = {}) =>
   buildInProcess({ ids: [SESSION, TURN, "cmd-1"], ...opts });
 
 async function putTurn(h: InProcHarness, status: string, stopReason: string | null = null) {
-  await h.repo.putTurn({
+  // Seeded on the fake table as it is: `putTurn` writes a turn's row once (ADR 8kq404jn), and
+  // these tests move the row from running to its end.
+  h.ddb.put({
     PK: sessionPk(SESSION),
     SK: turnSk(TURN),
     id: TURN,
@@ -44,7 +46,7 @@ async function putTurn(h: InProcHarness, status: string, stopReason: string | nu
     startedAt: "2026-11-29T21:00:01.000Z",
     endedAt: status === "running" ? null : "2026-11-29T21:00:09.000Z",
     metering: null,
-  });
+  } as never);
 }
 
 /** The bridge provisions the sandbox, starts the first turn, and it completes with its text. */
