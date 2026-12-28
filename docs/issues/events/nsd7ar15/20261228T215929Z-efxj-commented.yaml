@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZAMTPAXCQQJS854NJJEFXJ
+subject: nsd7ar15
+type: commented
+at: 2026-12-28T21:59:29Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "Changed after review in PR #106, now commit 42d331a. The SDK that ext-apps is built on rejects a timed-out request with code REQUEST_TIMEOUT, not -32001. The card took that for a refusal. A browser test now lets basic-host never answer (window.__hold) and passes the real 5 minutes of sendMessage with Playwright's clock. The button then says 'Not confirmed. Ask again'. The close reason's commits ec18494 and 956154e are from before the rebase, and are now one commit."
