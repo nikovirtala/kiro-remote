@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZAMRRQXW1X0D4KBVSDNSKV
+subject: tyjv9mk6
+type: commented
+at: 2026-12-28T21:59:27Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "Changed after review in PR #106, now commit d4850e4. Done when said 'the next button or the box'. What was done instead: after Dismiss or Discard from the keyboard, the focus goes where Enter does nothing. That is the text of the next follow-up, so the next Tab reaches its first button, or the next entry itself, or else the log. The reason: on the next button, two presses of Enter meant to dismiss two refused follow-ups pressed the second one's Send again and sent its prompt again. The box is no better, since Enter sends what is typed there. follow-up.test.ts presses Enter twice after two refused follow-ups, with text in the box, and finds no send. The next Tab then reaches Send again of the next follow-up. The close reason's commit 150fa55 is from before the rebase."
