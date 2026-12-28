@@ -45,11 +45,17 @@ export interface FixtureServer {
    * The connection is cut during the next call of `tool`, so that no answer arrives: before the
    * server has carried it out (the default), or after.
    */
-  dropNext(tool: string, afterCarryingOut?: boolean, times?: number): void;
+  dropNext(tool: string, afterCarryingOut?: boolean, times?: number, sessionId?: string): void;
   /** Answer calls of `tool` again: the cuts of `dropNext` that are left are forgotten. */
-  stopDropping(tool: string): void;
-  /** The next call of `tool` is answered with a tool error that says `text`, and carries nothing out. */
-  refuseNext(tool: string, text: string): void;
+  stopDropping(tool: string, sessionId?: string): void;
+  /**
+   * The next call of `tool` is answered with a tool error that says `text`, and carries nothing out.
+   * With a `sessionId` only a call for that session takes it, so that cards on other sessions can
+   * be used at the same time.
+   */
+  refuseNext(tool: string, text: string, sessionId?: string): void;
+  /** Forget the refusals of `refuseNext` that no call has taken. */
+  forgetRefusals(): void;
   /** The page the server serves, built from the sources. */
   page: string;
   close(): Promise<void>;
@@ -210,7 +216,9 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
   });
 
   function call(name: string, args: Record<string, unknown>) {
-    const refusal = refusals.get(name)?.shift();
+    const refusal =
+      refusals.get(`${name}:${String(args.sessionId ?? "")}`)?.shift() ??
+      refusals.get(name)?.shift();
     if (refusal !== undefined) {
       return { isError: true, content: [{ type: "text", text: refusal }] };
     }
@@ -329,12 +337,17 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
     try {
       const text = Buffer.concat(chunks).toString("utf8");
       const named = /"method"\s*:\s*"tools\/call"[\s\S]*?"name"\s*:\s*"([^"]+)"/.exec(text)?.[1];
-      const drop = named === undefined ? undefined : drops.get(named);
+      const sessionOf = /"sessionId"\s*:\s*"([^"]*)"/.exec(text)?.[1];
+      const dropKey =
+        named !== undefined && sessionOf !== undefined && drops.has(`${named}:${sessionOf}`)
+          ? `${named}:${sessionOf}`
+          : named;
+      const drop = dropKey === undefined ? undefined : drops.get(dropKey);
       const cut = drop === undefined ? undefined : drop.after;
-      if (named !== undefined && drop !== undefined) {
+      if (dropKey !== undefined && drop !== undefined) {
         drop.left -= 1;
         if (drop.left <= 0) {
-          drops.delete(named);
+          drops.delete(dropKey);
         }
       }
       if (named !== undefined && cut !== undefined) {
@@ -383,10 +396,18 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
       delays.push({ tool, ms, when });
     },
     holdNext: (tool, ms) => holds.set(tool, [...(holds.get(tool) ?? []), ms]),
-    dropNext: (tool, afterCarryingOut = false, times = 1) =>
-      void drops.set(tool, { after: afterCarryingOut, left: times }),
-    stopDropping: (tool) => void drops.delete(tool),
-    refuseNext: (tool, text) => refusals.set(tool, [...(refusals.get(tool) ?? []), text]),
+    dropNext: (tool, afterCarryingOut = false, times = 1, sessionId) =>
+      void drops.set(sessionId === undefined ? tool : `${tool}:${sessionId}`, {
+        after: afterCarryingOut,
+        left: times,
+      }),
+    stopDropping: (tool, sessionId) =>
+      void drops.delete(sessionId === undefined ? tool : `${tool}:${sessionId}`),
+    forgetRefusals: () => refusals.clear(),
+    refuseNext: (tool, text, sessionId) => {
+      const key = sessionId === undefined ? tool : `${tool}:${sessionId}`;
+      refusals.set(key, [...(refusals.get(key) ?? []), text]);
+    },
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

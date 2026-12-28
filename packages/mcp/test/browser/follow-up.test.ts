@@ -961,23 +961,6 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
     await context.close();
   }, 60_000);
 
-  it("a double click on Send above a refused entry sends once and presses nothing in the log", async () => {
-    session("dbl", { ended: true });
-    server.refuseNext("kiro_send_prompt", "forbidden");
-    const { context, view } = await card("dbl");
-    await box(view).fill("first text");
-    await sendButton(view).click();
-    await pw(view.locator(".follow .fu-words")).toContainText("Not sent.", { timeout: 8_000 });
-    await box(view).fill("second text");
-    await sendButton(view).dblclick();
-    await pw(view.locator(".follow .fu-text").filter({ hasText: "second text" })).toBeVisible();
-    await sleep(500);
-    // The refused entry is as it was: its text, and no new call for it.
-    await pw(view.locator(".follow .fu-text").filter({ hasText: "first text" })).toBeVisible();
-    expect(sendsOf("dbl").map((c) => c.args.prompt)).toEqual(["first text", "second text"]);
-    await context.close();
-  }, 40_000);
-
   it("follows its end, and lets a person who has scrolled up read on, after a send as on main", async () => {
     const w = server.world;
     w.add("follow", { title: "Follow" });

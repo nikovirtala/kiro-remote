@@ -290,63 +290,16 @@ describe.skipIf(reason !== undefined)("deleting a session in basic-host", () => 
     expect(takenOf("failed")).toHaveLength(1);
   }, 60_000);
 
-  it("is not reached by a double tap on the line", async () => {
+  it("puts Delete now below the line, never under the finger that opened it", async () => {
     session("double-line");
-    const { page, view } = await card("double-line");
-    const box = await summary(view).boundingBox();
-    expect(box).not.toBeNull();
-    const at = { x: (box?.x ?? 0) + 20, y: (box?.y ?? 0) + (box?.height ?? 0) / 2 };
-    await page.mouse.dblclick(at.x, at.y);
-    await sleep(500);
-    expect(await isOpen(view)).toBe(false);
-    await pw(now(view)).toBeHidden();
-    expect(deletesOf("double-line")).toHaveLength(0);
-    // And with a finger.
+    // The double click and the double tap on the line are pressed in every-button.test.ts.
     const touch = await card("double-line", { width: 390, height: 844, touch: true });
     await touch.view.locator("#del-summary").tap();
     await pw(now(touch.view)).toBeVisible();
     const b = await now(touch.view).boundingBox();
     const s = await touch.view.locator("#del-summary").boundingBox();
-    // Delete now is below the line, never under the finger that opened it.
     expect((b?.y ?? 0) >= (s?.y ?? 0) + (s?.height ?? 0)).toBe(true);
     expect(deletesOf("double-line")).toHaveLength(0);
-  }, 60_000);
-
-  it("is pressed once by a double tap on Delete now", async () => {
-    session("double-now", { turn: true });
-    const { view } = await card("double-now");
-    await summary(view).click();
-    await pw(now(view)).toBeVisible();
-    await sleep(800);
-    await now(view).dblclick();
-    await pw(view.locator("#status")).toHaveText("Being deleted", { timeout: 10_000 });
-    await sleep(500);
-    expect(deletesOf("double-now")).toHaveLength(1);
-  }, 60_000);
-
-  it("is not reached by an Enter held down, on the line or on Delete now", async () => {
-    session("held");
-    const { page, view } = await card("held");
-    await summary(view).focus();
-    for (let i = 0; i < 6; i++) {
-      await page.keyboard.down("Enter");
-    }
-    await page.keyboard.up("Enter");
-    // One press opened it, and the repeats changed nothing.
-    await pw(now(view)).toBeVisible();
-    expect(await isOpen(view)).toBe(true);
-    expect(await focused(view)).toBe("del-summary");
-    expect(deletesOf("held")).toHaveLength(0);
-    await pw(now(view)).toBeVisible();
-    await page.keyboard.press("Tab");
-    expect(await focused(view)).toBe("del-now");
-    for (let i = 0; i < 6; i++) {
-      await page.keyboard.down("Enter");
-    }
-    await page.keyboard.up("Enter");
-    await pw(view.locator("#status")).toHaveText("Being deleted", { timeout: 10_000 });
-    await sleep(500);
-    expect(deletesOf("held")).toHaveLength(1);
   }, 60_000);
 
   it("closes when a turn starts, says so, and a tap at that moment deletes nothing", async () => {
