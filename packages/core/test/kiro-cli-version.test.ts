@@ -168,7 +168,10 @@ describe("is there a newer kiro-cli", () => {
     const r = await latest("3.14.0", { version: "3.15.0" });
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("kiro-cli 3.15.0 is a new minor version (ours is 3.14.0)");
-    expect(r.stdout).toContain("it merges when ci is green");
+    // What happens next is the pull request step's to say: it may find that main held it before.
+    expect(r.stdout).toBe(
+      "kiro-cli 3.15.0 is a new minor version (ours is 3.14.0), and it is served.\n",
+    );
     expect(r.output).toBe("outcome=minor\ncurrent=3.14.0\nlatest=3.15.0\n");
     expect(r.summary).toContain("new minor version");
     expect(r.requests).toContain(`HEAD /stable/3.15.0/${PACKAGE}`);
@@ -185,7 +188,7 @@ describe("is there a newer kiro-cli", () => {
     const r = await latest("3.14.0", { version: "4.0.0" });
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("kiro-cli 4.0.0 is a new major version (ours is 3.14.0)");
-    expect(r.stdout).toContain("a person decides whether it merges");
+    expect(r.stdout).toContain("A major version waits for a person.");
     expect(r.output).toBe("outcome=major\ncurrent=3.14.0\nlatest=4.0.0\n");
   });
 
@@ -263,6 +266,9 @@ describe("is there a newer kiro-cli", () => {
     ["a number", 3.15],
     ["null", null],
     ["a list", ["3.15.0"]],
+    ["a leading zero in the major part", "03.15.0"],
+    ["a leading zero in the minor part", "3.015.0"],
+    ["a leading zero in the patch part", "3.15.00"],
   ])("rejects a version that is %s, and runs nothing", async (_label, version) => {
     const r = await latest("3.14.0", { version });
     expect(r.code).toBe(1);
@@ -326,14 +332,24 @@ describe("is there a newer kiro-cli", () => {
 // ---------------------------------------------------------------------------------------------
 
 const FAKE_GH = `#!/usr/bin/env node
-// A fake gh: records every call, and answers from the files of $FAKE_GH.
+// A fake gh: records every call, and answers from the files of $FAKE_GH. pull.json is the pull
+// request as GitHub holds it: turning auto-merge on or off changes it, as GitHub would.
 const fs = require("node:fs");
 const path = require("node:path");
+const { execFileSync, execSync } = require("node:child_process");
 const dir = process.env.FAKE_GH;
 const args = process.argv.slice(2);
-fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ args, token: process.env.GH_TOKEN ?? null, repo: process.env.GH_REPO ?? null }) + "\\n");
 const read = (name, fallback) => { try { return fs.readFileSync(path.join(dir, name), "utf8"); } catch { return fallback; } };
+const has = (name) => fs.existsSync(path.join(dir, name));
+// The branch as it is in origin when the call is made, to tell what came before a push.
+let branch = null;
+if (process.env.FAKE_ORIGIN) {
+  try { branch = execFileSync("git", ["-C", process.env.FAKE_ORIGIN, "rev-parse", "--verify", "-q", "refs/heads/kiro-cli/version"], { encoding: "utf8" }).trim(); } catch { branch = ""; }
+}
+fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ args, token: process.env.GH_TOKEN ?? null, repo: process.env.GH_REPO ?? null, branch }) + "\\n");
 const die = (message, code = 1) => { process.stderr.write(message + "\\n"); process.exit(code); };
+const pull = () => JSON.parse(read("pull.json", '{"auto_merge":null}'));
+const save = (p) => fs.writeFileSync(path.join(dir, "pull.json"), JSON.stringify(p));
 const token = process.env.GH_TOKEN;
 if (!token) die("gh: To use GitHub CLI in automation, set the GH_TOKEN environment variable.", 4);
 if (token === "refused") die("gh: Bad credentials (HTTP 401)");
@@ -346,17 +362,30 @@ if (args[0] === "api") {
   }
   if (token === "noaccess" && target.includes("/pulls")) die("gh: Resource not accessible by personal access token (HTTP 403)");
   const hook = read("on-list", "");
-  if (hook && /\\/pulls\\?state=open/.test(target)) require("node:child_process").execSync(hook, { stdio: "inherit" });
+  if (hook && /\\/pulls\\?state=open/.test(target)) execSync(hook, { stdio: "inherit" });
   let body = "{}";
   if (/\\/pulls\\?state=open/.test(target)) body = read("open.json", "[]");
   else if (/\\/pulls\\?state=closed/.test(target)) body = read("closed.json", "[]");
-  else if (method === "POST" && /\\/pulls$/.test(target)) body = JSON.stringify({ number: 12, html_url: "https://github.com/" + process.env.GH_REPO + "/pull/12" });
-  else if (/\\/pulls\\/\\d+$/.test(target) && method === "GET") body = read("pull.json", '{"auto_merge":null}');
+  else if (method === "POST" && /\\/pulls$/.test(target)) {
+    if (has("post-error")) die(read("post-error", ""));
+    save({ number: 12, auto_merge: null, merged: false, state: "open" });
+    body = JSON.stringify({ number: 12, html_url: "https://github.com/" + process.env.GH_REPO + "/pull/12" });
+  } else if (method === "PATCH" && /\\/pulls\\/\\d+$/.test(target)) {
+    if (has("patch-error")) die(read("patch-error", ""));
+  } else if (/\\/pulls\\/\\d+$/.test(target) && method === "GET") body = JSON.stringify(pull());
   const expiry = read("expiry", "");
   process.stdout.write((include ? "HTTP/2.0 200 OK\\n" + (expiry ? "github-authentication-token-expiration: " + expiry + "\\n" : "") + "\\n" : "") + body);
 } else if (args[0] === "pr" && args[1] === "merge") {
-  const code = Number(read("merge-exit", "0"));
-  if (code) die(read("merge-error", "GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)"), code);
+  if (args.includes("--disable-auto")) {
+    if (has("disable-error")) die(read("disable-error", ""));
+    // disable-ignored: gh says nothing went wrong, and auto-merge is still on.
+    if (!has("disable-ignored")) save({ ...pull(), auto_merge: null });
+  } else {
+    if (has("merge-error")) die(read("merge-error", ""));
+    // merge-now: the checks were green already, so GitHub merged at once.
+    if (has("merge-now")) save({ ...pull(), auto_merge: null, merged: true, state: "closed" });
+    else if (!has("merge-ignored")) save({ ...pull(), auto_merge: { merge_method: "rebase" } });
+  }
 } else {
   die("fake gh: unexpected call " + args.join(" "), 2);
 }
@@ -366,6 +395,8 @@ interface Call {
   args: string[];
   token: string | null;
   repo: string | null;
+  /** The sha of the branch in origin when gh was called ("" when there was none). */
+  branch: string | null;
 }
 
 function git(cwd: string, ...args: string[]): string {
@@ -410,6 +441,15 @@ function world(current = "3.14.0") {
   const state = (name: string, value: unknown) =>
     writeFileSync(join(fake, name), typeof value === "string" ? value : JSON.stringify(value));
 
+  /** A commit on main that sets the version file, as a merge or a person would. */
+  function commitMain(version: string, subject = `build(bridge): use kiro-cli ${version}`) {
+    const other = join(dir, `main-${Math.random().toString(36).slice(2)}`);
+    git(dir, "clone", "-q", "-b", "main", origin, other);
+    writeFileSync(join(other, FILE), `${version}\n`);
+    git(other, "commit", "-q", "-am", subject);
+    git(other, "push", "-q", "origin", "HEAD:refs/heads/main");
+  }
+
   /** The branch of the workflow in origin, with one commit made by `who`. */
   function seedBranch(version: string, who: "bot" | "person" = "bot", subject?: string): string {
     const other = join(dir, `other-${Math.random().toString(36).slice(2)}`);
@@ -436,12 +476,15 @@ function world(current = "3.14.0") {
     return git(other, "rev-parse", "HEAD");
   }
 
-  function openPull(sha: string, version: string, autoMerge: boolean, number = 5) {
+  function openPull(sha: string, version: string, autoMerge: boolean, number = 5, draft = false) {
     const pull = {
       number,
       title: `build(bridge): use kiro-cli ${version}`,
       body: `<!-- kiro-cli-version: ${version} -->`,
       head: { sha, ref: BRANCH },
+      draft,
+      state: "open",
+      merged: false,
       auto_merge: autoMerge ? { merge_method: "rebase" } : null,
     };
     state("open.json", [pull]);
@@ -466,6 +509,7 @@ function world(current = "3.14.0") {
       {
         PATH: `${bin}:${process.env.PATH ?? ""}`,
         FAKE_GH: fake,
+        FAKE_ORIGIN: origin,
         GH_TOKEN: "the-token",
         GH_REPO: REPO,
         KIRO_CLI_NEW: next,
@@ -503,7 +547,24 @@ function world(current = "3.14.0") {
     }
   };
 
-  return { dir, origin, work, fake, state, seedBranch, openPull, closedPull, pr, calls, branchSha };
+  const pullNow = () => JSON.parse(readFileSync(join(fake, "pull.json"), "utf8"));
+
+  return {
+    dir,
+    origin,
+    work,
+    fake,
+    bin,
+    state,
+    commitMain,
+    seedBranch,
+    openPull,
+    closedPull,
+    pr,
+    calls,
+    branchSha,
+    pullNow,
+  };
 }
 
 const merges = (calls: Call[]) => calls.filter((c) => c.args[0] === "pr" && c.args[1] === "merge");
@@ -715,7 +776,9 @@ describe("the pull request", () => {
     expect(r.code).toBe(1);
     expect(r.stderr).toContain("ERROR: git push failed");
     expect(w.branchSha()).toBe(theirs);
-    expect(writes(r.calls)).toEqual([]);
+    // Auto-merge went off before the push (and stays off); nothing else was written.
+    expect(writes(r.calls).map((c) => c.args)).toEqual([["pr", "merge", "5", "--disable-auto"]]);
+    expect(w.pullNow().auto_merge).toBeNull();
   });
 
   it("turns auto-merge off for a major version after a minor one that had it on", async () => {
@@ -744,7 +807,10 @@ describe("the pull request", () => {
 
   it("fails and says which setting is missing when auto-merge is refused, and the pull request stays", async () => {
     const w = world("3.14.0");
-    w.state("merge-exit", "1");
+    w.state(
+      "merge-error",
+      "GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)",
+    );
     const r = await w.pr("3.15.0", "minor");
     expect(r.code).toBe(1);
     expect(r.stderr).toContain(
@@ -780,6 +846,7 @@ describe("the pull request", () => {
 
   it.each([
     ["a version with shell characters", { KIRO_CLI_NEW: "3.15.0; touch pwned" }],
+    ["a version with a leading zero", { KIRO_CLI_NEW: "03.15.0" }],
     ["an outcome that is not one", { KIRO_CLI_OUTCOME: "minor; touch pwned" }],
     ["a repository that is not owner/name", { GH_REPO: "x; touch pwned" }],
     ["a branch with a dot-dot", { KIRO_CLI_BRANCH: "a/../b" }],
@@ -792,6 +859,360 @@ describe("the pull request", () => {
     expect(existsSync(join(w.work, "pwned"))).toBe(false);
     expect(r.calls).toEqual([]);
     expect(w.branchSha()).toBe("");
+  });
+});
+
+describe("a version that main held before", () => {
+  it("is not proposed again after it was merged and reverted, and the run ends green", async () => {
+    const w = world("3.13.0");
+    w.commitMain("3.14.0");
+    w.commitMain("3.13.0", 'Revert "build(bridge): use kiro-cli 3.14.0"');
+    w.closedPull("3.14.0", true);
+    const r = await w.pr("3.14.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(w.branchSha()).toBe("");
+    expect(writes(r.calls)).toEqual([]);
+    expect(r.stdout).toMatch(
+      /^main held kiro-cli 3\.14\.0 before \(commit [0-9a-f]{12}\) and holds 3\.13\.0 now: 3\.14\.0 is not proposed again\. A later version is\.$/m,
+    );
+    expect(r.summary).toContain("is not proposed again");
+  });
+
+  it("does not stop a newer version after a revert", async () => {
+    const w = world("3.13.0");
+    w.commitMain("3.14.0");
+    w.commitMain("3.13.0", 'Revert "build(bridge): use kiro-cli 3.14.0"');
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(git(w.origin, "show", `${BRANCH}:${FILE}`)).toBe("3.15.0");
+    expect(r.calls.some((c) => c.args.includes("POST"))).toBe(true);
+    // The body says what main holds now: 3.13.0.
+    const post = r.calls.find((c) => c.args.includes("POST")) as Call;
+    expect(field(post, "body")).toContain("from **3.13.0** to **3.15.0**");
+  });
+
+  it("is not proposed again when a person moved it by hand and moved it back", async () => {
+    const w = world("3.14.0");
+    w.commitMain("3.15.0", "build(bridge): try kiro-cli 3.15.0");
+    w.commitMain("3.14.0", "build(bridge): back to kiro-cli 3.14.0, 3.15.0 breaks turns");
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(w.branchSha()).toBe("");
+    expect(writes(r.calls)).toEqual([]);
+    expect(r.stdout).toContain("main held kiro-cli 3.15.0 before");
+  });
+
+  it("leaves an open pull request for such a version alone", async () => {
+    const w = world("3.13.0");
+    w.commitMain("3.14.0");
+    w.commitMain("3.13.0");
+    const sha = w.seedBranch("3.14.0");
+    w.openPull(sha, "3.14.0", false);
+    const r = await w.pr("3.14.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(w.branchSha()).toBe(sha);
+    expect(writes(r.calls)).toEqual([]);
+    expect(r.stdout).toContain("is not proposed again");
+  });
+});
+
+describe("a major version never keeps auto-merge", () => {
+  it("turns auto-merge off, and confirms it, before it pushes or edits the pull request", async () => {
+    const w = world("3.14.0");
+    const old = w.seedBranch("3.15.0");
+    w.openPull(old, "3.15.0", true);
+    const r = await w.pr("4.0.0", "major");
+    expect(r.code, r.stderr).toBe(0);
+    const disable = r.calls.findIndex((c) => c.args.includes("--disable-auto"));
+    const confirm = r.calls.findIndex(
+      (c, i) => i > disable && c.args[1] === `repos/${REPO}/pulls/5` && !c.args.includes("PATCH"),
+    );
+    const patch = r.calls.findIndex((c) => c.args.includes("PATCH"));
+    expect(disable).toBeGreaterThanOrEqual(0);
+    expect(confirm).toBeGreaterThan(disable);
+    expect(patch).toBeGreaterThan(confirm);
+    // The branch was still the old one when auto-merge went off, and when it was read back.
+    expect(r.calls[disable]?.branch).toBe(old);
+    expect(r.calls[confirm]?.branch).toBe(old);
+    expect(r.calls[patch]?.branch).not.toBe(old);
+    expect(w.pullNow().auto_merge).toBeNull();
+    expect(merges(r.calls).some((c) => c.args.includes("--auto"))).toBe(false);
+  });
+
+  it("stops without pushing when turning auto-merge off fails", async () => {
+    const w = world("3.14.0");
+    const old = w.seedBranch("3.15.0");
+    w.openPull(old, "3.15.0", true);
+    w.state("disable-error", "GraphQL: Something went wrong (disablePullRequestAutoMerge)");
+    const r = await w.pr("4.0.0", "major");
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("Auto-merge of pull request #5 could not be turned off");
+    expect(r.stderr).toContain("nothing was pushed");
+    expect(w.branchSha()).toBe(old);
+    expect(r.calls.some((c) => c.args.includes("PATCH"))).toBe(false);
+  });
+
+  it("stops without pushing when auto-merge is still on after it was turned off", async () => {
+    const w = world("3.14.0");
+    const old = w.seedBranch("3.15.0");
+    w.openPull(old, "3.15.0", true);
+    w.state("disable-ignored", "");
+    const r = await w.pr("4.0.0", "major");
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("Auto-merge of pull request #5 is still on");
+    expect(w.branchSha()).toBe(old);
+    expect(r.calls.some((c) => c.args.includes("PATCH"))).toBe(false);
+  });
+
+  it("leaves auto-merge off when editing the pull request fails after the push", async () => {
+    const w = world("3.14.0");
+    const old = w.seedBranch("3.15.0");
+    w.openPull(old, "3.15.0", true);
+    w.state("patch-error", "gh: Validation Failed (HTTP 422)");
+    const r = await w.pr("4.0.0", "major");
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("ERROR:");
+    expect(w.pullNow().auto_merge).toBeNull();
+    expect(merges(r.calls).map((c) => c.args)).toEqual([["pr", "merge", "5", "--disable-auto"]]);
+  });
+
+  it("also turns auto-merge off before the push when a minor version moves", async () => {
+    const w = world("3.14.0");
+    const old = w.seedBranch("3.14.1");
+    w.openPull(old, "3.14.1", true);
+    w.state("patch-error", "gh: Validation Failed (HTTP 422)");
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code).toBe(1);
+    // The new commit is pushed, the edit failed: nothing merges it until a run turns it on again.
+    expect(w.pullNow().auto_merge).toBeNull();
+    expect(merges(r.calls).some((c) => c.args.includes("--auto"))).toBe(false);
+  });
+});
+
+describe("the kind of version", () => {
+  it.each([
+    ["minor called major", "3.15.0", "major", "minor"],
+    ["major called minor", "4.0.0", "minor", "major"],
+    ["patch called minor", "3.14.1", "minor", "patch"],
+  ])("stops when KIRO_CLI_OUTCOME disagrees with the versions: %s", async (_l, next, said, is) => {
+    const w = world("3.14.0");
+    const r = await w.pr(next, said);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(
+      `KIRO_CLI_OUTCOME is ${said}, but 3.14.0 to ${next} is a ${is} version`,
+    );
+    expect(r.calls).toEqual([]);
+    expect(w.branchSha()).toBe("");
+  });
+});
+
+describe("a draft holds the pull request", () => {
+  it("leaves a draft for the same version alone, and does not turn auto-merge on", async () => {
+    const w = world("3.14.0");
+    const sha = w.seedBranch("3.15.0");
+    w.openPull(sha, "3.15.0", false, 5, true);
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(writes(r.calls)).toEqual([]);
+    expect(w.branchSha()).toBe(sha);
+    expect(r.stdout).toContain(
+      "Pull request #5 is a draft: a person holds it, and it is left alone. Mark it ready for review to let the workflow move it and merge it.",
+    );
+  });
+
+  it("does not move a draft to a newer version", async () => {
+    const w = world("3.14.0");
+    const sha = w.seedBranch("3.14.1");
+    w.openPull(sha, "3.14.1", false, 5, true);
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(writes(r.calls)).toEqual([]);
+    expect(w.branchSha()).toBe(sha);
+    expect(r.stdout).toContain("is a draft");
+    expect(r.stdout).toContain("not moved to kiro-cli 3.15.0");
+  });
+});
+
+describe("what gh pr merge --auto did", () => {
+  it("says that the pull request was merged at once when its checks were already green", async () => {
+    const w = world("3.14.0");
+    const sha = w.seedBranch("3.15.0");
+    w.openPull(sha, "3.15.0", false);
+    w.state("merge-now", "");
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toContain(
+      `Pull request #5 was merged at once (commit ${sha.slice(0, 12)}): its checks were green already.`,
+    );
+    expect(r.stdout).not.toContain("Auto-merge (rebase) is turned on");
+  });
+
+  it("says that auto-merge is on only after reading it back", async () => {
+    const w = world("3.14.0");
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    const merge = r.calls.findIndex((c) => c.args.includes("--auto"));
+    expect(r.calls[merge + 1]?.args).toEqual(["api", `repos/${REPO}/pulls/12`]);
+    expect(r.stdout).toContain("Auto-merge (rebase) is turned on for pull request #12");
+  });
+
+  it("fails when gh says nothing went wrong and auto-merge is not on", async () => {
+    const w = world("3.14.0");
+    w.state("merge-ignored", "");
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(
+      "Auto-merge is not on for pull request #12 after gh pr merge --auto",
+    );
+  });
+});
+
+describe("a write that the token may not make", () => {
+  it("names Contents: Read and write when the push is refused", async () => {
+    const w = world("3.14.0");
+    const hook = join(w.origin, "hooks", "pre-receive");
+    writeFileSync(
+      hook,
+      "#!/bin/sh\\necho 'Permission to nikovirtala/kiro-remote.git denied to someone.' >&2\\nexit 1\\n",
+    );
+    chmodSync(hook, 0o755);
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(
+      "could not push kiro-cli/version: a token without Contents: Read and write is refused here",
+    );
+    expect(r.calls.some((c) => c.args.includes("POST"))).toBe(false);
+  });
+
+  it("names Pull requests: Read and write when opening the pull request is refused", async () => {
+    const w = world("3.14.0");
+    w.state("post-error", "gh: Resource not accessible by personal access token (HTTP 403)");
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("Pull requests: Read and write");
+    expect(r.stderr).toContain("KIRO_CLI_VERSION_TOKEN");
+  });
+
+  it("names the token, not a setting, when GitHub refuses auto-merge to the token", async () => {
+    const w = world("3.14.0");
+    w.state(
+      "merge-error",
+      "GraphQL: Resource not accessible by personal access token (enablePullRequestAutoMerge)",
+    );
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("GitHub refused auto-merge to the token in KIRO_CLI_VERSION_TOKEN");
+    expect(r.stderr).toContain("X-Accepted-GitHub-Permissions");
+    expect(r.stderr).not.toContain('"Allow auto-merge" is on');
+  });
+});
+
+describe("how git gets the token", () => {
+  /**
+   * origin over HTTP, as GitHub serves it: git http-backend behind a server that answers 401 until
+   * the request carries the token as the password of x-access-token.
+   */
+  async function httpOrigin(bare: string, secret: string) {
+    const seen: Array<{ method: string; url: string; auth: string }> = [];
+    const backend = join(
+      execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(),
+      "git-http-backend",
+    );
+    const expected = `Basic ${Buffer.from(`x-access-token:${secret}`).toString("base64")}`;
+    const server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        const auth = String(req.headers.authorization ?? "");
+        seen.push({ method: req.method ?? "", url: req.url ?? "", auth });
+        if (auth !== expected) {
+          res.writeHead(401, { "www-authenticate": 'Basic realm="GitHub"' });
+          res.end();
+          return;
+        }
+        const url = new URL(req.url ?? "/", "http://localhost");
+        const body = Buffer.concat(chunks);
+        const child = execFile(
+          backend,
+          [],
+          {
+            encoding: "buffer",
+            maxBuffer: 64 * 1024 * 1024,
+            env: {
+              PATH: process.env.PATH ?? "",
+              GIT_PROJECT_ROOT: join(bare, ".."),
+              GIT_HTTP_EXPORT_ALL: "1",
+              REMOTE_USER: "x-access-token",
+              REQUEST_METHOD: req.method ?? "GET",
+              PATH_INFO: url.pathname,
+              QUERY_STRING: url.search.slice(1),
+              CONTENT_TYPE: String(req.headers["content-type"] ?? ""),
+              CONTENT_LENGTH: String(body.length),
+              HTTP_CONTENT_ENCODING: String(req.headers["content-encoding"] ?? ""),
+              GIT_PROTOCOL: String(req.headers["git-protocol"] ?? ""),
+            },
+          },
+          (_error, stdout) => {
+            const out = stdout as unknown as Buffer;
+            const split = out.indexOf("\r\n\r\n");
+            const head = out.subarray(0, split).toString("latin1").split("\r\n");
+            let status = 200;
+            const headers: Record<string, string> = {};
+            for (const line of head) {
+              const [name, ...rest] = line.split(":");
+              const value = rest.join(":").trim();
+              if (/^status$/i.test(name as string)) status = Number.parseInt(value, 10);
+              else if (name) headers[name] = value;
+            }
+            res.writeHead(status, headers);
+            res.end(out.subarray(split + 4));
+          },
+        );
+        child.stdin?.end(body);
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const { port } = server.address() as AddressInfo;
+    return { url: `http://127.0.0.1:${port}/origin.git`, seen };
+  }
+
+  it("uses the credential helper for a remote that asks, and leaves the token nowhere", async () => {
+    const secret = "github_pat_SECRET0123456789abcdef";
+    const w = world("3.14.0");
+    const { url, seen } = await httpOrigin(w.origin, secret);
+    git(w.work, "remote", "set-url", "origin", url);
+    // A git on PATH that records the arguments of every call the script makes.
+    const real = execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const argv = join(w.dir, "git-argv.log");
+    writeFileSync(
+      join(w.bin, "git"),
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${argv}'\nexec '${real}' "$@"\n`,
+    );
+    chmodSync(join(w.bin, "git"), 0o755);
+
+    const r = await w.pr("3.15.0", "minor", { GH_TOKEN: secret, GIT_TERMINAL_PROMPT: "0" });
+    expect(r.code, r.stderr).toBe(0);
+
+    // The remote asked (401), and git answered with the token from the helper.
+    expect(seen.some((s) => s.auth === "")).toBe(true);
+    expect(
+      seen.filter((s) => s.method === "POST" && s.url.endsWith("git-receive-pack")).length,
+    ).toBeGreaterThan(0);
+    expect(seen.filter((s) => s.auth !== "").every((s) => s.auth.startsWith("Basic "))).toBe(true);
+    expect(git(w.origin, "show", `${BRANCH}:${FILE}`)).toBe("3.15.0");
+
+    // The token is in no output, no argument of git, no remote URL and no git config.
+    expect(r.stdout).not.toContain(secret);
+    expect(r.stderr).not.toContain(secret);
+    expect(r.summary).not.toContain(secret);
+    const args = readFileSync(argv, "utf8");
+    expect(args).toContain("credential.helper=");
+    expect(args).not.toContain(secret);
+    expect(r.calls.every((c) => !c.args.join(" ").includes(secret))).toBe(true);
+    expect(git(w.work, "remote", "get-url", "origin")).toBe(url);
+    expect(readFileSync(join(w.work, ".git", "config"), "utf8")).not.toContain(secret);
+    expect(readFileSync(join(w.origin, "config"), "utf8")).not.toContain(secret);
   });
 });
 
@@ -847,6 +1268,25 @@ describe("the check of the token", () => {
     expect(r.code).toBe(1);
     expect(r.stderr).toContain("lacks Contents or Pull requests read access");
     expect(r.stderr).toContain("KIRO_CLI_VERSION_TOKEN");
+  });
+
+  it("reads an expiry with an offset such as +0200 as well as UTC", async () => {
+    const at = new Date(Date.now() + 30 * 86_400_000 + 3_600_000);
+    // The same moment, written two hours ahead of UTC.
+    const local = new Date(at.getTime() + 2 * 3_600_000);
+    const stamp = `${local.toISOString().slice(0, 19).replace("T", " ")} +0200`;
+    const r = await token({ GH_TOKEN: "ok" }, { expiry: stamp });
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`It expires ${at.toISOString().slice(0, 10)}, in 30 days.`);
+    expect(r.stderr).toBe("");
+  });
+
+  it("warns when it cannot read the expiry, instead of saying nothing", async () => {
+    const r = await token({ GH_TOKEN: "ok" }, { expiry: "next Tuesday" });
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain(
+      'WARNING: GitHub says the token in KIRO_CLI_VERSION_TOKEN expires "next Tuesday", which is not a date this check can read',
+    );
   });
 
   it("warns when the token expires within 14 days, and says when otherwise", async () => {
