@@ -349,7 +349,24 @@ if (process.env.FAKE_ORIGIN) {
 fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ args, token: process.env.GH_TOKEN ?? null, repo: process.env.GH_REPO ?? null, branch }) + "\\n");
 const die = (message, code = 1) => { process.stderr.write(message + "\\n"); process.exit(code); };
 const pull = () => JSON.parse(read("pull.json", '{"auto_merge":null}'));
-const save = (p) => fs.writeFileSync(path.join(dir, "pull.json"), JSON.stringify(p));
+// stale-reads N: after a change, the next N reads of the pull request still see the old state, as a
+// read of GitHub right after a write may.
+const save = (p) => {
+  const n = Number(read("stale-reads", "0"));
+  if (n > 0) {
+    fs.writeFileSync(path.join(dir, "stale.json"), read("pull.json", '{"auto_merge":null}'));
+    fs.writeFileSync(path.join(dir, "stale-left"), String(n));
+  }
+  fs.writeFileSync(path.join(dir, "pull.json"), JSON.stringify(p));
+};
+const readPull = () => {
+  const left = Number(read("stale-left", "0"));
+  if (left > 0) {
+    fs.writeFileSync(path.join(dir, "stale-left"), String(left - 1));
+    return JSON.parse(read("stale.json", "{}"));
+  }
+  return pull();
+};
 const token = process.env.GH_TOKEN;
 if (!token) die("gh: To use GitHub CLI in automation, set the GH_TOKEN environment variable.", 4);
 if (token === "refused") die("gh: Bad credentials (HTTP 401)");
@@ -368,11 +385,11 @@ if (args[0] === "api") {
   else if (/\\/pulls\\?state=closed/.test(target)) body = read("closed.json", "[]");
   else if (method === "POST" && /\\/pulls$/.test(target)) {
     if (has("post-error")) die(read("post-error", ""));
-    save({ number: 12, auto_merge: null, merged: false, state: "open" });
+    fs.writeFileSync(path.join(dir, "pull.json"), JSON.stringify({ number: 12, auto_merge: null, merged: false, state: "open" }));
     body = JSON.stringify({ number: 12, html_url: "https://github.com/" + process.env.GH_REPO + "/pull/12" });
   } else if (method === "PATCH" && /\\/pulls\\/\\d+$/.test(target)) {
     if (has("patch-error")) die(read("patch-error", ""));
-  } else if (/\\/pulls\\/\\d+$/.test(target) && method === "GET") body = JSON.stringify(pull());
+  } else if (/\\/pulls\\/\\d+$/.test(target) && method === "GET") body = JSON.stringify(readPull());
   const expiry = read("expiry", "");
   process.stdout.write((include ? "HTTP/2.0 200 OK\\n" + (expiry ? "github-authentication-token-expiration: " + expiry + "\\n" : "") + "\\n" : "") + body);
 } else if (args[0] === "pr" && args[1] === "merge") {
@@ -382,6 +399,12 @@ if (args[0] === "api") {
     if (!has("disable-ignored")) save({ ...pull(), auto_merge: null });
   } else {
     if (has("merge-error")) die(read("merge-error", ""));
+    // merge-unknown N: the first N calls fail, as gh pr merge right after the POST may.
+    const unknown = Number(read("merge-unknown", "0"));
+    if (unknown > 0) {
+      fs.writeFileSync(path.join(dir, "merge-unknown"), String(unknown - 1));
+      die("GraphQL: Could not resolve to a PullRequest with the number of " + args[2] + ". (repository.pullRequest)");
+    }
     // merge-now: the checks were green already, so GitHub merged at once.
     if (has("merge-now")) save({ ...pull(), auto_merge: null, merged: true, state: "closed" });
     else if (!has("merge-ignored")) save({ ...pull(), auto_merge: { merge_method: "rebase" } });
@@ -518,6 +541,8 @@ function world(current = "3.14.0") {
         GIT_CONFIG_GLOBAL: "/dev/null",
         GIT_CONFIG_SYSTEM: "/dev/null",
         GITHUB_STEP_SUMMARY: join(dir, "summary"),
+        // Reads after a write are tried again; no wait between the tries here.
+        KIRO_CLI_READ_DELAY_MS: "0",
         ...extra,
       },
       work,
@@ -741,6 +766,30 @@ describe("the pull request", () => {
     );
     expect(r.stderr).toContain("by Alice");
     expect(r.summary).toContain("did not make");
+    // With an open pull request it is a warning: say what ends it.
+    expect(r.stderr).toContain(
+      "Merge it, or delete the branch; closing the pull request is not enough.",
+    );
+    expect(r.stderr).not.toContain("closes");
+  });
+
+  it("ends red when the branch holds a person's commit and no pull request is open for it", async () => {
+    const w = world("3.14.0");
+    const sha = w.seedBranch("3.14.1", "person", "fix: try 3.14.1 with my change");
+    // The person's pull request was closed: the commit stays, and upgrades have stopped.
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code).toBe(1);
+    expect(w.branchSha()).toBe(sha);
+    expect(writes(r.calls)).toEqual([]);
+    expect(r.stderr).toMatch(
+      /^ERROR: The branch kiro-cli\/version has a commit that github-actions\[bot\] did not make/m,
+    );
+    expect(r.stderr).toContain(
+      "No pull request is open for it, so no version is proposed until a person acts.",
+    );
+    expect(r.stderr).toContain(
+      "Merge it, or delete the branch; closing the pull request is not enough.",
+    );
   });
 
   it("does not overwrite a person's commit on top of the bot's, nor a bot commit that changes more", async () => {
@@ -753,9 +802,9 @@ describe("the pull request", () => {
     git(other, "push", "-q", "origin", `HEAD:refs/heads/${BRANCH}`);
     const sha = w.branchSha();
     expect(sha).not.toBe(bot);
-    // No open pull request either: the branch is still not the bot's to replace.
+    // No open pull request: nothing will ever be proposed while the commit is there, so it is red.
     const r = await w.pr("3.15.0", "minor");
-    expect(r.code, r.stderr).toBe(0);
+    expect(r.code).toBe(1);
     expect(w.branchSha()).toBe(sha);
     expect(writes(r.calls)).toEqual([]);
     expect(r.stderr).toContain("did not make");
@@ -902,7 +951,25 @@ describe("a version that main held before", () => {
     expect(r.stdout).toContain("main held kiro-cli 3.15.0 before");
   });
 
-  it("leaves an open pull request for such a version alone", async () => {
+  it("turns auto-merge off, and confirms it, on an open pull request of the workflow for such a version", async () => {
+    const w = world("3.13.0");
+    w.commitMain("3.14.0");
+    w.commitMain("3.13.0");
+    const sha = w.seedBranch("3.14.0");
+    w.openPull(sha, "3.14.0", true);
+    const r = await w.pr("3.14.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(w.branchSha()).toBe(sha);
+    expect(merges(r.calls).map((c) => c.args)).toEqual([["pr", "merge", "5", "--disable-auto"]]);
+    expect(r.calls.some((c) => c.args.includes("PATCH") || c.args.includes("POST"))).toBe(false);
+    expect(w.pullNow().auto_merge).toBeNull();
+    expect(r.stdout).toContain("is not proposed again");
+    expect(r.stdout).toContain(
+      "Auto-merge is turned off on pull request #5, and read back as off: main held kiro-cli 3.14.0 before and left it",
+    );
+  });
+
+  it("says that auto-merge is off on such a pull request when it is off already", async () => {
     const w = world("3.13.0");
     w.commitMain("3.14.0");
     w.commitMain("3.13.0");
@@ -910,9 +977,63 @@ describe("a version that main held before", () => {
     w.openPull(sha, "3.14.0", false);
     const r = await w.pr("3.14.0", "minor");
     expect(r.code, r.stderr).toBe(0);
-    expect(w.branchSha()).toBe(sha);
     expect(writes(r.calls)).toEqual([]);
-    expect(r.stdout).toContain("is not proposed again");
+    expect(r.stdout).toContain(
+      "Pull request #5 is for kiro-cli 3.14.0, and auto-merge is off on it.",
+    );
+  });
+
+  it("finds a version that only a merged side branch held (git log --full-history)", async () => {
+    const w = world("3.14.0");
+    // A side branch moves to 3.15.0 and back, and is merged with a merge commit: the file on the
+    // merge is the same as on main, so git log without --full-history passes over the side branch.
+    const side = join(w.dir, "side");
+    git(w.dir, "clone", "-q", "-b", "main", w.origin, side);
+    git(side, "checkout", "-q", "-b", "side");
+    writeFileSync(join(side, FILE), "3.15.0\n");
+    git(side, "commit", "-q", "-am", "build(bridge): try kiro-cli 3.15.0");
+    writeFileSync(join(side, FILE), "3.14.0\n");
+    git(side, "commit", "-q", "-am", "build(bridge): back to kiro-cli 3.14.0");
+    git(side, "checkout", "-q", "main");
+    writeFileSync(join(side, "README.md"), "moved on\n");
+    git(side, "commit", "-q", "-am", "docs: a note");
+    git(side, "merge", "-q", "--no-ff", "--no-edit", "side");
+    git(side, "push", "-q", "origin", "HEAD:refs/heads/main");
+    expect(git(w.origin, "log", "--format=%s", "main", "--", FILE)).not.toContain(
+      "try kiro-cli 3.15.0",
+    );
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(w.branchSha()).toBe("");
+    expect(r.stdout).toContain("main held kiro-cli 3.15.0 before");
+  });
+
+  it("stops in a shallow clone, where the history of the file cannot be read", async () => {
+    const w = world("3.13.0");
+    w.commitMain("3.14.0");
+    w.commitMain("3.13.0");
+    const shallow = join(w.dir, "shallow");
+    git(w.dir, "clone", "-q", "--depth", "1", `file://${w.origin}`, shallow);
+    expect(git(shallow, "rev-parse", "--is-shallow-repository")).toBe("true");
+    const r = await node(
+      PR,
+      {
+        PATH: `${w.bin}:${process.env.PATH ?? ""}`,
+        FAKE_GH: w.fake,
+        GH_TOKEN: "the-token",
+        GH_REPO: REPO,
+        KIRO_CLI_NEW: "3.14.0",
+        KIRO_CLI_OUTCOME: "minor",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_SYSTEM: "/dev/null",
+        KIRO_CLI_READ_DELAY_MS: "0",
+      },
+      shallow,
+    );
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("the clone is shallow");
+    expect(r.stderr).toContain("fetch-depth: 0");
+    expect(w.branchSha()).toBe("");
   });
 });
 
@@ -1003,6 +1124,112 @@ describe("the kind of version", () => {
     );
     expect(r.calls).toEqual([]);
     expect(w.branchSha()).toBe("");
+  });
+});
+
+describe("an open pull request whose title or body is of an older version", () => {
+  it("is repaired before auto-merge is looked at", async () => {
+    const w = world("3.14.0");
+    // A run pushed 3.15.0 and failed before the edit: the pull request still says 3.14.1.
+    const sha = w.seedBranch("3.15.0");
+    w.openPull(sha, "3.14.1", false);
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(w.branchSha()).toBe(sha);
+    const patch = r.calls.findIndex((c) => c.args.includes("PATCH"));
+    const merge = r.calls.findIndex((c) => c.args.includes("--auto"));
+    expect(patch).toBeGreaterThanOrEqual(0);
+    expect(merge).toBeGreaterThan(patch);
+    // Nothing read auto-merge before the repair.
+    const firstRead = r.calls.findIndex(
+      (c) => c.args[0] === "api" && c.args[1] === `repos/${REPO}/pulls/5` && c.args.length === 2,
+    );
+    expect(firstRead).toBeGreaterThan(patch);
+    expect(field(r.calls[patch] as Call, "title")).toBe("build(bridge): use kiro-cli 3.15.0");
+    expect(field(r.calls[patch] as Call, "body")).toContain("<!-- kiro-cli-version: 3.15.0 -->");
+    expect(r.stdout).toContain(
+      "Pull request #5 said an older version: its title and body are repaired.",
+    );
+  });
+
+  it("leaves a title and body that are right alone", async () => {
+    const w = world("3.14.0");
+    const sha = w.seedBranch("3.15.0");
+    w.openPull(sha, "3.15.0", true);
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.calls.some((c) => c.args.includes("PATCH"))).toBe(false);
+  });
+});
+
+describe("a read right after a write", () => {
+  it("tries gh pr merge again when GitHub does not know the new pull request yet", async () => {
+    const w = world("3.14.0");
+    w.state("merge-unknown", "1");
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(merges(r.calls).filter((c) => c.args.includes("--auto"))).toHaveLength(2);
+    expect(r.stdout).toContain("Auto-merge (rebase) is turned on for pull request #12");
+  });
+
+  it("fails when gh pr merge never finds the pull request", async () => {
+    const w = world("3.14.0");
+    w.state("merge-unknown", "99");
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(
+      "Auto-merge could not be turned on for pull request #12, which stays open",
+    );
+    expect(merges(r.calls).filter((c) => c.args.includes("--auto")).length).toBeGreaterThan(2);
+  });
+
+  it("reads auto-merge back again when the first read still has the old state", async () => {
+    const w = world("3.14.0");
+    w.state("stale-reads", "1");
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toContain("Auto-merge (rebase) is turned on for pull request #12");
+  });
+
+  it("fails closed when auto-merge never reads back as on", async () => {
+    const w = world("3.14.0");
+    w.state("stale-reads", "99");
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(
+      "Auto-merge is not on for pull request #12 after gh pr merge --auto",
+    );
+  });
+
+  it("reads auto-merge back as off when the first read after --disable-auto is late", async () => {
+    const w = world("3.14.0");
+    const old = w.seedBranch("3.15.0");
+    w.openPull(old, "3.15.0", true);
+    w.state("stale-reads", "1");
+    const r = await w.pr("4.0.0", "major");
+    expect(r.code, r.stderr).toBe(0);
+    expect(w.pullNow().auto_merge).toBeNull();
+    expect(git(w.origin, "show", `${BRANCH}:${FILE}`)).toBe("4.0.0");
+  });
+
+  it("stops without pushing when auto-merge never reads back as off", async () => {
+    const w = world("3.14.0");
+    const old = w.seedBranch("3.15.0");
+    w.openPull(old, "3.15.0", true);
+    w.state("stale-reads", "99");
+    const r = await w.pr("4.0.0", "major");
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("Auto-merge of pull request #5 is still on");
+    expect(w.branchSha()).toBe(old);
+  });
+
+  it("waits the given delay between tries", async () => {
+    const w = world("3.14.0");
+    w.state("stale-reads", "2");
+    const started = Date.now();
+    const r = await w.pr("3.15.0", "minor", { KIRO_CLI_READ_DELAY_MS: "300" });
+    expect(r.code, r.stderr).toBe(0);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(600);
   });
 });
 
@@ -1430,6 +1657,22 @@ describe("the rules of the workflows", () => {
     expect(tokenStep).not.toMatch(/\bif:/);
     expect(steps.slice(steps.indexOf("Open, move"))).toMatch(/if: .*minor.*patch.*major/);
     expect(job(upgrade, "check")).toContain("scripts/kiro-cli-latest.mjs");
+  });
+
+  it("checks out the whole history in the job that opens the pull request", () => {
+    const upgradeJob = job(upgrade, "upgrade");
+    const checkout = upgradeJob.slice(upgradeJob.indexOf("actions/checkout@"));
+    expect(checkout.slice(0, checkout.indexOf("- name:"))).toMatch(/^ {10}fetch-depth: 0$/m);
+  });
+
+  it("gives the pull request step the environment the script reads, and no other", () => {
+    const steps = job(upgrade, "upgrade");
+    const step = steps.slice(steps.indexOf("- name: Open, move or leave the pull request"));
+    const envBlock = step.slice(step.indexOf("env:\n") + 5, step.indexOf("run:"));
+    const names = [...envBlock.matchAll(/^ {10}([A-Z_]+):/gm)].map((m) => m[1]);
+    expect(names).toEqual(["GH_TOKEN", "GH_REPO", "KIRO_CLI_NEW", "KIRO_CLI_OUTCOME", "RUN_URL"]);
+    const script = readFileSync(PR, "utf8");
+    for (const name of names) expect(script, name).toMatch(new RegExp(`env\\.${name}\\b`));
   });
 
   it("does not leave the token in the checkout", () => {
