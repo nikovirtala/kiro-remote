@@ -18,6 +18,47 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/** Whether an element can be seen and reached now: in the page, laid out, not hidden and not inert. */
+export function isShown(node: HTMLElement): boolean {
+  return (
+    node.isConnected &&
+    node.getClientRects().length > 0 &&
+    getComputedStyle(node).visibility !== "hidden" &&
+    node.closest("[inert]") === null
+  );
+}
+
+/**
+ * The element with the keyboard focus, when it is one of `root`'s and the page has the focus. A
+ * draw can take the focused element away, and the focus is then lost to the start of the page, so
+ * it is looked up before the draw (see {@link keepFocus}). The page is a frame in the host: when
+ * the person has gone on to the chat, the page's own `activeElement` still names the button they
+ * left, and nothing here may take the keyboard from the chat.
+ */
+export function focusedIn(doc: Document, root: HTMLElement): HTMLElement | null {
+  const focused = doc.activeElement as HTMLElement | null;
+  return focused && focused !== doc.body && root.contains(focused) && doc.hasFocus()
+    ? focused
+    : null;
+}
+
+/**
+ * When `active`, which had the focus before a draw, is gone or hidden, move the focus to the first
+ * of `targets` that is shown, without scrolling. Where Enter changes nothing is the person's
+ * choice of target: the focus must not land on a button that a key held down would press again.
+ */
+export function keepFocus(
+  doc: Document,
+  active: HTMLElement | null,
+  targets: ReadonlyArray<HTMLElement | null | undefined>,
+): void {
+  if (!active || !doc.hasFocus() || isShown(active)) {
+    return;
+  }
+  const target = targets.find((t): t is HTMLElement => !!t && isShown(t));
+  target?.focus({ preventScroll: true });
+}
+
 export function setText(node: Element, text: string): void {
   if (node.textContent !== text) {
     node.textContent = text;

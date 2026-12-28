@@ -13,7 +13,7 @@
 import { discussMessage, isDeleting, type Offer, offered, sendLabel } from "./actions/index.ts";
 import { composeFacts } from "./compose.ts";
 import { DISCUSS_WORDS, type Discuss, type DiscussWord } from "./discuss.ts";
-import { el, growText, setClass, setText, sync } from "./dom.ts";
+import { el, focusedIn, growText, keepFocus, setClass, setText, sync } from "./dom.ts";
 import { askedWords, entryEnding, statusWords, turnSpan } from "./format.ts";
 import { type Badge, freshness } from "./fresh.ts";
 import { clearDelete, type DeleteRefs, mountDelete, renderDelete } from "./render-delete.ts";
@@ -620,6 +620,12 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
   setText(refs.repos, repos);
   refs.repos.hidden = repos === "" || deleted;
 
+  // The button of the log that has the focus, and the entries after it: a draw that takes the
+  // button away (Dismiss, Discard, or Try again, which makes its entry say "Sending") would drop
+  // the focus to the start of the page.
+  const active = focusedIn(doc, refs.log);
+  const after = active ? entriesAfter(active) : [];
+
   renderPulls(doc, refs.pr, refs.announce, s, on);
   renderDelete(doc, refs.del, refs.announce, s);
 
@@ -642,8 +648,43 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
     }
   }
   renderCompose(refs, s);
+  // The focus goes where Enter changes nothing: to the entry that comes next, or to the log. Not
+  // to a button, which a second Enter would press, and not to the box, where Enter sends.
+  keepFocus(doc, active, [entryTarget(after), refs.log, refs.title]);
   announceFollowUps(refs, s);
   renderClock(refs, s, now);
+}
+
+/** The entries of the log after the one that holds `from`, in order. */
+function entriesAfter(from: HTMLElement): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  for (
+    let entry = from.closest("section.turn")?.nextElementSibling;
+    entry;
+    entry = entry.nextElementSibling
+  ) {
+    out.push(entry as HTMLElement);
+  }
+  return out;
+}
+
+/**
+ * Where the focus goes in the first of `entries` that is still drawn: the text of its follow-up,
+ * which takes the focus and does nothing on Enter, so that the next Tab reaches the follow-up's
+ * first button; or else the entry itself, which takes the focus from the page only. Null when
+ * none is left.
+ */
+function entryTarget(entries: HTMLElement[]): HTMLElement | null {
+  const entry = entries.find((e) => e.isConnected && e.getClientRects().length > 0);
+  if (!entry) {
+    return null;
+  }
+  const text = entry.querySelector<HTMLElement>(":scope > .follow > .fu-text");
+  if (text) {
+    return text;
+  }
+  entry.tabIndex = -1;
+  return entry;
 }
 
 export function statusTone(status: string, deleting: boolean): string {
