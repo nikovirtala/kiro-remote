@@ -60,6 +60,8 @@ interface HostOptions {
   without?: Array<"message" | "updateModelContext">;
   /** Requests the host answers with an error. */
   refuse?: Array<"message" | "updateModelContext">;
+  /** Requests the host never answers. */
+  hold?: Array<"message">;
 }
 
 async function newPage(opts: HostOptions = {}): Promise<{ page: Page; context: BrowserContext }> {
@@ -70,10 +72,10 @@ async function newPage(opts: HostOptions = {}): Promise<{ page: Page; context: B
   });
   opened.push(context);
   await context.addInitScript(
-    ([without, refuse]) => {
-      Object.assign(window, { __hostWithout: without, __refuse: refuse });
+    ([without, refuse, hold]) => {
+      Object.assign(window, { __hostWithout: without, __refuse: refuse, __hold: hold });
     },
-    [opts.without ?? [], opts.refuse ?? []] as const,
+    [opts.without ?? [], opts.refuse ?? [], opts.hold ?? []] as const,
   );
   return { page: await context.newPage(), context };
 }
@@ -150,6 +152,7 @@ const WORDS = {
   passed: "Passed to Claude",
   again: "Ask again",
   refused: "Claude didn\u2019t take it. Try again",
+  unknown: "Not confirmed. Ask again",
 };
 /** What the person sees on the button: one of its words, though it holds all of them. */
 const says = (view: FrameLocator, n = 0) =>
@@ -480,6 +483,37 @@ describe.skipIf(reason !== undefined)("Discuss in chat in basic-host", () => {
     await discuss(view).click();
     await shows(discuss(view), WORDS.refused);
     await messageCount(page, 3);
+    await context.close();
+  }, 60_000);
+
+  it("says 'Not confirmed. Ask again', and not that Claude refused, when a host that never answers meets the limit (nsd7ar15)", async () => {
+    const [S, T] = [id(13), id(14)];
+    session(S, T);
+    const { page: hostPage, context } = await newPage({ hold: ["message"] });
+    // The page's clock, in every frame: the 5 minutes of the real sendMessage are passed at once.
+    await hostPage.clock.install();
+    const view = await open(hostPage, host.url, { sessionId: S });
+    await pw(view.locator("#fresh")).toContainText("Read", { timeout: 15_000 });
+    await settled(hostPage, view);
+    await discuss(view).click();
+    await shows(discuss(view), WORDS.passed);
+    await messageCount(hostPage, 1);
+    // The host has not answered: past the hold of 3 seconds it still says "Passed to Claude" and
+    // does nothing.
+    await hostPage.clock.runFor(10_000);
+    await shows(discuss(view), WORDS.passed);
+    await pw(discuss(view)).toHaveAttribute("aria-disabled", "true");
+    await discuss(view).click({ force: true });
+    await sleep(300);
+    expect(await messagesOf(hostPage)).toHaveLength(1);
+    // The limit is reached.
+    await hostPage.clock.fastForward("05:00");
+    await shows(discuss(view), WORDS.unknown);
+    await pw(view.locator("#announce")).toHaveText(`${WORDS.unknown}.`);
+    await pw(discuss(view)).toHaveAttribute("aria-disabled", "false");
+    // Ask again sends one more.
+    await discuss(view).click();
+    await messageCount(hostPage, 2);
     await context.close();
   }, 60_000);
 });

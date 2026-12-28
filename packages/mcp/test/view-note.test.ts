@@ -11,7 +11,7 @@ import { FakeClock, settle } from "../src/view/fake-clock.ts";
 import { NoteSender } from "../src/view/note.ts";
 import { ActionRunner } from "../src/view/runner.ts";
 import type { ToolOutcome } from "../src/view/wire.ts";
-import { id, openCard, S1, T2 } from "./view-actions-helpers.ts";
+import { activity, id, openCard, S1, T2, turn } from "./view-actions-helpers.ts";
 
 const S2 = id(9);
 const START = "In the Kiro sessions view, the person: ";
@@ -67,6 +67,7 @@ function runner(notes: NoteSender, sessionId = S1) {
       );
     },
     onAccepted: (click, state) => notes.accepted(click, state),
+    onChanged: (state) => notes.changed(state),
   });
   r.attach({ changed: () => undefined, wake: () => undefined });
   r.github("on");
@@ -259,5 +260,80 @@ describe("a host that refuses, is slow or does not take notes (SV-38)", () => {
     await settle();
     expect(h.out).toEqual([]);
     expect(r.state.clicks[0]?.stage).toBe("accepted");
+  });
+});
+
+describe("a note is sent again when the turn id of an entry becomes known or changes (nsd7ar15)", () => {
+  const readTurn = (t: ReturnType<typeof runner>, turnId: string, asked: string) => {
+    t.clock.t += 10;
+    t.r.read({
+      startedAt: t.clock.now(),
+      activity: activity({ status: "running", turns: [turn(turnId, asked)] }),
+      record: { links: [{ pr: "me/tool#1" }], waits: [{ pr: "me/tool#2" }] },
+    });
+  };
+  const idle = (t: ReturnType<typeof runner>) => {
+    t.clock.t += 10;
+    t.r.read({
+      startedAt: t.clock.now(),
+      activity: activity({ status: "idle" }),
+      record: { links: [{ pr: "me/tool#1" }], waits: [{ pr: "me/tool#2" }] },
+    });
+  };
+
+  it("sends it again once a read gives the turn id that the answer did not have, and then no more", async () => {
+    const h = easy();
+    const t = runner(h.notes);
+    t.r.send("go");
+    t.calls[0]?.answer(ok({}));
+    await settle();
+    await h.answerAll();
+    expect(h.texts()).toEqual([`${START}sent a follow-up to session \`${S1}\`.`]);
+    readTurn(t, T2, "go");
+    await h.answerAll();
+    expect(h.texts()).toEqual([
+      `${START}sent a follow-up to session \`${S1}\`.`,
+      `${START}sent a follow-up to session \`${S1}\` (turn \`${T2}\`).`,
+    ]);
+    // Reads that change nothing about the entry send nothing, and neither does a turn that ends.
+    readTurn(t, T2, "go");
+    readTurn(t, T2, "go");
+    idle(t);
+    await h.answerAll();
+    expect(h.out).toHaveLength(2);
+  });
+
+  it("sends it again when a later answer corrects a guessed turn id", async () => {
+    const h = easy();
+    const t = runner(h.notes);
+    t.r.send("go");
+    readTurn(t, id(60), "go");
+    await h.answerAll();
+    expect(h.texts().at(-1)).toContain(id(60));
+    const before = h.out.length;
+    t.calls[0]?.answer(ok({ turn: { id: id(61) } }));
+    await settle();
+    await h.answerAll();
+    expect(h.out.length).toBeGreaterThan(before);
+    expect(h.texts().at(-1)).toContain(id(61));
+    expect(h.texts().at(-1)).not.toContain(id(60));
+    // Nothing else sends it a third time.
+    const after = h.out.length;
+    readTurn(t, id(61), "go");
+    await h.answerAll();
+    expect(h.out).toHaveLength(after);
+  });
+
+  it("never sends the same words twice in a row, and sends nothing after a refusal", async () => {
+    const h = host();
+    const t = runner(h.notes);
+    t.r.send("go");
+    t.calls[0]?.answer(ok({}));
+    await settle();
+    h.out[0]?.fail();
+    await settle();
+    readTurn(t, T2, "go");
+    await settle();
+    expect(h.out).toHaveLength(1);
   });
 });

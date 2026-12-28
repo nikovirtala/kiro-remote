@@ -7,6 +7,8 @@
  * action adds its words there and nowhere else. This module only decides when a note goes:
  *
  * - after each accepted action, from the runner's `onAccepted` (SV-38);
+ * - again when the turn id of an entry that is in the note becomes known or changes, from the
+ *   runner's `onChanged`, and not otherwise. A note whose words are the last ones sent is not sent;
  * - listing the last ten actions since the card was opened, over all its sessions (SV-40);
  * - never with a word from a session or a person (SV-39), which `noteText` sees to;
  * - until the host refuses one: then no more are sent, and the action stands (SV-38). A host
@@ -40,6 +42,10 @@ export class NoteSender {
   private refusedNow = false;
   private sending = false;
   private waiting: string | null = null;
+  /** The words of the note that was last handed over, so that the same words are not sent twice. */
+  private last: string | null = null;
+  /** The turn id of each entry in the note that was last handed over, by click id. */
+  private told = new Map<string, string | null>();
 
   private readonly opts: NoteOptions;
 
@@ -70,6 +76,26 @@ export class NoteSender {
     this.offer(text);
   }
 
+  /**
+   * A read or an answer changed an action's state. The note is sent again only when an entry that
+   * the last note carried has a turn id now that it did not have then, or a different one. This is
+   * `RunnerOptions.onChanged`.
+   */
+  changed(state: ActionsState): void {
+    this.logs.set(state.sessionId, state.log);
+    if (this.refusedNow || !this.opts.available() || this.told.size === 0) {
+      return;
+    }
+    const entries = this.entries();
+    const moved = entries.some(
+      (e) => e.turnId !== null && this.told.has(e.clickId) && this.told.get(e.clickId) !== e.turnId,
+    );
+    const text = noteText(entries);
+    if (moved && text !== null) {
+      this.offer(text);
+    }
+  }
+
   /** The entries in the order they were accepted, ten at most, with what each session's rules know now. */
   private entries(): NoteEntry[] {
     const byClick = new Map<string, NoteEntry>();
@@ -84,6 +110,17 @@ export class NoteSender {
   }
 
   private offer(text: string): void {
+    // The note replaces the one before: the same words say nothing new.
+    if (text === this.last) {
+      return;
+    }
+    this.last = text;
+    this.told = new Map(this.entries().map((e) => [e.clickId, e.turnId]));
+    this.send(text);
+  }
+
+  /** Hand the host this note, or keep it for when the one that is out has answered. */
+  private send(text: string): void {
     if (this.sending) {
       this.waiting = text;
       return;
@@ -110,7 +147,7 @@ export class NoteSender {
         const next = this.waiting;
         this.waiting = null;
         if (next !== null) {
-          this.offer(next);
+          this.send(next);
         }
       });
   }
