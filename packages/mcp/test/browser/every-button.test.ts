@@ -140,6 +140,10 @@ const TABLE: Record<string, Rule> = {
     writes: null,
     second: "Closes the panel that the first press opened: two presses end where they began.",
   },
+  "#title-more-summary": {
+    writes: null,
+    second: "Closes the whole title that the first press opened: two presses end where they began.",
+  },
   "#del-summary": {
     writes: null,
     second: "Closes the delete that the first press opened: two presses end where they began.",
@@ -245,6 +249,14 @@ const place = (view: FrameLocator) => view.locator("#pr-place-buttons button");
 const dropAll = (tool: Write, c: Ctx) => server.dropNext(tool, false, 100, c.id);
 
 const STATES: State[] = [
+  {
+    name: "a session whose title is longer than two lines",
+    setup(world, c) {
+      base(world, c);
+      world.get(c.id).title =
+        "Make the parser accept trailing commas in arrays and in objects, report the line of a bad token in its message, and keep the old error codes for the callers that match on them. Then check the other parsers in the monorepo for the same fault, and write down what was found in the notes of the release.";
+    },
+  },
   {
     name: "a session that runs, with a follow-up typed",
     setup: (world, c) => base(world, c, { running: true }),

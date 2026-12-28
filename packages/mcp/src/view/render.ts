@@ -28,6 +28,9 @@ export interface Refs {
   /** The card. It has the class `boxed` while the page offers the follow-up box. */
   card: HTMLElement;
   title: HTMLElement;
+  /** Holds the title and, over its second line, the disclosure that opens a title of more than two lines. */
+  titleSlot: HTMLElement;
+  titleMore: HTMLDetailsElement;
   status: HTMLElement;
   repos: HTMLElement;
   /** Pull requests: the panel, the changes under way and the list. */
@@ -59,6 +62,12 @@ export interface Refs {
   composeCopy: HTMLButtonElement;
   composeHint: HTMLElement;
   composeNote: HTMLElement;
+  /**
+   * The first reads of this session failed, so the card is laid out as one that has nothing to
+   * show: no log, no box, and the notice under the title. It stays so until a read answers, so that
+   * Refresh does not move the card back and forth while it tries again.
+   */
+  unread: boolean;
   /** The last thing the person did with a follow-up was to discard one that was not confirmed. */
   discarded: boolean;
   /** What was announced for each follow-up, by click id, so that each state is said once. Null before the first draw of a session. */
@@ -95,6 +104,8 @@ export function mount(doc: Document): Refs {
   const refs: Refs = {
     card: need(doc, "card"),
     title: need(doc, "title"),
+    titleSlot: need(doc, "title-slot"),
+    titleMore: need(doc, "title-more"),
     status: need(doc, "status"),
     repos: need(doc, "repos"),
     pr: mountPulls(doc),
@@ -119,6 +130,7 @@ export function mount(doc: Document): Refs {
     composeCopy: need(doc, "compose-copy"),
     composeHint: need(doc, "compose-hint"),
     composeNote: need(doc, "compose-note"),
+    unread: false,
     discarded: false,
     announced: null,
     stick: true,
@@ -129,6 +141,22 @@ export function mount(doc: Document): Refs {
   // Send is as high and as wide as its longest label, whichever it shows, so that nothing below it
   // moves when its label changes, at any text size: the longest is drawn, unseen, in the same cell.
   refs.composeSend.style.setProperty("--send-longest", JSON.stringify(longestSendLabel()));
+  refs.titleMore.addEventListener("toggle", () => {
+    refs.titleSlot.classList.toggle("whole", refs.titleMore.open);
+  });
+  // A disclosure that opens with Enter or Space closes with Escape, as a dialog does.
+  refs.titleMore.addEventListener("keydown", (e) => {
+    // Enter held down toggles it once: only a new press does again.
+    if (e.repeat && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === "Escape" && refs.titleMore.open) {
+      refs.titleMore.open = false;
+      refs.titleSlot.classList.remove("whole");
+      (refs.titleMore.firstElementChild as HTMLElement | null)?.focus({ preventScroll: true });
+    }
+  });
   refs.log.addEventListener("scroll", () => {
     refs.stick = atEnd(refs.log);
     if (refs.stick) {
@@ -142,6 +170,29 @@ export function mount(doc: Document): Refs {
     focusHere(refs.log, { preventScroll: true });
   });
   return refs;
+}
+
+/**
+ * Offer "More" when the title is cut: a title of more than two lines is clamped where the box is
+ * laid out. The title's text is whole in the page, so a screen reader reads all of it; the
+ * disclosure is for what is seen. Measured, so it follows the width and the size of the text.
+ */
+export function fitTitle(refs: Refs): void {
+  const { title, titleMore } = refs;
+  // The class follows `open` before anything is measured: the `toggle` event comes a moment later.
+  refs.titleSlot.classList.toggle("whole", titleMore.open);
+  let cut: boolean;
+  if (titleMore.open) {
+    // Whole: it is cut if it would be more than two lines.
+    const line = Number.parseFloat(getComputedStyle(title).lineHeight);
+    cut = Number.isFinite(line) && title.getBoundingClientRect().height > 2 * line + 2;
+  } else {
+    cut = title.scrollHeight > title.clientHeight + 1;
+  }
+  if (!cut && titleMore.open) {
+    titleMore.open = false;
+  }
+  titleMore.hidden = !cut;
 }
 
 /** The longest of the words that Send says. */
@@ -579,6 +630,7 @@ export function clearSession(refs: Refs): void {
   refs.log.replaceChildren();
   clearPulls(refs.pr);
   clearDelete(refs.del);
+  refs.unread = false;
   refs.stick = true;
   refs.jump.hidden = true;
   refs.log.scrollTop = 0;
@@ -595,9 +647,16 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
   // was, except for the list of pull requests, which stands below the footer on every session's
   // page, so that it does not jump when a session loses its box.
   // A box that is kept to copy its text keeps the layout too, so that losing the box moves nothing.
+  // A session whose first reads failed has nothing to keep a place for: the notice stands under
+  // the title and nothing is laid out for a log or a box. That stays until a read answers.
+  if (s.session !== null || s.notFound) {
+    refs.unread = false;
+  } else if (stopFor(s, now)?.kind === "failed") {
+    refs.unread = true;
+  }
   refs.card.classList.toggle(
     "boxed",
-    (s.session === null && !s.notFound) ||
+    (s.session === null && !s.notFound && !refs.unread) ||
       offered(s.actions).followUp ||
       refs.composeText.value !== "",
   );
@@ -607,6 +666,7 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
   const gone = deleted || s.notFound;
 
   setText(refs.title, s.notFound && !deleted ? "Session not found" : titleOf(s));
+  fitTitle(refs);
 
   // A delete that the server has taken says so at once, before a read shows it.
   const deleting = s.session !== null && isDeleting(s.actions);
@@ -633,7 +693,7 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
   // its text is kept there to copy.
   // A follow-up on the card, or text kept in the box, keeps the log's place.
   const kept = cardOf(s).entries.some((e) => e.follow !== null) || refs.composeText.value !== "";
-  refs.logBox.hidden = gone && !kept;
+  refs.logBox.hidden = (gone && !kept) || refs.unread;
   if (gone && !kept) {
     // Nothing of it stays on the card: not a row, and not the follow-up that was dismissed.
     refs.log.replaceChildren();
@@ -700,6 +760,7 @@ export function statusTone(status: string, deleting: boolean): string {
 export function renderMessage(refs: Refs, title: string, message: string): void {
   refs.card.classList.remove("boxed");
   setText(refs.title, title);
+  fitTitle(refs);
   refs.status.hidden = true;
   refs.repos.hidden = true;
   refs.pr.root.hidden = true;
@@ -759,7 +820,7 @@ export function renderCompose(refs: Refs, s: ViewState): void {
   const f = composeFacts(s, refs.composeText.value, refs.discarded);
   // Before the first read the box's place is kept, unseen and not usable, so that it does not push
   // the footer down when it comes: the card is laid out once, as a page that offers it.
-  const pending = s.session === null && !s.notFound;
+  const pending = s.session === null && !s.notFound && !refs.unread;
   refs.compose.hidden = !(f.open || f.kept || pending);
   refs.compose.classList.toggle("pending", pending);
   refs.compose.inert = pending;

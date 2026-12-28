@@ -19,6 +19,7 @@ import { NoteSender } from "./note.ts";
 import {
   clearSession,
   enterSends,
+  fitTitle,
   focusHere,
   growBox,
   mount,
@@ -461,6 +462,8 @@ async function main(): Promise<void> {
       lastHeight = h;
       cardChangedAt = performance.now();
     }
+    // The width or the size of the text may have changed what the title's two lines hold.
+    fitTitle(refs);
   }).observe(refs.card);
   document.addEventListener(
     "pointerdown",
