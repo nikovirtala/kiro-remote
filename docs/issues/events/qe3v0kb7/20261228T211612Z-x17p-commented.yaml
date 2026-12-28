@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ85JPDN8QWD01BKYG0X17P
+subject: qe3v0kb7
+type: commented
+at: 2026-12-28T21:16:12Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: 'No screenshot was attached: gh has no --attach for pull request comments, and its GraphQL commands fail in this sandbox. The running row is checked by browser tests in packages/mcp/test/browser/session-page.test.ts ("lists a running session without a time, and the others with theirs" and the list test). KIRO_REMOTE_SCREENSHOTS=<folder> writes list-running-* and running-mark-* from the suite "screenshots of the list".'
