@@ -769,7 +769,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     await pw(run.locator(".sstatus")).toHaveText("Running");
     await pw(run.locator(".sstatus")).toHaveClass(/tone-running/);
     await pw(run.locator(".srepos")).toHaveText("me/tool, me/docs");
-    await pw(run.locator(".sage")).toHaveText("Updated a minute ago");
+    await pw(run.locator(".sage")).toBeHidden();
     await pw(view.locator(".session").nth(2).locator(".sstatus")).toHaveText(
       "Waiting for permission",
     );
@@ -781,7 +781,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     // A row is one button, and its name says which session it opens.
     await pw(
       view.getByRole("button", {
-        name: /^Open session Fix the parser\. Running\. me\/tool, me\/docs\./,
+        name: /^Open session Fix the parser\. Running\. me\/tool, me\/docs$/,
       }),
     ).toHaveCount(1);
     await pw(view.locator(".session button")).toHaveCount(5);
