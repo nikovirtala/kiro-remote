@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZAMSQGH5W6MCQY4A3NCNY2
+subject: bwxxm5dg
+type: commented
+at: 2026-12-28T21:59:28Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "Changed after review in PR #106, now commit 6956ee7. Following the place is now in follow-place.ts. It brings the place into view only as the direct result of a press, and stops for good at the first press, key, input or focus change after the press and its double tap (450 ms). It also stops at any scroll it did not make (a scroll event in the frame, a wheel or a finger, a move of the card or of the place seen by IntersectionObserver), 5 seconds after the press, or when the place shows something else. pull-requests.test.ts has a case each for a script scroll, a wheel, PageUp, typing in the box and an answer after 6 s. In each the page stays where it was. Four of these fail with the code at efce028, which jumped to 836. The close reason's commit f338a36 is from before the rebase."
