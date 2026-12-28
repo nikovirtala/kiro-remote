@@ -20,7 +20,15 @@
 //   - One that a person closed without merging is not opened again for that version. A newer
 //     version opens one.
 //   - A commit on the branch that this script did not make is a person's. It is never overwritten:
-//     the script says so and stops (exit 0, with a warning).
+//     the script says so and stops, with a warning while a pull request is open for the branch,
+//     and red when none is, because then no version is proposed until a person merges the commit
+//     or deletes the branch (closing the pull request is not enough).
+//   - An open pull request for the same version whose title or body is of an older one (a run that
+//     failed between the push and the edit) gets its title and body repaired first.
+//   - An open pull request of the workflow for a version that main held and left gets auto-merge
+//     turned off, read back as off.
+//   - GitHub may answer a read right after a write with the old state: such reads, and gh pr merge
+//     right after the pull request is opened, are tried again a few times, and fail closed.
 //   - Minor or patch is worked out from main's version and the new one, and KIRO_CLI_OUTCOME must
 //     say the same. A major version never has auto-merge.
 //   - After `gh pr merge --auto` the pull request is read back: GitHub may have merged it at once
@@ -39,6 +47,7 @@
 //   KIRO_CLI_BRANCH     the branch (default kiro-cli/version)
 //   KIRO_CLI_BASE       the base branch (default main)
 //   KIRO_CLI_REMOTE     the git remote (default origin)
+//   KIRO_CLI_READ_DELAY_MS  the wait between tries of a read right after a write (default 2000)
 //
 // Run it in a clone of the repository with the whole history. It leaves the working tree alone: the
 // commit is made in a temporary worktree.
@@ -64,6 +73,7 @@ const outcome = env.KIRO_CLI_OUTCOME ?? "";
 const branch = env.KIRO_CLI_BRANCH || "kiro-cli/version";
 const base = env.KIRO_CLI_BASE || "main";
 const remote = env.KIRO_CLI_REMOTE || "origin";
+const delayMs = Number.parseInt(env.KIRO_CLI_READ_DELAY_MS ?? "2000", 10);
 const runUrl = env.RUN_URL ?? "";
 
 class Stop extends Error {}
@@ -102,6 +112,11 @@ if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) || branch.includes("..")) {
 }
 if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(base) || base.includes("..")) {
   die(`KIRO_CLI_BASE is not a plain branch name: ${show(base)}`);
+}
+if (!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 60_000) {
+  die(
+    `KIRO_CLI_READ_DELAY_MS must be a number of milliseconds up to 60000: ${show(env.KIRO_CLI_READ_DELAY_MS)}`,
+  );
 }
 if (!/^[A-Za-z0-9._-]+$/.test(remote))
   die(`KIRO_CLI_REMOTE is not a plain remote name: ${show(remote)}`);
@@ -308,6 +323,22 @@ function write(path, fields, method, what) {
 /** The pull request as GitHub holds it now. */
 const pullNow = (number) => api(`repos/${repo}/pulls/${number}`);
 
+const TRIES = 5;
+const pause = () => {
+  if (delayMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+};
+
+/** Reads the pull request until `ok` holds, up to TRIES times; returns the last read. */
+function pullUntil(number, ok) {
+  let pull;
+  for (let i = 0; i < TRIES; i++) {
+    if (i > 0) pause();
+    pull = pullNow(number);
+    if (ok(pull)) return pull;
+  }
+  return pull;
+}
+
 /**
  * Turns auto-merge off and reads it back as off. Anything else stops the run before a push or an
  * edit: a major version, or a branch about to change, must not merge on a green ci by itself.
@@ -320,7 +351,7 @@ function ensureOff(number, why) {
       `Auto-merge of pull request #${number} could not be turned off (${(off.stderr || "").trim().slice(0, 300)}): nothing was pushed and the pull request was not changed. Turn it off by hand (gh pr merge ${number} --disable-auto) or close the pull request.`,
     );
   }
-  if (pullNow(number)?.auto_merge) {
+  if (pullUntil(number, (pull) => !pull?.auto_merge)?.auto_merge) {
     throw new Error(
       `Auto-merge of pull request #${number} is still on after gh pr merge --disable-auto: nothing was pushed and the pull request was not changed. Turn it off by hand (gh pr merge ${number} --disable-auto) or close the pull request.`,
     );
@@ -331,10 +362,16 @@ function ensureOff(number, why) {
 
 /** Turns auto-merge on for the commit `sha`, and says what GitHub did. */
 function ensureOn(number, sha) {
-  const merge = gh(
-    ["pr", "merge", String(number), "--auto", "--rebase", "--match-head-commit", sha],
-    { allowFailure: true },
-  );
+  let merge;
+  for (let i = 0; i < TRIES; i++) {
+    if (i > 0) pause();
+    merge = gh(["pr", "merge", String(number), "--auto", "--rebase", "--match-head-commit", sha], {
+      allowFailure: true,
+    });
+    // Tried again only while GitHub does not know the pull request yet (right after the POST).
+    if (merge.status === 0 || !/Could not resolve to a PullRequest/i.test(merge.stderr || ""))
+      break;
+  }
   const said = (merge.stderr || "").trim().slice(0, 300);
   if (merge.status !== 0 && refusedToken(said)) {
     throw new Error(
@@ -346,7 +383,7 @@ function ensureOn(number, sha) {
       `Auto-merge could not be turned on for pull request #${number}, which stays open: ${said}. Check that "Allow auto-merge" is on (repository Settings, General, Pull Requests), that rebase merging is allowed, and that the ruleset for ${base} requires the check ci: GitHub allows auto-merge only where a check is required. docs/pipeline.md, "The kiro-cli version", lists the settings.`,
     );
   }
-  const pull = pullNow(number);
+  const pull = pullUntil(number, (p) => Boolean(p?.merged || p?.auto_merge));
   if (pull?.merged) {
     say(
       `Pull request #${number} was merged at once (commit ${sha.slice(0, 12)}): its checks were green already.`,
@@ -413,12 +450,6 @@ try {
   major = change === "major";
 
   const held = heldBefore(next);
-  if (held) {
-    say(
-      `${base} held kiro-cli ${next} before (commit ${held.slice(0, 12)}) and holds ${current} now: ${next} is not proposed again. A later version is.`,
-    );
-    throw new Stop();
-  }
 
   const listed = git(["ls-remote", "--heads", remote, `refs/heads/${branch}`]).stdout.trim();
   const remoteSha = listed ? listed.split(/\s+/)[0] : "";
@@ -429,6 +460,20 @@ try {
   const head = `${owner}:${branch}`;
   const [open] =
     api(`repos/${repo}/pulls?state=open&head=${encodeURIComponent(head)}&per_page=100`) ?? [];
+
+  if (held) {
+    say(
+      `${base} held kiro-cli ${next} before (commit ${held.slice(0, 12)}) and holds ${current} now: ${next} is not proposed again. A later version is.`,
+    );
+    // A pull request of the workflow for that version must not merge it again on a green ci.
+    const ours = remoteSha ? inspect(remoteSha) : null;
+    if (open && ours?.ours && ours.version === next) {
+      if (!ensureOff(open.number, `${base} held kiro-cli ${next} before and left it`)) {
+        say(`Pull request #${open.number} is for kiro-cli ${next}, and auto-merge is off on it.`);
+      }
+    }
+    throw new Stop();
+  }
 
   if (open?.draft) {
     say(
@@ -456,10 +501,15 @@ try {
   if (remoteSha) {
     state = inspect(remoteSha);
     if (!state.ours) {
-      warn(
-        `The branch ${branch} has a commit that ${BOT_NAME} did not make (${state.who}). It is not overwritten, and nothing else is done until a person merges, closes or deletes it.`,
+      const what = `The branch ${branch} has a commit that ${BOT_NAME} did not make (${state.who}). It is not overwritten.`;
+      const end = "Merge it, or delete the branch; closing the pull request is not enough.";
+      if (open) {
+        warn(`${what} Nothing else is done while it is there. ${end}`);
+        throw new Stop();
+      }
+      throw new Error(
+        `${what} No pull request is open for it, so no version is proposed until a person acts. ${end}`,
       );
-      throw new Stop();
     }
   }
 
@@ -477,6 +527,15 @@ try {
     }
     if (state.version === next) {
       say(`Pull request #${open.number} is open for kiro-cli ${next} already.`);
+      if (open.title !== title || !String(open.body ?? "").includes(marker)) {
+        write(
+          `repos/${repo}/pulls/${open.number}`,
+          { title, body: body(current) },
+          "PATCH",
+          `the edit of pull request #${open.number}`,
+        );
+        say(`Pull request #${open.number} said an older version: its title and body are repaired.`);
+      }
       if (major) {
         if (!ensureOff(open.number, "a major version waits for a person")) {
           say(

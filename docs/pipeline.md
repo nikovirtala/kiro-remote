@@ -73,7 +73,7 @@ The workflow [`kiro-cli-version.yml`](../.github/workflows/kiro-cli-version.yml)
    - Major: no auto-merge, and the body says that a person decides. Minor, patch or major is worked out from the two versions, and the run stops when the check job said otherwise. Auto-merge that an earlier version had is turned off, and read back as off, before the branch is pushed or the pull request is edited; when it cannot be, the run stops without pushing.
    - A version that the version file on `main` has held, and holds no longer, is never proposed again: a revert, or a move by hand and back, is final for that version, and the run says so and ends green. The git history of the file on `main` decides, not the pull requests. A later version is proposed as usual.
    - To hold a pull request, mark it as a draft (`gh pr ready --undo <n>`): the workflow leaves a draft alone, says so, and does not move it to a newer version, while turning auto-merge off by hand is undone by the next run.
-   - A run again is safe. An open pull request for the same version is left alone, except that auto-merge is turned on (or off, for a major) when it is not what the version needs. An open one for an older version moves to the new one: branch, title and body. One that a person closed without a merge is not opened again for that version, and a newer version opens one. A commit on the branch that the workflow did not make is a person's: it is never overwritten, the run says so (a warning) and stops. Two runs never work at the same time (`concurrency`).
+   - A run again is safe. An open pull request for the same version is left alone, except that auto-merge is turned on (or off, for a major) when it is not what the version needs. An open one for an older version moves to the new one: branch, title and body. One that a person closed without a merge is not opened again for that version, and a newer version opens one. A commit on the branch that the workflow did not make is a person's: it is never overwritten, and the run says so and stops. While a pull request is open for the branch that is a warning; with none open the run is red, because no version is proposed until a person merges the commit or deletes the branch. Closing the pull request is not enough, since the commit stays on the branch. An open pull request for the same version whose title or body is of an older one is repaired first, and one of the workflow for a version that `main` held and left gets auto-merge turned off. Reads of GitHub right after a write are tried again a few times, about 2 seconds apart, and the run fails when the state never shows. Two runs never work at the same time (`concurrency`).
    - Auto-merge that cannot be turned on fails the run, says which setting is missing, and leaves the pull request open.
 
 **What `ci` proves, and what it does not.** `ci` proves that the image builds from the new version and that its engine starts, answers `initialize`, `session/prompt` and `session/new` the way the bridge needs, as the image's own user and as a non-root user. It does not prove that a real turn works: there is no Kiro key in CI and no real session after a deploy. A version that starts and breaks real turns is found by a real session, and going back is a revert of the one line, which the pipeline deploys like any merge.
@@ -87,7 +87,7 @@ The workflow [`kiro-cli-version.yml`](../.github/workflows/kiro-cli-version.yml)
 | Auto-merge allowed, and rebase merging                         | repository Settings, General, Pull Requests | `gh api repos/nikovirtala/kiro-remote --jq '{allow_auto_merge, allow_rebase_merge}'`                                                                                                                                                                  |
 | The ruleset `main`: requires `ci`, no bypass                   | repository Settings, Rules                  | `gh api repos/nikovirtala/kiro-remote/rulesets/30705312 --jq '.rules[].type'`                                                                                                                                                                         |
 
-The token is a fine-grained personal access token and not `GITHUB_TOKEN`, because checks on a pull request that `GITHUB_TOKEN` opens wait for a person's approval, and checks from a `workflow_dispatch` run do not satisfy a required check of a ruleset ([GitHub's token](https://docs.github.com/en/actions/concepts/security/github_token), [required checks](https://docs.github.com/en/enterprise-cloud@latest/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)). It is for `nikovirtala/kiro-remote` only, with Contents and Pull requests read and write, and it is not the token of the deployment records. Only the branch `main` may use the environment, so no pull request's workflow can read the secret, and no other job or step gets it. The token acts as its owner and expires. The environment does nothing once the token is out: whoever holds it can push a branch whose scripts or tests make `ci` green, turn on auto-merge, and `main` deploys that commit. What limits it is that it reaches this repository only, that it cannot add or change files under `.github/workflows` (it has no Workflows permission, which [GitHub requires for workflow files](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)), and that it expires.
+The token is a fine-grained personal access token and not `GITHUB_TOKEN`, because checks on a pull request that `GITHUB_TOKEN` opens wait for a person's approval, and checks from a `workflow_dispatch` run do not satisfy a required check of a ruleset ([GitHub's token](https://docs.github.com/en/actions/concepts/security/github_token), [required checks](https://docs.github.com/en/enterprise-cloud@latest/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)). It is for `nikovirtala/kiro-remote` only, with Contents and Pull requests read and write, and it is not the token of the deployment records. Only the branch `main` may use the environment, so no pull request's workflow can read the secret, and no other job or step gets it. The token acts as its owner and expires. The environment does nothing once the token is out: whoever holds it can push a branch whose scripts or tests make `ci` green, turn on auto-merge, and `main` deploys that commit. What limits it is that it reaches this repository only, that it cannot add or change the workflow files under `.github/workflows` themselves (it has no Workflows permission, which [GitHub requires for workflow files](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)), and that it expires. It can change the scripts those workflows run: `scripts/kiro-cli-token-check.mjs` and `scripts/kiro-cli-pr.mjs` in the job that has the secret, and everything the deploy pipeline runs.
 
 #### Replacing the token
 
@@ -100,16 +100,36 @@ This is the one place that says how. Do it when the run says that `KIRO_CLI_VERS
    gh secret set KIRO_CLI_VERSION_TOKEN --env kiro-cli-version -R nikovirtala/kiro-remote
    ```
 
-3. Check it, and read the result of the run:
+   It prompts `? Paste your secret:`, and after the paste prints `✓ Set Actions secret KIRO_CLI_VERSION_TOKEN for nikovirtala/kiro-remote`.
+
+3. Read it back:
 
    ```sh
    gh secret list --env kiro-cli-version -R nikovirtala/kiro-remote
-   gh workflow run kiro-cli-version.yml -R nikovirtala/kiro-remote
-   gh run watch --exit-status -R nikovirtala/kiro-remote \
-     "$(gh run list --workflow kiro-cli-version.yml -R nikovirtala/kiro-remote --limit 1 --json databaseId --jq '.[0].databaseId')"
    ```
 
-   `gh secret list` shows `KIRO_CLI_VERSION_TOKEN` with the time it was updated (an environment with no secret prints `no secrets found`).
+   It shows `KIRO_CLI_VERSION_TOKEN` with the time it was updated. An environment with no secret prints `no secrets found`.
+
+4. Start the workflow and watch the run it starts. `gh run list` right after `gh workflow run` can still show the run before, so this takes the latest id first and waits up to a minute for another one:
+
+   ```sh
+   R=nikovirtala/kiro-remote
+   before="$(gh run list --workflow kiro-cli-version.yml -R "$R" --limit 1 --json databaseId --jq '.[0].databaseId // 0')"
+   gh workflow run kiro-cli-version.yml -R "$R"
+   id="$before"
+   for i in {1..30}; do
+     sleep 2
+     id="$(gh run list --workflow kiro-cli-version.yml -R "$R" --limit 1 --json databaseId --jq '.[0].databaseId // 0')"
+     [ "$id" != "$before" ] && break
+   done
+   if [ "$id" = "$before" ]; then
+     echo "No new run of kiro-cli-version.yml appeared within a minute: not watching run $before."
+   else
+     gh run watch "$id" --exit-status -R "$R"
+   fi
+   ```
+
+   `gh workflow run` prints `✓ Created workflow_dispatch event for kiro-cli-version.yml at main`. `gh run watch` ends with both jobs green and exits 0. If the minute passes, the block says so and watches nothing: look at `gh run list --workflow kiro-cli-version.yml -R nikovirtala/kiro-remote` before trying again.
 
    The step `Check that the token works` says `The token in KIRO_CLI_VERSION_TOKEN reads nikovirtala/kiro-remote. It expires <date>, in <n> days.` Then delete the old token at <https://github.com/settings/personal-access-tokens>.
 
@@ -124,7 +144,7 @@ gh workflow enable kiro-cli-version.yml -R nikovirtala/kiro-remote
 
 GitHub's documentation does not say what counts as activity, so do not rely on the daily runs, or on the merges they make, to keep the schedule on. The merge of a new version is a commit to `main`, and a month without a new version is normal.
 
-**Going back.** Revert the pull request, or merge one with `echo X > packages/bridge/kiro-cli.version`. The workflow never proposes again a version that the file on `main` has held, so the reverted version stays out, and it never goes to an older version than ours.
+**Going back.** Revert the pull request, or merge one with `echo X > packages/bridge/kiro-cli.version`. The workflow never proposes again a version that the file on `main` has held, so the reverted version stays out, and it never goes to an older version than ours. A person can still move to a reverted version by hand, with a pull request that sets the line (`echo X > packages/bridge/kiro-cli.version`).
 
 ## Bootstrap (once) `needs-niko`
 
