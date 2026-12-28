@@ -2,8 +2,11 @@
 // a value from outside is shown in a log. scripts/kiro-cli-latest.mjs and scripts/kiro-cli-pr.mjs
 // import it. The file packages/bridge/kiro-cli.version is read only by scripts/kiro-cli-version.sh.
 
-/** Three plain numbers. No `v`, no pre-release, no build metadata, nothing around them. */
-export const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+/**
+ * Three plain numbers. No `v`, no pre-release, no build metadata, nothing around them, and no
+ * leading zero (03.15.0 is not a version: semver forbids it, and Kiro does not publish one).
+ */
+export const VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 
 export function isVersion(value) {
   return typeof value === "string" && VERSION.test(value);
