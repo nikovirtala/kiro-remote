@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ0GRK0KGSN3X0T4QVTPEW0
+subject: 5y4bpwww
+type: closed
+at: 2026-12-28T19:02:30Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "packages/bridge/kiro-cli.version holds 3.14.0 and is read by the CDK app (packages/cdk/src/kiro-cli-version.ts), scripts/deploy.sh and scripts/engine-smoke.sh (through scripts/kiro-cli-version.sh), and by the Dockerfile's build, which refuses another KIRO_CLI_VERSION. Empty, missing and malformed files, and a leftover KIRO_CLI_VERSION in the environment, deploy.env and SSM, are covered by packages/cdk/src/kiro-cli-version.test.ts and packages/pipeline/src/kiro-cli-version.test.ts, which also checks the rollback to an older commit with the stored setting. Job engine of ci builds the arm64 image and runs scripts/engine-smoke.sh as the image's user and as 10001:10001 (pull request 103, run 52359444259: passed with kiro-cli 3.14.0); it runs when the image's inputs changed and on main, and ci requires it (packages/core/test/ci-engine.test.ts). The docs say what is true now; ci was green on the last code commit."
+data:
+  resolution: done
