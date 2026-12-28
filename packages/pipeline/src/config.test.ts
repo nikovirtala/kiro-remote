@@ -26,6 +26,14 @@ const config = loadConfig(path.join(ROOT, "deploy.toml"));
 const script = fs.readFileSync(path.join(ROOT, "scripts", "deploy.sh"), "utf8");
 const example = fs.readFileSync(path.join(ROOT, "deploy.env.example"), "utf8");
 
+/**
+ * Settings that deploy.toml still names and deploy.sh no longer passes: the version of kiro-cli is
+ * packages/bridge/kiro-cli.version now. The pipeline still passes the stored value, because a
+ * rollback to a commit older than the one that moved the version needs it (kiro-cli-version.test.ts).
+ * Remove it here, with its entry in deploy.toml, when that entry goes.
+ */
+const TRANSITIONAL = ["KIRO_CLI_VERSION"];
+
 describe("deploy.toml and the pipeline stack", () => {
   it("name the same ledger, flag, settings, roles, topic, token, pipeline and stacks", () => {
     const r = config.raw;
@@ -76,16 +84,27 @@ describe("the settings schema and scripts/deploy.sh", () => {
     expect(passed.length).toBeGreaterThan(10);
     expect(
       config.specs
+        .filter((s) => !TRANSITIONAL.includes(s.key))
         .map((s) => ({ context: s.context, key: s.key }))
         .sort((a, b) => a.key.localeCompare(b.key)),
     ).toEqual([...passed].sort((a, b) => a.key.localeCompare(b.key)));
+  });
+
+  it("do not name the version of kiro-cli in deploy.sh any more, except to ignore a leftover", () => {
+    for (const key of TRANSITIONAL) {
+      expect(script).not.toMatch(new RegExp(`^add_opt\\s+\\w+\\s+"\\$${key}"`, "m"));
+      expect(script, key).not.toMatch(new RegExp(`\\[ -n "\\$${key}" \\] \\|\\| die`));
+    }
+    expect(script).toMatch(/kiro-cli-version\.sh/);
+    expect(script).toMatch(/obsolete and ignored/);
   });
 
   it("make REQUIRED every setting deploy.sh refuses to deploy without, each with its effect", () => {
     const dies = [...script.matchAll(/\[ -n "\$(\w+)" \] \|\| die "\1 is not set/g)].map(
       (m) => m[1] as string,
     );
-    expect(dies).toEqual(["KIRO_CLI_VERSION"]);
+    // deploy.sh refuses no deploy for a missing version setting any more: the version is a file.
+    expect(dies).toEqual([]);
     const required = config.specs.filter((s) => s.required);
     for (const key of [...dies, "HOSTED_ZONE_ID"])
       expect(
@@ -118,7 +137,9 @@ describe("the settings schema and scripts/deploy.sh", () => {
   });
 
   it("document every setting in deploy.env.example, and a filled-in example resolves", () => {
-    for (const s of config.specs) expect(example, s.key).toMatch(new RegExp(`^${s.key}=`, "m"));
+    for (const s of config.specs.filter((s) => !TRANSITIONAL.includes(s.key)))
+      expect(example, s.key).toMatch(new RegExp(`^${s.key}=`, "m"));
+    for (const key of TRANSITIONAL) expect(example, key).not.toMatch(new RegExp(`^${key}=`, "m"));
     const env = {
       ...parseEnvFile(example),
       HOSTED_ZONE_ID: "Z0123456789ABCDEFGHIJ",

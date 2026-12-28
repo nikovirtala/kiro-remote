@@ -1,7 +1,7 @@
 /**
- * Unit tests for the pure opt-in asset selection logic (src/app-assets.ts).
+ * Unit tests for the pure asset selection logic (src/app-assets.ts).
  *
- * These exercise the `-c kiroCliVersion=<ver>` context plumbing WITHOUT ever
+ * These exercise how the kiro-cli version selects the real assets WITHOUT ever
  * invoking a Docker build or an esbuild bundle: the asset factories are fakes,
  * and the tests assert WHEN they are (not) called. The real
  * `DockerImageCode.fromImageAsset` / `buildApiLambdaCode` are never touched
@@ -28,7 +28,7 @@ function fakeFactories(): AppAssetsFactories & {
 }
 
 describe("selectAppAssets", () => {
-  test("flag absent selects the placeholder path and builds nothing", () => {
+  test("no version selects the placeholder path and builds nothing", () => {
     const factories = fakeFactories();
     const assets = selectAppAssets({}, factories);
 
@@ -78,7 +78,7 @@ describe("selectAppAssets", () => {
   test("an empty-string version throws clearly and builds nothing (ARG has no default)", () => {
     const factories = fakeFactories();
     expect(() => selectAppAssets({ kiroCliVersion: "" }, factories)).toThrow(
-      /kiroCliVersion context was supplied but is empty/,
+      /the kiro-cli version is empty/,
     );
     expect(factories.buildLambdaImage).not.toHaveBeenCalled();
     expect(factories.buildApiLambdaCode).not.toHaveBeenCalled();
@@ -87,7 +87,7 @@ describe("selectAppAssets", () => {
   test("a whitespace-only version throws clearly and builds nothing", () => {
     const factories = fakeFactories();
     expect(() => selectAppAssets({ kiroCliVersion: "   " }, factories)).toThrow(
-      /requires a concrete kiro-cli version/,
+      /requires a concrete version/,
     );
     expect(factories.buildLambdaImage).not.toHaveBeenCalled();
     expect(factories.buildApiLambdaCode).not.toHaveBeenCalled();

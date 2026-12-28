@@ -32,9 +32,24 @@ Every function of the service gets `OTEL_RESOURCE_ATTRIBUTES` with `vcs.ref.head
 ./scripts/pipeline.sh settings
 ```
 
-It copies the settings of `deploy.env` that `deploy.toml` lists (the keys `deploy.sh` maps to `-c` flags) into `/kiro-remote/deployment/settings/` and removes parameters the file no longer sets. It refuses, and writes nothing, when a REQUIRED one is missing: `KIRO_CLI_VERSION`, `HOSTED_ZONE_ID` (while the DNS zone and the custom domain are on), and `GITHUB_APP_SECRET_ARN`. The last one is REQUIRED only in the pipeline: a deploy without it removes GitHub wake, and the pipeline deploys with no one watching the diff. `AWS_PROFILE`, `AWS_ACCOUNT_ID` and `AWS_REGION` are `deploy.sh`'s own and are not copied.
+It copies the settings of `deploy.env` that `deploy.toml` lists (the keys `deploy.sh` maps to `-c` flags) into `/kiro-remote/deployment/settings/` and removes parameters the file no longer sets. It refuses, and writes nothing, when a REQUIRED one is missing: `HOSTED_ZONE_ID` (while the DNS zone and the custom domain are on), and `GITHUB_APP_SECRET_ARN`. The last one is REQUIRED only in the pipeline: a deploy without it removes GitHub wake, and the pipeline deploys with no one watching the diff. `AWS_PROFILE`, `AWS_ACCOUNT_ID` and `AWS_REGION` are `deploy.sh`'s own and are not copied. The version of kiro-cli is not a setting: [see below](#the-kiro-cli-version).
 
 SSM cannot hold a blank value, so the pipeline cannot turn off what `deploy.sh` turns off with a blank (`CUSTOM_DOMAIN_NAME=`, `DNS_ZONE_NAME=`): it uses the default. Secrets are never settings: a setting names a secret, and the pipeline never reads its value.
+
+## The kiro-cli version
+
+The version of kiro-cli whose engine the bridge image runs is one line of the repository, [`packages/bridge/kiro-cli.version`](../packages/bridge/kiro-cli.version), and not a deploy setting. A pull request moves it ([how](testing.md#moving-the-version)), job `engine check` of CI builds the image from it and proves that the engine starts and answers the way the bridge needs ([the smoke](testing.md#building-the-bridge-image-and-the-engine-smoke)), the merge deploys it, and a rollback deploys the old version with the old commit, because the last good commit carries its own file. What a deploy shows: every bridge function runs the image built from the commit's file, and reports the version through the image's `KIRO_CLI_VERSION` (`GET /v1/capabilities`, and the MCP tool `kiro_capabilities`, once the caps publisher has run).
+
+No smoke check compares the image with the file: the smoke role can read a function's configuration, but not the image (that needs `ecr:BatchGetImage`) or the stack's template (`cloudformation:GetTemplate`), and neither is in its role, so the check is left out. CI proves it before the merge instead: the engine check fails when the built image is not of the version in the file.
+
+**The old setting.** SSM still holds `/kiro-remote/deployment/settings/KIRO_CLI_VERSION` (it held `3.1.0` when the version moved into the repository), and `deploy.env` may still have the line. Neither decides anything. The CDK app ignores `-c kiroCliVersion` and the environment, says `ignoring ...` in the run's log when one is set, and builds from the file. `deploy.sh` ignores the line and says so. `deploy.toml` still names the setting, as an optional one with no pattern, so no value or absence of it can refuse a deploy.
+
+It is kept for one reason. A failed deploy or smoke check deploys the last good commit from a `git worktree` of it, with the settings the run resolved from `deploy.toml` of the commit being deployed. Until the commit that moved the version into the repository is itself the last good commit, the last good commit is an older one, and its app refuses to synthesize without `-c kiroCliVersion`. So nothing removes the parameter, the entry in `deploy.toml`, or the line in `deploy.env`, and `./scripts/pipeline.sh settings` must not be run with that line removed from `deploy.env` (it deletes parameters the file no longer sets).
+
+**When it can go,** `needs-niko`: after `./scripts/pipeline.sh status` shows a last good commit that is this change or a later one (the run ended `DONE: <sha> is the last good commit`). Then, in this order:
+
+1. A pull request removes the entry `KIRO_CLI_VERSION` from `deploy.toml` and from `TRANSITIONAL` in `packages/pipeline/src/config.test.ts`, and the notes on it (`packages/pipeline/src/kiro-cli-version.test.ts`, this section).
+2. Remove the line from `deploy.env` and run `./scripts/pipeline.sh settings`, which deletes the parameter from SSM.
 
 ## Bootstrap (once) `needs-niko`
 

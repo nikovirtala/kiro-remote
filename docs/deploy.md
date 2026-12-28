@@ -52,8 +52,8 @@ deploys nothing. Set up `deploy.env` first (see
 
 The CDK app has **no defaults** for its deploy context. It refuses to synthesize
 (so `cdk deploy`/`cdk diff` refuse to run) unless `publicBaseUrl`,
-`cognitoDomainPrefix`, `allowedRepos` and `kiroCliVersion`
-are all set. This stops a context-free `cdk deploy` from replacing a live stack
+`cognitoDomainPrefix` and `allowedRepos` are all set, or when
+`packages/bridge/kiro-cli.version` does not hold a version. This stops a context-free `cdk deploy` from replacing a live stack
 with placeholders.
 
 ### Lambda runtime: Node 26
@@ -72,13 +72,15 @@ toolchain pinned in [`.mise.toml`](../.mise.toml):
 ## 3. Choose your deploy context
 
 The CDK app ([`packages/cdk/bin/app.ts`](../packages/cdk/bin/app.ts)) reads its
-deploy context from `-c key=value` flags. Four keys are required:
-`publicBaseUrl`, `cognitoDomainPrefix`, `allowedRepos` and `kiroCliVersion`. The rest are optional:
+deploy context from `-c key=value` flags. Three keys are required:
+`publicBaseUrl`, `cognitoDomainPrefix` and `allowedRepos`. The rest are optional:
 
-> **Real assets, `-c kiroCliVersion=<ver>` (required).** This flag drives BOTH
-> real production assets: the bridge Dockerfile's `KIRO_CLI_VERSION` build arg
-> has **no default**, so without a concrete version there is nothing to build
-> the real image from. With it:
+> **Real assets and the kiro-cli version.** The app always builds the real
+> production assets, and the kiro-cli version they are built from is not a
+> context key: it is the one line of
+> [`packages/bridge/kiro-cli.version`](../packages/bridge/kiro-cli.version),
+> which `bin/app.ts` reads. The bridge Dockerfile's `KIRO_CLI_VERSION` build arg
+> has **no default**, so the app passes the file's value. With it:
 >
 > - the app **builds the real bridge Lambda image locally** from
 >   [`packages/bridge/Dockerfile.lambda`](../packages/bridge/Dockerfile.lambda)
@@ -92,68 +94,36 @@ deploy context from `-c key=value` flags. Four keys are required:
 >   with esbuild and passes it as `apiLambdaCode`. The bundle is **headless, no
 >   Docker** (esbuild is a workspace dev dependency).
 >
-> This repo's CDK app refuses to synthesize without it. The `KiroRemote`
-> construct itself still falls back to a placeholder bridge image and an inline
-> placeholder API Lambda when no real assets are passed; that is what the CDK
-> unit tests use. The kiro-cli version is **operator-supplied** (`KIRO_CLI_VERSION`
-> in `deploy.env`) and never hardcoded in the CDK code.
+> An empty, missing or malformed file fails the synth with a message that names
+> the file. Neither `-c kiroCliVersion` nor a `KIRO_CLI_VERSION` variable has
+> any effect: the app prints `ignoring ...` when one is set, and builds from the
+> file. (The deploy pipeline still passes the old `KIRO_CLI_VERSION` setting
+> from SSM for a while, see [the pipeline's runbook](pipeline.md#the-kiro-cli-version).)
+> The `KiroRemote` construct itself still falls back to a placeholder bridge
+> image and an inline placeholder API Lambda when no real assets are passed;
+> that is what the CDK unit tests use.
+>
+> To move the version, change that one line in a pull request. CI builds the
+> image from it and runs the [engine smoke](testing.md#building-the-bridge-image-and-the-engine-smoke),
+> and the merge deploys it.
 >
 > The real bridge image build is the only step that needs Docker; run the
 > deploy on a machine that has it (the API Lambda bundle itself runs anywhere
-> esbuild does). A blank/empty `kiroCliVersion` is rejected with a clear error.
+> esbuild does).
 >
-> Example real deploy (combining the version with this repo's custom-domain
-> context):
+> Example real deploy (combining the file's version with this repo's
+> custom-domain context):
 >
 > ```bash
 > pnpm --filter @nikovirtala/kiro-remote-cdk deploy -- \
->   -c kiroCliVersion=3.8.0 \
 >   -c publicBaseUrl=https://kiro-remote.nikovirtala.dev \
 >   -c customDomainName=kiro-remote.nikovirtala.dev \
 >   -c hostedZoneId=<HostedZoneId output>
 > ```
 >
-> **CONFIG#CAPS caveat:** until the caps publisher first writes the
-> `CONFIG#CAPS` item, `GET /capabilities` and `GET /models` return the
-> empty-capabilities fallback. The publisher runs right after each deploy (a
-> CDK Trigger) and then every 6 hours, so this resolves shortly after a fresh
-> deploy.
-
-| Context key           | Default                                 | Meaning                                                                                                                                                                                                                                                                                                                                                                                                      |
-| --------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `publicBaseUrl`       | — (required)                            | The canonical `https://<host>` **without** a trailing slash. Use a custom domain fronting the HTTP API, or the API Gateway default domain `https://<api-id>.execute-api.<region>.amazonaws.com`. Used verbatim for the RFC 9728 PRM, the RFC 8414 AS-metadata issuer, the Cognito resource identifier (`<host>/mcp`), and the CIMD allow-list, so for a real deploy it **must** be the real, reachable host. |
-| `sesFromEmail`        | — (Cognito default sender; synth warns) | SES sender for the user pool. Required in practice: invited users sign in with an emailed one-time code, which the default sender does not deliver. The address or its domain must be verified in SES in the stack region. `sesVerifiedDomain` optionally names a different verified domain.                                                                                                                 |
-| `cognitoDomainPrefix` | — (required)                            | The Cognito managed-login domain prefix. The hosted UI is served from `<prefix>.auth.<region>.amazoncognito.com`.                                                                                                                                                                                                                                                                                            |
-| `allowedRepos`        | — (required)                            | Comma-separated GitHub repo globs the bridge may launch sessions against. Launches outside this list are rejected with 403.                                                                                                                                                                                                                                                                                  |
-
-Three more context keys drive the optional custom domain (unset in the CDK app;
-`scripts/deploy.sh` defaults `customDomainName`/`dnsZoneName` to the scoped
-subdomain `kiro-remote.nikovirtala.dev`):
-
-| Context key        | Default                        | Meaning                                                                                                                                                                                                                                                                                                                                      |
-| ------------------ | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `customDomainName` | — (default execute-api domain) | The custom host fronting the HTTP API. When set, the stack creates (or imports) a regional ACM cert and an API Gateway v2 custom domain. See [Option B](#option-b--a-custom-domain-recommended).                                                                                                                                             |
-| `dnsZoneName`      | — (no DNS stack)               | When set, `bin/app.ts` also synthesizes `KiroRemoteDnsStack`: a Route 53 **public hosted zone** for a delegated subdomain. Only needed for the automated Route 53 alternative; harmless otherwise (the zone is a separate stack you deploy or ignore). See [the Route 53 alternative](#automated-alternative--route-53-delegated-subdomain). |
-| `hostedZoneId`     | — (zone-less manual CNAME)     | Id of a Route 53 public hosted zone owning `customDomainName` (typically the `HostedZoneId` output of `KiroRemoteDnsStack`). When set, the app stack validates the cert against that zone **and** creates the alias records in it — no manual DNS. Omit for the manual-Cloudflare path. Account-specific; set it in `deploy.env`.            |
-
-> **About `publicBaseUrl` and the chicken-and-egg with the API Gateway default
-> domain:** if you are not using a custom domain, the default domain only exists
-> after the HTTP API is created. A common approach is to deploy once with any
-> placeholder `PUBLIC_BASE_URL` to create the API, read the generated API Gateway domain,
-> and then redeploy with `-c publicBaseUrl=https://<api-id>.execute-api.<region>.amazonaws.com`
-> so the PRM/AS-metadata/CIMD values all match the real host. Using a custom
-> domain avoids the second deploy. The two paths are laid out in full in
-> [Pointing `publicBaseUrl` at the API](#pointing-publicbaseurl-at-the-api).
-
-[`packages/cdk/cdk.json`](../packages/cdk/cdk.json) holds only CDK feature
-flags, no deploy values. Set the values in a gitignored `deploy.env` at the repo
-root and deploy with [`scripts/deploy.sh`](../scripts/deploy.sh), which maps each
-`deploy.env` key to its `-c` flag (see [Bootstrap and deploy](#5-bootstrap-and-deploy)).
-You can still pass `-c key=value` directly to the CDK CLI for one-off synths.
 
 | `deploy.env` key             | Context key              |
 | ---------------------------- | ------------------------ |
-| `KIRO_CLI_VERSION`           | `kiroCliVersion`         |
 | `PUBLIC_BASE_URL`            | `publicBaseUrl`          |
 | `COGNITO_DOMAIN_PREFIX`      | `cognitoDomainPrefix`    |
 | `ALLOWED_REPOS`              | `allowedRepos`           |
@@ -193,7 +163,7 @@ entrypoint wires only the context keys above; to set the props below you edit
 | `cimdAllowedHosts`     | facade host + `claude.ai` always included | Extra hosts permitted as CIMD `client_id` URL hosts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `maxCloudSessions`     | `30`                                      | How many sessions of all logins together the bridge works on at once (the consumer's reserved concurrency). Each login has its own limit of 10 sessions.                                                                                                                                                                                                                                                                                                                                                                                           |
 | `eventTtlDays`         | `30`                                      | Event TTL in days.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `kiroCliVersion`       | —                                         | The `kiro-cli` version baked into the Lambda bridge image via the `KIRO_CLI_VERSION` build arg (which has no default). Also the single opt-in trigger for the real assets (see the [real-asset opt-in callout](#3-choose-your-deploy-context)). Operator-supplied, never hardcoded; required for a real deploy.                                                                                                                                                                                                                                    |
+| `kiroCliVersion`       | —                                         | The `kiro-cli` version baked into the Lambda bridge image via the `KIRO_CLI_VERSION` build arg (which has no default). `bin/app.ts` passes the one line of `packages/bridge/kiro-cli.version`; the construct does not read it. Selects nothing by itself: the real assets are always built by the app.                                                                                                                                                                                                                                             |
 | `preRegisteredClients` | —                                         | A list of `{ name, callbackUrls }` public OAuth clients (e.g. Claude Code, VS Code) that authorize through the facade without a CIMD document. The list is an allow-list the facade checks: each client presents its `name` as the `client_id` at `/oauth/authorize` and may only use the listed `callbackUrls` as `redirect_uri`. It is propagated into the API Lambda (`PREREGISTERED_CLIENTS`); the stack creates **no** Cognito app client for these clients, because the facade authorizes every client against its single facade app client. |
 | `customDomain`         | — (default execute-api domain only)       | `{ domainName, certificateArn?, hostedZoneId?, zoneName? }`. When set, the stack creates (or imports) a regional ACM cert and an API Gateway v2 custom domain mapped to the HTTP API. Supply `hostedZoneId` + `zoneName` to validate the cert against a Route 53 zone and create alias `A`/`AAAA` records in it (no manual DNS); omit them for the zone-less manual-CNAME path. See [Pointing `publicBaseUrl` at the API](#pointing-publicbaseurl-at-the-api).                                                                                     |
 | `lambdaImage`          | placeholder ECR image                     | Override the bridge Lambda container image. A factory `(cmd) => DockerImageCode` called once per function (consumer, catch-up, caps publisher) so each runs its own handler from the one image. Production deploys pass a factory wrapping `DockerImageCode.fromImageAsset(repoRoot, { file: "packages/bridge/Dockerfile.lambda", buildArgs: { KIRO_CLI_VERSION }, platform: linux/arm64, cmd })`. Gated behind `-c kiroCliVersion`.                                                                                                               |
@@ -203,7 +173,7 @@ entrypoint wires only the context keys above; to set the props below you edit
 > placeholders so the construct synthesizes with no Docker build and no
 > bundling step (the CDK unit tests rely on this). A production deploy must
 > override them (image + Lambda code) so the stack actually serves traffic; this
-> repo's app always does, from the required `kiroCliVersion`.
+> repo's app always does, from the version in `packages/bridge/kiro-cli.version`.
 
 ## The Lambda bridge
 
@@ -233,10 +203,10 @@ There is no VPC and no long-running task. Operational details:
 - **Image.** All three functions run the container image built from
   [`packages/bridge/Dockerfile.lambda`](../packages/bridge/Dockerfile.lambda)
   (arm64, with the consumer, catch-up and caps-publisher handler bundles). It is built
-  from the required `-c kiroCliVersion=<ver>`, so deploy needs Docker. A build
-  stage installs that kiro-cli version and runs `kiro-cli acp --agent-engine=v3`
+  from the kiro-cli version in `packages/bridge/kiro-cli.version`, so deploy
+  needs Docker. A build stage installs that kiro-cli version and runs `kiro-cli acp --agent-engine=v3`
   once to unpack its bundled engine: the `node` binary goes to `/opt/kiro/node`
-  and the engine release directory to `/opt/kiro/kas/<ver>-<hash>`, with
+  and the engine release (`kas/` of kiro-cli's `runtime/<ver>-<hash>/`) to `/opt/kiro/kas/<ver>-<hash>`, with
   `/opt/kiro/kas/current` symlinked to it. The build fails loudly when `node`
   or `acp-server.js` is missing. The runtime stage copies only `/opt/kiro`;
   kiro-cli itself is not in the runtime image. See
@@ -327,7 +297,7 @@ are taken back after 30 minutes.
 
 ### How the Lambda path drives cloud sessions (direct engine)
 
-None of the bridge functions runs kiro-cli. kiro-cli 3.8.0
+None of the bridge functions runs kiro-cli. kiro-cli
 starts its engine (KAS, a Node program) with `prctl(PR_SET_PDEATHSIG)`, and
 Lambda rejects that call with `EPERM`, so `kiro-cli acp` cannot start there.
 Instead the handlers start the engine kiro-cli would have started, from the
@@ -466,10 +436,11 @@ starts no catch-up. Any other error still fails the turn at once. When Kiro does
 the connection, the turn ends at the limit instead of at once.
 
 **Version pinning.** The engine's launch command, environment and `_meta`
-fields are an internal, unversioned kiro-cli interface. They were verified
-against kiro-cli 3.8.0; bumping `KIRO_CLI_VERSION` needs the engine smoke in
-[testing.md](testing.md#building-the-bridge-image-and-the-engine-smoke) to
-pass again.
+fields are an internal, unversioned kiro-cli interface. The version of kiro-cli
+is the one line of `packages/bridge/kiro-cli.version`; a pull request that
+moves it must pass the engine smoke ([job `engine` of CI](testing.md#what-runs-where),
+[testing.md](testing.md#building-the-bridge-image-and-the-engine-smoke)), which
+checks the new engine the way the bridge uses it.
 
 #### A turn whose prompt Kiro never got
 
@@ -1027,11 +998,14 @@ flowchart LR
   workspace code **and** `@aws-sdk/*`, so the runtime image carries no
   `node_modules` and no raw `.ts` source.
 - **kiro** installs `kiro-cli` with the official install script, pinned by the
-  `KIRO_CLI_VERSION` build ARG (no default), and runs
-  `kiro-cli acp --agent-engine=v3` once so it unpacks its bundled engine. The
-  engine's `node` binary and KAS release are copied to `/opt/kiro`, with
-  `/opt/kiro/kas/current` pointing at the release. The build fails loudly if
-  that layout changes.
+  `KIRO_CLI_VERSION` build ARG (no default; the value is the line of
+  `packages/bridge/kiro-cli.version`, which the stage also copies in and
+  compares, so a build with another value fails), and runs
+  `kiro-cli acp --agent-engine=v3` once so it unpacks its bundled engine under
+  `runtime/<version>-<hash>/`. The engine's `node` binary and KAS release are
+  copied to `/opt/kiro`, with `/opt/kiro/kas/current` pointing at the release.
+  The build fails loudly if that layout changes, or if the release is not one of
+  the pinned version.
 - **runtime** copies only `/opt/kiro` and the three bundles. kiro-cli itself is
   not in the runtime image. The default `CMD` is the consumer handler; the
   construct overrides it for the catch-up function and the caps publisher, so
@@ -1050,9 +1024,9 @@ runtime. This mirrors the API Lambda's build-time bundling in
 No Kiro API key is ever baked into the image: the bridge reads each login's key at
 runtime.
 
-`bin/app.ts` wires this image automatically: the required
-`-c kiroCliVersion=<ver>` makes the app pass the construct a `lambdaImage`
-factory that builds the repo root (the build context is the repo root because
+`bin/app.ts` wires this image automatically: the version it reads from
+`packages/bridge/kiro-cli.version` makes the app pass the construct a
+`lambdaImage` factory that builds the repo root (the build context is the repo root because
 the Dockerfile COPYs `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`,
 `tsconfig.base.json`, `packages/cdk/package.json` (so pnpm installs esbuild
 for the bundle step), and the `packages/core` and `packages/bridge` trees).
@@ -1073,10 +1047,9 @@ DockerImageCode.fromImageAsset(repoRoot, {
 
 Building this requires a working container runtime (Docker) that can produce a
 `linux/arm64` image; CDK builds it during `cdk deploy` on the operator's
-machine (`cdk synth` only stages the build context). The app requires
-`-c kiroCliVersion`, so every deploy builds the image. The `KIRO_CLI_VERSION`
-value is operator-supplied (in `deploy.env`) and never hardcoded in the CDK
-code.
+machine (`cdk synth` only stages the build context). The app always builds
+the image, so every deploy builds it. The version is the file's, and never
+hardcoded in the CDK code.
 
 ## 4. Kiro API keys
 
@@ -1171,7 +1144,9 @@ Before building anything the script:
   profile's own default region is never used;
 - refuses to deploy if `KiroRemoteStack` does not already exist in that region,
   unless you pass `--first-deploy` for a brand-new environment;
-- refuses a missing `KIRO_CLI_VERSION`, and `DNS_ZONE_NAME` without
+- refuses an empty, missing or malformed `packages/bridge/kiro-cli.version`
+  (which it prints in its plan; a `KIRO_CLI_VERSION` line in `deploy.env` is
+  reported as obsolete and ignored), and `DNS_ZONE_NAME` without
   `HOSTED_ZONE_ID`.
 
 It then runs `pnpm install --frozen-lockfile` (skip with `--skip-install`) and
@@ -1186,7 +1161,7 @@ The CDK app itself hardcodes no account or region: they come from
 `CDK_DEFAULT_ACCOUNT` / `CDK_DEFAULT_REGION`, which the CDK CLI derives from the
 active AWS profile / `AWS_REGION`. If you run `cdk deploy` directly instead of the
 script, export `AWS_REGION` yourself and pass every `-c` flag the script would.
-Without `publicBaseUrl` and `kiroCliVersion` the app refuses to synthesize.
+Without `publicBaseUrl`, and with an empty or malformed `packages/bridge/kiro-cli.version`, the app refuses to synthesize.
 
 The region you deploy to is stamped into region-scoped resource names — notably
 the Cognito managed-login host becomes `<cognitoDomainPrefix>.auth.<region>.amazoncognito.com`

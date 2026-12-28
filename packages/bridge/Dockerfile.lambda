@@ -9,17 +9,21 @@
 #   `kiro` stage installs kiro-cli (pinned by the KIRO_CLI_VERSION build ARG,
 #   never hardcoded here), runs `kiro-cli acp --agent-engine=v3` once so it
 #   unpacks its bundled Node and KAS release into
-#   `$HOME/.local/share/kiro-cli/{node,kas/<ver>-<hash>/}`, and copies them to
-#   /opt/kiro with a `kas/current` symlink. The runtime stage copies only
-#   /opt/kiro (no kiro-cli). The handlers start
+#   `$HOME/.local/share/kiro-cli/runtime/<ver>-<hash>/{node,kas/}` (kiro-cli
+#   3.8.0 unpacked `{node,kas/<ver>-<hash>/}` instead), and copies them to
+#   /opt/kiro/node and /opt/kiro/kas/<ver>-<hash>/ with a `kas/current`
+#   symlink. The runtime stage copies only /opt/kiro (no kiro-cli). The handlers start
 #   `/opt/kiro/node --experimental-wasm-modules
 #   /opt/kiro/kas/current/node_modules/@kiro/agent/dist/server/acp-server.js
 #   --transport=stdio` (KAS_NODE_PATH / KAS_SERVER_PATH in
 #   packages/bridge/src/kas-engine.ts; both must match this file).
-# - The engine is pinned to the kiro-cli version it came from. Its launch
-#   command and env are an INTERNAL, unversioned interface of kiro-cli, so a
-#   KIRO_CLI_VERSION bump must re-run the engine smoke before deploy; the
-#   build fails loudly here if the unpacked layout changes.
+# - The engine is pinned to the kiro-cli version it came from, and that version
+#   is the one line of packages/bridge/kiro-cli.version, which is copied into
+#   the `kiro` stage below: a build whose KIRO_CLI_VERSION build ARG differs
+#   from the file fails. Its launch command and env are an INTERNAL, unversioned
+#   interface of kiro-cli, so a version bump must pass the engine smoke
+#   (scripts/engine-smoke.sh, job `engine` of CI) before deploy; the build fails
+#   loudly here if the unpacked layout changes.
 # - esbuild-bundles ALL THREE Lambda entries at IMAGE-BUILD time into single
 #   self-contained CommonJS files, so there is no bare `@nikovirtala/*` import
 #   and no raw `.ts` under a node_modules path at runtime (Node refuses to
@@ -128,7 +132,10 @@ RUN packages/cdk/node_modules/.bin/esbuild packages/bridge/src/lambda-consumer.t
 FROM public.ecr.aws/lambda/nodejs:26 AS kiro
 
 # The kiro-cli version to install is a REQUIRED build arg (no default pin here).
+# The builders (the CDK app, scripts/engine-smoke.sh) pass the line of
+# packages/bridge/kiro-cli.version, and the build refuses any other value.
 ARG KIRO_CLI_VERSION
+COPY packages/bridge/kiro-cli.version /kiro-cli.version
 # The official install script URL (overridable for mirrors/air-gapped builds).
 # Per the Kiro headless docs the canonical command is
 # `curl -fsSL https://cli.kiro.dev/install | bash` (note: no `.sh` suffix).
@@ -148,6 +155,8 @@ RUN (command -v microdnf >/dev/null 2>&1 \
       && microdnf install -y bash tar gzip unzip ca-certificates \
       || dnf install -y bash tar gzip unzip ca-certificates) \
     && test -n "${KIRO_CLI_VERSION}" \
+    && { [ "$(tr -d '[:space:]' < /kiro-cli.version)" = "${KIRO_CLI_VERSION}" ] \
+      || { echo "KIRO_CLI_VERSION build arg '${KIRO_CLI_VERSION}' is not the version in packages/bridge/kiro-cli.version" >&2; exit 1; }; } \
     && curl -fsSL "${KIRO_CLI_INSTALL_URL}" | Q_INSTALL_GLOBAL=1 bash -s -- --version "${KIRO_CLI_VERSION}" --no-modify-path \
     && { [ -x /usr/local/bin/kiro-cli ] || { [ -d /root/.local/bin ] && cp -a /root/.local/bin/. /usr/local/bin/; }; } \
     && { [ -x /usr/local/bin/kiro-cli ] || { echo "kiro-cli not found after install" >&2; exit 1; }; } \
@@ -155,34 +164,45 @@ RUN (command -v microdnf >/dev/null 2>&1 \
     && kiro-cli --version
 
 # Unpack the engine. `kiro-cli acp --agent-engine=v3` extracts its embedded Node
-# and KAS release under $HOME/.local/share/kiro-cli on first start. Feed it an
-# `initialize` and hold stdin open so it gets that far, then let `timeout` end
-# it; its exit status does not matter (a dummy key, no network auth), only the
-# files it leaves behind. The checks after it fail the build LOUDLY, printing
-# the unpack log, if the layout is not exactly one `node` binary plus one
-# `kas/<ver>-<hash>/` release. The `*.lock` files kiro-cli leaves next to the
-# release are dropped so nothing stale ships.
+# and KAS release under $HOME/.local/share/kiro-cli/runtime/<ver>-<hash>/ on
+# first start. Feed it an `initialize` and hold stdin open so it gets that far,
+# then let `timeout` end it; its exit status does not matter (a dummy key, no
+# network auth), only the files it leaves behind. The checks after it fail the
+# build LOUDLY, printing the unpack log, if the layout is not exactly one
+# `runtime/<ver>-<hash>/` directory named for the pinned version and marked
+# `.complete`, with an executable `node` and `kas/node_modules/@kiro/agent/dist/server/acp-server.js`
+# in it. The `*.lock` files kiro-cli leaves next to the release are dropped so
+# nothing stale ships. (kiro-cli 3.8.0 unpacked a `node` and a `kas/<ver>-<hash>/`
+# beside each other; 3.14.0 keeps both in `runtime/<ver>-<hash>/`, with the
+# release in its `kas/`, and also unpacks Bun and the terminal UI, which the
+# engine does not need and which are not copied.)
 RUN mkdir -p /build \
     && { (printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}'; sleep 30) \
       | HOME=/build KIRO_API_KEY=dummy timeout 90 kiro-cli acp --agent-engine=v3 >/tmp/unpack.log 2>&1 || true; } \
-    && share=/build/.local/share/kiro-cli \
-    && { [ -x "${share}/node" ] \
-      || { echo "engine unpack failed: ${share}/node missing or not executable" >&2; cat /tmp/unpack.log >&2; exit 1; }; } \
-    && set -- "${share}"/kas/*/ \
+    && runtime=/build/.local/share/kiro-cli/runtime \
+    && set -- "${runtime}"/*/ \
     && { [ "$#" -eq 1 ] && [ -d "$1" ] \
-      || { echo "engine unpack failed: expected exactly one directory in ${share}/kas, got: $*" >&2; cat /tmp/unpack.log >&2; exit 1; }; } \
-    && kas_dir="${1%/}" \
-    && kas_name="${kas_dir##*/}" \
+      || { echo "engine unpack failed: expected exactly one directory in ${runtime}, got: $*" >&2; cat /tmp/unpack.log >&2; exit 1; }; } \
+    && release_dir="${1%/}" \
+    && release="${release_dir##*/}" \
+    && { case "${release}" in "${KIRO_CLI_VERSION}"-*) true ;; *) false ;; esac \
+      || { echo "engine unpack failed: ${release} is not a release of kiro-cli ${KIRO_CLI_VERSION}" >&2; cat /tmp/unpack.log >&2; exit 1; }; } \
+    && { [ -f "${release_dir}/.complete" ] \
+      || { echo "engine unpack failed: ${release_dir} is not complete (no .complete marker)" >&2; cat /tmp/unpack.log >&2; exit 1; }; } \
+    && { [ -x "${release_dir}/node" ] \
+      || { echo "engine unpack failed: ${release_dir}/node missing or not executable" >&2; cat /tmp/unpack.log >&2; exit 1; }; } \
+    && { [ -f "${release_dir}/kas/node_modules/@kiro/agent/dist/server/acp-server.js" ] \
+      || { echo "engine unpack failed: acp-server.js missing under ${release_dir}/kas" >&2; cat /tmp/unpack.log >&2; exit 1; }; } \
     && mkdir -p /opt/kiro/kas \
-    && cp -L "${share}/node" /opt/kiro/node \
-    && cp -a "${kas_dir}" "/opt/kiro/kas/${kas_name}" \
-    && ln -s "${kas_name}" /opt/kiro/kas/current \
+    && cp -L "${release_dir}/node" /opt/kiro/node \
+    && cp -a "${release_dir}/kas" "/opt/kiro/kas/${release}" \
+    && ln -s "${release}" /opt/kiro/kas/current \
     && rm -f /opt/kiro/kas/*.lock \
     && chmod -R a+rX /opt/kiro \
     && { test -f /opt/kiro/kas/current/node_modules/@kiro/agent/dist/server/acp-server.js \
       || { echo "engine unpack failed: acp-server.js missing under /opt/kiro/kas/current" >&2; cat /tmp/unpack.log >&2; exit 1; }; } \
     && /opt/kiro/node --version \
-    && echo "engine unpacked: kas/${kas_name}"
+    && echo "engine unpacked: kas/${release}"
 
 ############################
 # runtime: AWS Lambda Node base + the unpacked engine + the bundles
@@ -196,7 +216,8 @@ FROM public.ecr.aws/lambda/nodejs:26 AS runtime
 # needed at runtime.
 COPY --from=kiro /opt/kiro /opt/kiro
 
-# The kiro-cli version the engine was unpacked from. The engine's own
+# The kiro-cli version the engine was unpacked from (the line of
+# packages/bridge/kiro-cli.version: the `kiro` stage refuses any other). The engine's own
 # `initialize` result carries no `agentInfo` (kiro-cli added it when it relayed
 # ACP), so the caps publisher records this as `agentInfo.version` in
 # CONFIG#CAPS, which backs `kiroCliVersion` in GET /v1/capabilities and the MCP

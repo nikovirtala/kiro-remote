@@ -70,12 +70,18 @@ monitoring_minutes = 10
 [settings]
 prefix = "/kiro-remote/deployment/settings/"
 
+# KIRO_CLI_VERSION is NOT a setting of the current commit: the version is the one line of
+# packages/bridge/kiro-cli.version, and the CDK app ignores `-c kiroCliVersion`. The entry stays for
+# one reason: a failed deploy or smoke check deploys the last good commit from a worktree with the
+# settings of THIS file, and until the commit that moved the version into the repository is the
+# last good one, that commit is an older one whose app requires `-c kiroCliVersion`. So the stored
+# parameter is still passed, never required (its absence or any value must not stop a deploy), and
+# never checked. Remove this entry, with the parameter and the line in deploy.env, in the pull
+# request after the first pipeline run that ends `DONE: <sha> is the last good commit` with that
+# commit or a later one (docs/pipeline.md, "The kiro-cli version").
 [[settings.keys]]
 key = "KIRO_CLI_VERSION"
 context = "kiroCliVersion"
-required = "Without it the app refuses to synthesize: it pins the kiro-cli version baked into the bridge image."
-pattern = "^\\d+\\.\\d+\\.\\d+$"
-pattern_hint = "a kiro-cli version like 3.8.0"
 
 [[settings.keys]]
 key = "PUBLIC_BASE_URL"

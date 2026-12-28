@@ -168,7 +168,8 @@ export interface KiroRemoteProps {
 
   /**
    * The kiro-cli version baked into the Lambda bridge image via the
-   * KIRO_CLI_VERSION build arg. The construct itself does not read it: the
+   * KIRO_CLI_VERSION build arg (bin/app.ts reads it from
+   * packages/bridge/kiro-cli.version). The construct itself does not read it: the
    * caller's {@link lambdaImage} factory passes it to the image build.
    */
   kiroCliVersion?: string;
@@ -794,8 +795,8 @@ export class KiroRemote extends Construct {
     // invocation.
     //
     // One image carries BOTH handlers; each function selects its handler via
-    // the image CMD. Gated behind the `-c kiroCliVersion` opt-in: with no flag
-    // the placeholder DockerImageCode is used and synth needs no Docker. The
+    // the image CMD. With no `lambdaImage` (the unit tests) the placeholder
+    // DockerImageCode is used and synth needs no Docker. The
     // factory is called once per function with the handler cmd so each runs
     // its own entry from the ONE image asset.
     const CONSUMER_CMD = ["lambda-consumer.handler"];

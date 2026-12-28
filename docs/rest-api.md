@@ -235,7 +235,7 @@ queued prompts failed with `session_deleted_externally`; it no longer counts tow
 the bridge persists as `CONFIG#CAPS` (the same value backs the MCP
 `kiro_capabilities` tool). On the Lambda bridge, the engine's own `initialize`
 result has no `agentInfo`, so the caps publisher records the kiro-cli version
-the image was built from (its `KIRO_CLI_VERSION` build arg) instead. It is
+the image was built from (its `KIRO_CLI_VERSION` build arg, the line of `packages/bridge/kiro-cli.version`) instead. It is
 `null` — never a guessed value — until the caps publisher has run at least once,
 or if neither the agent nor the image reports a version.
 

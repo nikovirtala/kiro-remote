@@ -29,11 +29,13 @@ Three places run tests, and they run different sets.
 - Job `tests`: every package, and the unit project of mcp.
 - Jobs `browser tests (n/3)`: the browser project of mcp in basic-host and Chromium. The files share ports and run one after another on a runner, so they are spread over three.
 - Job `emulator suites`: the packages in its `EMULATOR_PACKAGES` (core, bridge, api and github) with `KIRO_REMOTE_EMULATOR_TEST=1`, against a started [AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-linux.html), which needs no account and no credentials. A name in that list that matches no package fails the job, and `packages/core/test/emulator-packages.test.ts` fails when a package outside the list has a file that asks for the emulator (`emulatorEnabled()` or `KIRO_REMOTE_EMULATOR_TEST`).
-- Job `ci` is green only when all four are.
+- Job `what changed`: whether something that goes into the bridge image changed (`scripts/image-changed.sh`: the Dockerfile's `COPY` sources, the version file `packages/bridge/kiro-cli.version` among them, and the engine smoke's own files, but not test files). It says yes on every push to `main`.
+- Job `engine check (kiro-cli, linux/arm64)`: only when `what changed` said yes. On a GitHub-hosted arm runner it runs `scripts/engine-smoke.sh`: [builds the bridge image and starts the engine in it](#building-the-bridge-image-and-the-engine-smoke). It installs kiro-cli from Kiro's servers, which is why a pull request that does not touch the image does not run it.
+- Job `ci` is green when the first four and `what changed` are, and the engine check passed or wasn't needed (`what changed` said no, so it was skipped). It is red when the engine check failed or was cancelled, or was needed and did not run: a skipped job is not a success where the job was needed (`scripts/ci-verdict.sh`, tested in `packages/core/test/ci-engine.test.ts`).
 - Nothing is skipped in silence. The browser and emulator jobs set `KIRO_REMOTE_REQUIRE_SUITES`, and a suite that cannot run there fails. Job `tests` skips both kinds on purpose, since the other jobs run them.
 - No job runs the screenshot suites. They run only with `KIRO_REMOTE_SCREENSHOTS=<folder>` (see the sections on the browser tests below), and are skipped in every job.
 
-**Your machine, `pnpm check`:** lint, build, every package's tests, `adr verify` and `issues verify`. The browser suites are skipped without a built basic-host and a Chromium, and the emulator suites without `KIRO_REMOTE_EMULATOR_TEST=1`. The last line of `pnpm check` says which kinds did not run (`scripts/suites-note.mjs`).
+**Your machine, `pnpm check`:** lint, build, every package's tests, `adr verify` and `issues verify`. It does not build the bridge image: run `scripts/engine-smoke.sh` for that (Docker needed). The browser suites are skipped without a built basic-host and a Chromium, and the emulator suites without `KIRO_REMOTE_EMULATOR_TEST=1`. The last line of `pnpm check` says which kinds did not run (`scripts/suites-note.mjs`).
 
 **The deploy pipeline, on every merge to `main`** ([`docs/pipeline.md`](pipeline.md)): `pnpm check`, then the deploy, the smoke checks and the deployment tasks. It skips what your machine skips, and it runs the work of the jobs `lint, build and verify` and `tests` again.
 
@@ -474,7 +476,6 @@ Without `deploy.env` or AWS credentials, synthesize the stack directly from
 ```bash
 cd packages/cdk
 mise exec -- pnpm exec cdk synth --quiet -o /tmp/kiro-remote-synth \
-  -c kiroCliVersion=3.8.0 \
   -c publicBaseUrl=https://kiro-remote.nikovirtala.dev \
   -c cognitoDomainPrefix=kiro-remote -c 'allowedRepos=*/*'
 ```
@@ -487,27 +488,72 @@ and the `live` `AWS::Lambda::Alias`, one `AWS::Lambda::EventSourceMapping`
 
 ## Building the bridge image and the engine smoke
 
-Build the bridge image from the repo root (Docker, `linux/arm64`):
+The kiro-cli version of the image is the one line of
+[`packages/bridge/kiro-cli.version`](../packages/bridge/kiro-cli.version).
+CI (job `engine check`) and a person run the same script, from the repo root
+(Docker, Node 26 and `pnpm install`; on a machine that is not arm64 Docker needs
+QEMU for `linux/arm64`):
 
 ```bash
-docker build --platform linux/arm64 --build-arg KIRO_CLI_VERSION=3.8.0 \
-  -f packages/bridge/Dockerfile.lambda -t kiro-remote-bridge-lambda:3.8.0 .
+./scripts/engine-smoke.sh                 # build the image, then the smoke
+./scripts/engine-smoke.sh --skip-build    # smoke an image that is already built
 ```
 
-The Lambda image build fails if unpacking the engine did not produce
-`/opt/kiro/node` and `acp-server.js`. To check that the unpacked engine starts
-the way the Lambda handlers start it, run this smoke with a dummy key (never a
-real one):
+It reads the version through `scripts/kiro-cli-version.sh` (the same file the
+CDK app reads), builds `packages/bridge/Dockerfile.lambda` for `linux/arm64`
+with that version as the `KIRO_CLI_VERSION` build arg (the build refuses any
+other value), and tags it `kiro-remote-bridge-lambda:<version>`. The build
+fails if unpacking the engine did not produce `/opt/kiro/node` and
+`acp-server.js`, or a release of another version.
 
-```bash
-docker run --rm --platform linux/arm64 --entrypoint /bin/sh kiro-remote-bridge-lambda:3.8.0 -c '(printf "%s\n" "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}" "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/new\",\"params\":{\"cwd\":\"/tmp\",\"mcpServers\":[],\"_meta\":{\"kiro\":{\"executionTarget\":{\"kind\":\"cloud-sandbox\"},\"sessionSource\":\"remote\",\"repositories\":[\"octo/repo\"]}}}}"; sleep 20) | HOME=/tmp KIRO_HOME=/tmp/.kiro KIRO_API_KEY=dummy CLOUD_CONFIG_ENDPOINT=https://app.kiro.dev KIRO_REMOTE_SESSIONS_ENDPOINT=https://app.kiro.dev NODE_USE_SYSTEM_CA=1 timeout 40 /opt/kiro/node --experimental-wasm-modules /opt/kiro/kas/current/node_modules/@kiro/agent/dist/server/acp-server.js --transport=stdio'
+Then it runs [`packages/bridge/scripts/engine-smoke.ts`](../packages/bridge/scripts/engine-smoke.ts)
+twice, as the image's own user and as `--user 10001:10001` (a non-root user, like
+Lambda's sandbox user). It holds no secret and needs no AWS credentials: the
+engine gets the key `dummy`, which Kiro rejects. The smoke runs the bridge's own
+client (`KasEngine`, with the launch command and environment of `kasSpawnSpec`,
+so what it starts is what the Lambda handlers start) inside the image, and
+judges, one after the other:
+
+1. The image says what it is: its `KIRO_CLI_VERSION` is the version of the file,
+   and `/opt/kiro/kas` holds one release named `<version>-<hash>` and `current`.
+2. `initialize` answers a result with protocol version 1 that offers
+   `session/load` and `session/delete`.
+3. `session/prompt` for a session the engine does not hold answers
+   SessionNotFoundError (`-32000`, `Session '<id>' not found`), which
+   `isKiroSessionNotFound` recognises. The engine answers without the network.
+4. `session/new` for a cloud sandbox fails with `Identity provider is required`:
+   Kiro rejected the dummy key, so the engine got as far as Kiro with the
+   arguments the bridge sends. A cloud session that is refused for another reason
+   (for example an engine that starts untrusted, `--workspace-trust=untrusted`) fails here.
+
+It ends as soon as it has these answers, a second or two after the engine has
+started, and fails, naming the answer, when one is wrong, missing (the engine did
+not start, exited, or did not answer within 90 s) or different. A passing run
+prints:
+
+```text
+image kiro-remote-bridge-lambda:<version>: KIRO_CLI_VERSION=<version>, engine release <version>-<hash>
+PASS as the image's own user: initialize: protocolVersion 1, session/load and session/delete offered
+PASS as the image's own user: session/prompt for an unknown session: SessionNotFoundError: Session 'sess_engine_smoke_unknown' not found
+PASS as the image's own user: session/new: rejected by Kiro: Identity provider is required (Request ID: ...)
+engine smoke passed as the image's own user, kiro-cli <version>, in 1400 ms
 ```
 
-Expected: an `"id":1` `initialize` result, and an `"id":2` error on
-`session/new` containing `Identity provider is required` (the dummy key is
-rejected by Kiro, which proves the engine reached it). Add
-`--user 10001:10001` after `--rm` to check that a non-root user, like Lambda's
-sandbox user, can run `/opt/kiro`.
+`packages/bridge/test/engine-smoke.test.ts` runs the judging against a fake engine
+that answers well, and against engines that answer each question differently or
+not at all, so the failing cases are proved too (no Docker needed).
+
+### Moving the version
+
+Change the one line and open a pull request: `echo 3.15.0 > packages/bridge/kiro-cli.version`.
+That file is an input of the image, so job `engine check` runs on it and has to pass
+before `ci` is green. Read what changed in the new engine first, as the pull
+request that moved the version to 3.14.0 did: unpack the engine of the old and
+the new version (`kiro-cli acp --agent-engine=v3` unpacks it under
+`~/.local/share/kiro-cli/`) and compare what `packages/bridge/src/kas-engine.ts`
+sends and reads: the launch flags and environment, `initialize`, `session/new`,
+`session/load`, `session/prompt` and `session/delete`, the `session/update` kinds
+the bridge maps, `SessionNotFoundError`, and what `isKiroSessionNotFound` matches.
 
 ## Live-test checklist (Lambda direct engine)
 
