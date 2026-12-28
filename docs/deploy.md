@@ -439,7 +439,7 @@ the connection, the turn ends at the limit instead of at once.
 **Version pinning.** The engine's launch command, environment and `_meta`
 fields are an internal, unversioned kiro-cli interface. The version of kiro-cli
 is the one line of `packages/bridge/kiro-cli.version`; a pull request that
-moves it must pass the engine smoke ([job `engine` of CI](testing.md#what-runs-where),
+moves it (a daily workflow opens it, [see the runbook](pipeline.md#the-daily-move)) must pass the engine smoke ([job `engine` of CI](testing.md#what-runs-where),
 [testing.md](testing.md#building-the-bridge-image-and-the-engine-smoke)), which
 checks the new engine the way the bridge uses it.
 
