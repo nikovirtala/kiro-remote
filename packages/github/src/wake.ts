@@ -288,7 +288,9 @@ export async function autoCloseIfDone(
     deps.metrics.count("AutoCloseSkipped", 1);
     return "kept";
   }
-  const links = await deps.repo.queryLinks(sessionId);
+  // Consistent: the harvest of the same message linked the pull request that this turn opened a
+  // moment ago, and an answer from before it would find no open pull request and delete the session.
+  const links = await deps.repo.queryLinks(sessionId, { consistent: true });
   const open = openLinks(links);
   if (open.length > 0) {
     deps.logger.info("auto_close_skipped", { sessionId, openPrs: open.map((l) => l.pr) });

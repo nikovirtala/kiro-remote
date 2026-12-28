@@ -1,4 +1,5 @@
-import type { EventItem } from "@nikovirtala/kiro-remote-core";
+import { type EventItem, Repository } from "@nikovirtala/kiro-remote-core";
+import { StaleReadsDdb } from "@nikovirtala/kiro-remote-core/testing";
 import { describe, expect, it } from "vitest";
 import type { PullInfo } from "../src/app-client.ts";
 import { handleQueueMessage } from "../src/consumer.ts";
@@ -335,6 +336,28 @@ describe("harvestTurn", () => {
       ).toBe(true);
       // The drain the bridge skipped happens here.
       expect(w.commands.commands.filter((c) => c.kind === "prompt")).toHaveLength(1);
+    });
+
+    it("keeps the session when the table's reads are behind the harvest that linked the follow-up PR", async () => {
+      const w = await setup();
+      await mergedLink(w, 3);
+      w.github.pulls.set("octo/repo#7", pull());
+      // A table whose reads without ConsistentRead show it as it was when the message arrived.
+      const stale = new StaleReadsDdb(w.ddb);
+      stale.freeze();
+      const repo = new Repository({
+        ddb: stale as never,
+        s3: w.s3 as never,
+        tableName: "t",
+        bucketName: "b",
+        now: () => w.clock.now,
+      });
+      const { handleQueueMessage } = await import("../src/consumer.ts");
+      await handleQueueMessage({ ...w.deps, repo }, autoCloseMsg);
+
+      expect((await w.repo.getPrLink("octo/repo#7"))?.prState).toBe("open");
+      expect(w.commands.commands.filter((c) => c.kind === "delete")).toEqual([]);
+      expect(w.metrics.sum("AutoCloseSkipped")).toBe(1);
     });
 
     it("asks for the close of the turn it was decided after, and drops nothing that is pending", async () => {
