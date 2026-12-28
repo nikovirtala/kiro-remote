@@ -1,0 +1,24 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAYYT0SFWM6FMBNBQCHMKV39
+subject: 4ja9xrct
+type: scoped
+at: 2026-12-28T18:32:36Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  set:
+    - .github/workflows/ci.yml
+    - deploy.toml
+    - packages/bridge/Dockerfile.lambda
+    - packages/bridge/kiro-cli.version
+    - packages/cdk/bin/app.ts
+    - packages/cdk/src/kiro-cli-version.ts
+    - scripts/deploy.sh
+    - scripts/engine-smoke.sh
+    - scripts/kiro-cli-version.sh
