@@ -39,19 +39,19 @@ function fileWith(name: string, text: string): string {
 
 /** What each contents should read as: the version, or undefined when it must be refused. */
 const CONTENTS: Array<[label: string, text: string, version: string | undefined]> = [
-  ["a version and a newline", "3.14.0\n", "3.14.0"],
-  ["a version without a newline", "3.14.0", "3.14.0"],
-  ["a version with spaces and CRLF around it", "  3.14.0 \r\n", "3.14.0"],
+  ["a version and a newline", "1.2.3\n", "1.2.3"],
+  ["a version without a newline", "1.2.3", "1.2.3"],
+  ["a version with spaces and CRLF around it", "  1.2.3 \r\n", "1.2.3"],
   ["a two-digit part", "10.20.30\n", "10.20.30"],
   ["nothing", "", undefined],
   ["only blank lines", "\n \n", undefined],
   ["a word", "latest\n", undefined],
   ["two parts", "3.14\n", undefined],
-  ["a v prefix", "v3.14.0\n", undefined],
-  ["a pre-release", "3.14.0-beta.1\n", undefined],
-  ["a comment after the version", "3.14.0 # current\n", undefined],
-  ["two lines", "3.14.0\n3.15.0\n", undefined],
-  ["a comment line, then the version", "# kiro-cli\n3.14.0\n", undefined],
+  ["a v prefix", "v1.2.3\n", undefined],
+  ["a pre-release", "1.2.3-beta.1\n", undefined],
+  ["a comment after the version", "1.2.3 # current\n", undefined],
+  ["two lines", "1.2.3\n4.5.6\n", undefined],
+  ["a comment line, then the version", "# kiro-cli\n1.2.3\n", undefined],
   ["a shell variable", "${KIRO_CLI_VERSION}\n", undefined],
 ];
 
@@ -79,13 +79,13 @@ describe("reading the version", () => {
 
   test("an empty file fails with a message that says what to put in it", () => {
     expect(() => parseKiroCliVersion("\n")).toThrow(
-      "packages/bridge/kiro-cli.version is empty: it must hold the kiro-cli version the bridge image is built from, one line like 3.14.0.",
+      "packages/bridge/kiro-cli.version is empty: it must hold the kiro-cli version the bridge image is built from, one line like 1.2.3.",
     );
   });
 
   test("a malformed file fails with a message that shows what it holds", () => {
     expect(() => parseKiroCliVersion("latest\n")).toThrow(
-      'packages/bridge/kiro-cli.version does not hold a kiro-cli version: "latest". It must be one line of three numbers, like 3.14.0.',
+      'packages/bridge/kiro-cli.version does not hold a kiro-cli version: "latest". It must be one line of three numbers, like 1.2.3.',
     );
   });
 
@@ -132,16 +132,16 @@ describe("scripts/kiro-cli-version.sh reads it the same way", () => {
 
 describe("leftover settings", () => {
   test("say nothing when none is set", () => {
-    expect(ignoredVersionNotice("3.14.0", {})).toBeUndefined();
-    expect(ignoredVersionNotice("3.14.0", { context: undefined, env: "" })).toBeUndefined();
-    expect(ignoredVersionNotice("3.14.0", { context: "  " })).toBeUndefined();
+    expect(ignoredVersionNotice("1.2.3", {})).toBeUndefined();
+    expect(ignoredVersionNotice("1.2.3", { context: undefined, env: "" })).toBeUndefined();
+    expect(ignoredVersionNotice("1.2.3", { context: "  " })).toBeUndefined();
   });
 
   test("name what is ignored and the version that is built", () => {
-    expect(ignoredVersionNotice("3.14.0", { context: "3.1.0" })).toBe(
-      "ignoring -c kiroCliVersion=3.1.0: the bridge image is built from kiro-cli 3.14.0, the version in packages/bridge/kiro-cli.version.",
+    expect(ignoredVersionNotice("1.2.3", { context: "3.1.0" })).toBe(
+      "ignoring -c kiroCliVersion=3.1.0: the bridge image is built from kiro-cli 1.2.3, the version in packages/bridge/kiro-cli.version.",
     );
-    expect(ignoredVersionNotice("3.14.0", { context: "3.1.0", env: "3.8.0" })).toContain(
+    expect(ignoredVersionNotice("1.2.3", { context: "3.1.0", env: "3.8.0" })).toContain(
       "-c kiroCliVersion=3.1.0 and KIRO_CLI_VERSION=3.8.0",
     );
   });

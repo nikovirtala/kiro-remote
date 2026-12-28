@@ -162,9 +162,9 @@ describe("what the smoke starts", () => {
 
 describe("checkImageVersion", () => {
   const ok = {
-    expected: "3.14.0",
-    envVersion: "3.14.0",
-    kasEntries: ["3.14.0-f9d7bba975045f27", "current"],
+    expected: "1.2.3",
+    envVersion: "1.2.3",
+    kasEntries: ["1.2.3-f9d7bba975045f27", "current"],
   };
 
   test("accepts an image built from the expected version", () => {
@@ -173,19 +173,19 @@ describe("checkImageVersion", () => {
 
   test("names an image whose environment is another version", () => {
     expect(checkImageVersion({ ...ok, envVersion: "3.8.0" })).toEqual([
-      "the image's KIRO_CLI_VERSION is 3.8.0, not 3.14.0",
+      "the image's KIRO_CLI_VERSION is 3.8.0, not 1.2.3",
     ]);
     expect(checkImageVersion({ ...ok, envVersion: undefined })[0]).toMatch(/not set/);
   });
 
   test("names an engine release of another version, or more than one, or no current link", () => {
     expect(checkImageVersion({ ...ok, kasEntries: ["3.8.0-52f5cb6e", "current"] })[0]).toMatch(
-      /3\.8\.0-52f5cb6e, not one release named 3\.14\.0-<hash>/,
+      /3\.8\.0-52f5cb6e, not one release named 1\.2\.3-<hash>/,
     );
-    expect(
-      checkImageVersion({ ...ok, kasEntries: ["3.14.0-a", "3.14.0-b", "current"] })[0],
-    ).toMatch(/3\.14\.0-a, 3\.14\.0-b/);
-    expect(checkImageVersion({ ...ok, kasEntries: ["3.14.0-a"] })).toEqual([
+    expect(checkImageVersion({ ...ok, kasEntries: ["1.2.3-a", "1.2.3-b", "current"] })[0]).toMatch(
+      /1\.2\.3-a, 1\.2\.3-b/,
+    );
+    expect(checkImageVersion({ ...ok, kasEntries: ["1.2.3-a"] })).toEqual([
       "/opt/kiro/kas/current is missing",
     ]);
   });

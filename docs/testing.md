@@ -545,10 +545,10 @@ not at all, so the failing cases are proved too (no Docker needed).
 
 ### Moving the version
 
-Change the one line and open a pull request: `echo 3.15.0 > packages/bridge/kiro-cli.version`.
+Change the one line and open a pull request: `echo 1.2.3 > packages/bridge/kiro-cli.version`.
 That file is an input of the image, so job `engine check` runs on it and has to pass
 before `ci` is green. Read what changed in the new engine first, as the pull
-request that moved the version to 3.14.0 did: unpack the engine of the old and
+request that pinned the version in the repository did: unpack the engine of the old and
 the new version (`kiro-cli acp --agent-engine=v3` unpacks it under
 `~/.local/share/kiro-cli/`) and compare what `packages/bridge/src/kas-engine.ts`
 sends and reads: the launch flags and environment, `initialize`, `session/new`,

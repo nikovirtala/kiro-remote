@@ -41,13 +41,13 @@ export function parseKiroCliVersion(text: string, source: string = KIRO_CLI_VERS
   if (version === "") {
     throw new Error(
       `${source} is empty: it must hold the kiro-cli version the bridge image is built from, ` +
-        "one line like 3.14.0.",
+        "one line like 1.2.3.",
     );
   }
   if (!KIRO_CLI_VERSION_PATTERN.test(version)) {
     throw new Error(
       `${source} does not hold a kiro-cli version: ${JSON.stringify(version.slice(0, 80))}. ` +
-        "It must be one line of three numbers, like 3.14.0.",
+        "It must be one line of three numbers, like 1.2.3.",
     );
   }
   return version;
@@ -61,7 +61,7 @@ export function readKiroCliVersion(file: string = KIRO_CLI_VERSION_FILE): string
   } catch (err) {
     throw new Error(
       `${KIRO_CLI_VERSION_PATH} cannot be read (${(err as NodeJS.ErrnoException).code ?? String(err)}): ` +
-        "it must hold the kiro-cli version the bridge image is built from, one line like 3.14.0.",
+        "it must hold the kiro-cli version the bridge image is built from, one line like 1.2.3.",
     );
   }
   return parseKiroCliVersion(text, KIRO_CLI_VERSION_PATH);

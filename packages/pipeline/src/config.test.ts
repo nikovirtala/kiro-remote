@@ -96,7 +96,38 @@ describe("the settings schema and scripts/deploy.sh", () => {
       expect(script, key).not.toMatch(new RegExp(`\\[ -n "\\$${key}" \\] \\|\\| die`));
     }
     expect(script).toMatch(/kiro-cli-version\.sh/);
-    expect(script).toMatch(/obsolete and ignored/);
+    expect(script).toMatch(/does not change the build/);
+  });
+
+  it("tell whoever has a KIRO_CLI_VERSION line to keep it, as the runbook, AGENTS.md and the decision do", () => {
+    // The warning's own text: it must not say the line is obsolete or to remove it, because
+    // `pipeline.sh settings` deletes the SSM parameter when the line is gone, and a rollback to a
+    // commit older than the one that moved the version needs that parameter.
+    const warning = /printf 'WARNING: KIRO_CLI_VERSION=%s[^']*'/.exec(script)?.[0] ?? "";
+    expect(warning).toContain("does not change the build");
+    expect(warning).toContain(
+      "Keep the line in deploy.env until docs/pipeline.md#the-kiro-cli-version says it can go",
+    );
+    expect(warning).toContain(
+      "./scripts/pipeline.sh settings deletes the SSM parameter when the line is gone",
+    );
+    expect(warning).toContain("a rollback to an older commit needs that parameter");
+    expect(warning).not.toMatch(/obsolete|remove the line|no effect/i);
+    // BRIDGE_MODE really is obsolete: its warning stays as it was.
+    expect(script).toContain("BRIDGE_MODE in %s is obsolete and ignored");
+    // Every text that speaks of the line agrees, and the section they point to exists.
+    const read = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
+    expect(read("docs/pipeline.md")).toMatch(/^## The kiro-cli version$/m);
+    for (const f of ["deploy.env.example", "docs/deploy.md", "docs/pipeline.md", "AGENTS.md"]) {
+      const text = read(f);
+      expect(text, f).toMatch(/keep|stays|still/i);
+      expect(text, f).not.toMatch(
+        /KIRO_CLI_VERSION[^\n]*(has no effect|is obsolete|remove the line)/i,
+      );
+    }
+    expect(read("AGENTS.md")).toContain(
+      "never run `./scripts/pipeline.sh settings` without the line in `deploy.env`",
+    );
   });
 
   it("make REQUIRED every setting deploy.sh refuses to deploy without, each with its effect", () => {
