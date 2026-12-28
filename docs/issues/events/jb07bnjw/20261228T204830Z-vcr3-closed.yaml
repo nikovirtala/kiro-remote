@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ6JVX6K46WYDKZPQ5GVCR3
+subject: jb07bnjw
+type: closed
+at: 2026-12-28T20:48:30Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "kiro_get_session and GET /v1/sessions/{id} (service getSession) read the links with ConsistentRead: Query of the session's reverse rows and Get of each PR row (Repository.queryLinks/getPrLink take { consistent }). packages/core/test/consistent-reads.test.ts: over StaleReadsDdb a link and an unlink answered a moment before are in the record; a recording table shows the reads ask for it; the other callers keep the eventually consistent read. Each repair taken out turns the tests red. No emulator test: the emulator may be always consistent and would prove nothing."
+data:
+  resolution: done
