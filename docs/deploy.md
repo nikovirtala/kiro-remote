@@ -421,7 +421,9 @@ one remote `session/load`, and compares the replay of the detached turn with
 the events already in the log for that `turnId`. The catch-up message carries
 the turn's position among the replay's turns (1 for a launch; for a follow-up,
 the number of turns in the load replay taken before the prompt, plus 1), so a
-replay that does not hold the turn yet writes nothing and is retried. A
+replay that does not hold the turn yet writes nothing and is retried (`catch_up_pending` then
+logs `turnFound: false`, `turnOrdinal`, `replayTurns`, the turns the replay held, and
+`steeringQueued`, whether the turn's log holds a `steering_queued` event). A
 redelivered command that finds its own turn still running (its first delivery
 died before it could detach) reads the turn's row first, and starts a catch-up
 only when Kiro may have the prompt; the same execution name makes this
@@ -451,6 +453,17 @@ Because META stays `running`, a cancel sent during a detached turn is rejected a
 mid-turn, exactly as it is during a live turn, and the API refuses a steer. A `whenBusy=queue`
 prompt waits on the queue, and the settle of the catch-up starts it. `adopt` is
 not supported.
+
+A turn whose `session/prompt` is answered with "The connection to the cloud session was
+lost before the turn finished" is not failed at once. That breaks the engine's connection, about
+ten minutes after the prompt in both turns of this kind in the logs, and the one of the two that
+could be checked (27 December 2026) went on in Kiro's sandbox for another hour; the other cannot be
+checked. So the turn is detached (`turn_detached` with `reason: "connection_lost"`) and followed as
+any detached turn: the session stays `running`, the next prompt waits on the queue and runs after
+the turn has ended, as a turn of its own at its own place, and the turn ends with Kiro's own end or
+at the 6 h limit. A session marked for deletion looks for the mark first, as for a detach, and
+starts no catch-up. Any other error still fails the turn at once. When Kiro does drop a turn with
+the connection, the turn ends at the limit instead of at once.
 
 **Version pinning.** The engine's launch command, environment and `_meta`
 fields are an internal, unversioned kiro-cli interface. They were verified

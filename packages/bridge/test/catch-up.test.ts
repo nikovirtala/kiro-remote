@@ -129,7 +129,7 @@ describe("planCatchUp", () => {
       updates: [chunk("orphan")],
       recorded: [],
     });
-    expect(plan).toEqual({ turnFound: false, ended: false, events: [] });
+    expect(plan).toEqual({ turnFound: false, ended: false, replayTurns: 0, events: [] });
   });
 
   test("a still-running turn is not ended", () => {
@@ -193,12 +193,18 @@ describe("planCatchUp with a turn ordinal", () => {
       recorded,
       turnOrdinal: 2,
     });
-    expect(plan).toEqual({ turnFound: false, ended: false, events: [] });
+    expect(plan).toEqual({ turnFound: false, ended: false, replayTurns: 1, events: [] });
   });
 
   test("without an ordinal, a last turn whose text diverges is a mismatch", () => {
     const plan = planCatchUp({ sessionId: SID, turnId: TURN, updates: olderTurn, recorded });
-    expect(plan).toEqual({ turnFound: false, ended: false, mismatch: true, events: [] });
+    expect(plan).toEqual({
+      turnFound: false,
+      ended: false,
+      replayTurns: 1,
+      mismatch: true,
+      events: [],
+    });
   });
 
   test("countTurnStarts counts the replay's turns", () => {

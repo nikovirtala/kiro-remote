@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAX82ZPD5GCJGD07YJJDS1FN
+subject: rnv8ybra
+type: closed
+at: 2026-12-28T02:36:18Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+reason: 1. lost-connection.test.ts replays launch, a follow-up lost by the connection, a queued prompt, a detach and rounds until the end; the queued prompt then runs as turn 3 at its own place (turnOrdinal 3). Three of its four tests fail on main. 2. 'in a session marked for deletion' shows the mark is looked for, the worker stops for it and no catch-up starts (it also passes on main). 3. 'the two kinds of error side by side' shows the lost connection followed and any other error failing the turn at once. 4. docs/deploy.md says what the bridge does and that Kiro going on rests on one turn that could be checked. pnpm check passes; emulator suites turn-never-sent, follow-mark, queue-emulator, deleted-emulator, delete-visibility-emulator, lost-connection, catch-up, catch-up-durable pass (371 tests).
+data:
+  resolution: done

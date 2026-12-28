@@ -181,7 +181,7 @@ import {
   UnsupportedCloudOperationError,
 } from "./cloud-session.ts";
 import { type EngineHome, EngineHomeError, withEngineHome } from "./engine-home.ts";
-import { isKiroSessionNotFound, KasEngine, kasSpawnSpec } from "./kas-engine.ts";
+import { isConnectionLost, isKiroSessionNotFound, KasEngine, kasSpawnSpec } from "./kas-engine.ts";
 import {
   KIRO_KEY_UNAVAILABLE,
   type KiroKeys,
@@ -408,7 +408,7 @@ const USER_TRIGGER: TurnTrigger = { source: "user", deliveryIds: [] };
 type TurnOutcome =
   | { kind: "done"; stopReason?: string }
   | { kind: "error"; error: unknown }
-  | { kind: "detach" }
+  | { kind: "detach"; reason?: "connection_lost" }
   /** The session carries the delete mark (`at`, as stored): stop following. */
   | { kind: "marked"; at: string };
 
@@ -1681,6 +1681,12 @@ export class LambdaConsumer {
     // catch-up, which would only load the session that the delete command is about to remove. The
     // mark is looked for before a failed write is raised, so that a marked session is never kept
     // waiting for the queue's 15 minutes by an error here.
+    // A connection that broke says nothing of the turn, which runs on in Kiro's sandbox: it is
+    // followed as a detached turn is, and ends when Kiro says it ended. A mark found below still
+    // ends it as the error did.
+    if (outcome.kind === "error" && isConnectionLost(outcome.error)) {
+      outcome = { kind: "detach", reason: "connection_lost" };
+    }
     if (outcome.kind === "detach") {
       const at = await this.readMark(rt.id);
       if (at !== null) {
@@ -1771,7 +1777,12 @@ export class LambdaConsumer {
         await this.failTurn(rt, outcome.error, "turn_failed", place.afterSeq);
         return;
       case "detach": {
-        this.logger.info("turn_detached", { sessionId: rt.id, turnId, kiroSessionId: cloudId });
+        this.logger.info("turn_detached", {
+          sessionId: rt.id,
+          turnId,
+          kiroSessionId: cloudId,
+          ...(outcome.reason ? { reason: outcome.reason } : {}),
+        });
         this.metrics.count("TurnDetached");
         await this.startCatchUp({
           kind: "catchUp",
@@ -2519,6 +2530,11 @@ export class LambdaConsumer {
       this.logger.info("catch_up_pending", {
         ...fields,
         turnFound: plan.turnFound,
+        steeringQueued: recorded.some(
+          (e) => e.type === "session.info" && e.kind === "steering_queued",
+        ),
+        ...(msg.turnOrdinal !== undefined ? { turnOrdinal: msg.turnOrdinal } : {}),
+        replayTurns: plan.replayTurns,
         eventsWritten: plan.events.length,
       });
       return { state: "pending", eventsWritten: plan.events.length };

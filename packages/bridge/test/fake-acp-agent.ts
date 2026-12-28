@@ -68,6 +68,8 @@ interface Scenario {
     waitForSteer?: boolean;
     /** When set, the agent never answers session/prompt (a turn still running). */
     neverRespond?: boolean;
+    /** Answer session/prompt with this JSON-RPC error, after the messages (a connection that broke). */
+    error?: { code: number; message: string };
   };
   onLoad?: {
     messages?: ScriptedMessage[];
@@ -294,6 +296,17 @@ rl.on("line", (line) => {
         send({ jsonrpc: "2.0", id, result: onPrompt.response ?? { stopReason: "end_turn" } });
       };
       if (onPrompt.neverRespond) {
+        return;
+      }
+      if (onPrompt.error) {
+        const error = onPrompt.error;
+        const fail = (): void => send({ jsonrpc: "2.0", id, error });
+        const wait = scenario.promptDelayMs ?? 0;
+        if (wait > 0) {
+          setTimeout(fail, wait);
+        } else {
+          fail();
+        }
         return;
       }
       if (onPrompt.waitForSteer) {
