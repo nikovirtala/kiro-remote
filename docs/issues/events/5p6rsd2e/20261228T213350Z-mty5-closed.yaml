@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ95VTP267MWW1W3SPKMTY5
+subject: 5p6rsd2e
+type: closed
+at: 2026-12-28T21:33:50Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Done in PR #106 (95c9ffc, 5abf84a). Send draws its longest label, unseen, in the cell of the shown one, and Copy text takes the same room. follow-up.test.ts 'keeps the height of Send, and so the footer…' at 390 px with text at 200% ends the turn and checks that Send's height and width and the tops of the footer and Refresh stay the same. Red without the unseen label."
+data:
+  resolution: done
