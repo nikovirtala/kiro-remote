@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ95SYZS23KGNT78HT09J2V
+subject: bwxxm5dg
+type: closed
+at: 2026-12-28T21:33:48Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Done in PR #106 (f338a36). (1) The place of a press is brought into view 450 ms after the last press, without the focus, and not after the person scrolls: pull-requests.test.ts 'brings what came of a press into view on a phone with a long list…' (14 rows at 390 px). Red without the scroll (place out of view) and without the cancel on scrolling (page moved 486 to 766). (2) A tool error that no rule knows is now unknown-error, said as 'The server answered with an error, so … may be …', with the server's words as text, and Try again keeps the key: unit test in view-actions-pulls.test.ts and browser test 'says an error that it has no rule for…'. (3) While a click is out, the other buttons are described by the place's words ('The other buttons here wait for the answer'), and the place's buttons by its words: 'tells a screen reader that the other buttons wait…', red without the descriptions. 3.3 notes: a prompt delivered while no turn runs counts as waiting (view-actions-delete.test.ts). Keep it below Delete now at 320 px and 200% was left as it is (see the comment)."
+data:
+  resolution: done
