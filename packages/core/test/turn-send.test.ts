@@ -22,8 +22,9 @@ import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { Repository, sessionPk, type TurnItem, turnSk } from "../src/index.ts";
 import { InterleavingClient, MemoryDdb, MemoryS3, sessionItem } from "../src/testing/memory-ddb.ts";
+import { emulatorEnabled } from "../src/testing/suites.ts";
 
-const EMULATOR = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const EMULATOR = emulatorEnabled();
 
 interface Backend {
   name: string;

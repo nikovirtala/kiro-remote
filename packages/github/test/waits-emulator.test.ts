@@ -36,13 +36,14 @@ import {
   stopWaitingForPullRequest,
   waitForPullRequest,
 } from "@nikovirtala/kiro-remote-core";
+import { emulatorEnabled } from "@nikovirtala/kiro-remote-core/suites";
 import { sessionItem } from "@nikovirtala/kiro-remote-core/testing";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { type ConsumerDeps, handleQueueMessage, processDelivery } from "../src/consumer.ts";
 import { CollectingMetrics } from "../src/log.ts";
 import { CONFIG, collectingLogger, fixture } from "./helpers.ts";
 
-const ENABLED = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const ENABLED = emulatorEnabled();
 const T0 = Date.parse("2026-02-01T11:00:00.000Z");
 const H = (c: string) => c.repeat(40);
 

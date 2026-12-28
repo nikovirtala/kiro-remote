@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAY9XEQBTTBAS6Y5423ZYAQ4
+subject: eazb266c
+type: labeled
+at: 2026-12-28T12:27:28Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  set:
+    - bug
+    - session-views

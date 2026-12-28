@@ -13,7 +13,7 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "lint": "biome check .",
-    "check": "pnpm lint && pnpm build && pnpm test && pnpm verify",
+    "check": "pnpm lint && pnpm build && pnpm test && pnpm verify && node scripts/suites-note.mjs",
     "verify": "adr verify && issues verify",
     "board": "node docs/delivery/build-board.mjs --repo nikovirtala/kiro-remote --title \"kiro-remote delivery\" --serve",
     "lint:fix": "biome check --write .",

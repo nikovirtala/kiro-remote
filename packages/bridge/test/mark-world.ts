@@ -21,6 +21,7 @@ import {
 } from "@aws-sdk/client-dynamodb";
 import { DeleteCommand, DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { type Command, Repository } from "@nikovirtala/kiro-remote-core";
+import { emulatorEnabled } from "@nikovirtala/kiro-remote-core/suites";
 import {
   InterleavingClient,
   MemoryDdb,
@@ -46,7 +47,7 @@ const withHandle = (event: SQSEvent): SQSEvent => ({
   Records: event.Records.map((r) => ({ ...r, receiptHandle: `handle-${r.messageId}` })),
 });
 
-export const EMULATOR = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+export const EMULATOR = emulatorEnabled();
 
 /** A clock that only moves when a test moves it, and the timers that run on it. */
 export class ManualClock implements TurnTimers {

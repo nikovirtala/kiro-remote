@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAY6J15MQJ4X4XM5RR7FBZMW
+subject: d3vyprb7
+type: opened
+at: 2026-12-28T11:28:48Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  title: Unlink acts again between its accepted answer and the read that drops the row
+  template: task
+  template_version: 1

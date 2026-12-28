@@ -30,9 +30,10 @@ import {
   type ViewActivity,
 } from "../src/index.ts";
 import { sessionItem } from "../src/testing/memory-ddb.ts";
+import { emulatorEnabled } from "../src/testing/suites.ts";
 import { loadFixture } from "./helpers.ts";
 
-const ENABLED = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const ENABLED = emulatorEnabled();
 const OWNER: Principal = { sub: "u1", clientId: "c", scopes: ["sessions:read"] };
 
 /** Counts what one call sends, by command name. */

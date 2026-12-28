@@ -29,6 +29,7 @@ import {
   SqsGithubQueue,
   waitForPullRequest,
 } from "@nikovirtala/kiro-remote-core";
+import { emulatorEnabled } from "@nikovirtala/kiro-remote-core/suites";
 import {
   feedViolations,
   type LoggedCommand,
@@ -39,7 +40,7 @@ import { type ConsumerDeps, handleQueueMessage, processDelivery } from "../src/c
 import { CollectingMetrics } from "../src/log.ts";
 import { CONFIG, collectingLogger, fixture } from "./helpers.ts";
 
-const ENABLED = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const ENABLED = emulatorEnabled();
 const T0 = Date.parse("2026-02-01T11:00:00.000Z");
 const OWNER = "user-sub-1";
 const P = { sub: OWNER, scopes: ["sessions:read", "sessions:write"] } as Principal;

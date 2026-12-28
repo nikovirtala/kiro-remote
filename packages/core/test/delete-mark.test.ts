@@ -19,8 +19,9 @@ import { DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { LOCKED_SESSION_STATUSES, Repository, type SessionMetaItem } from "../src/index.ts";
 import { InterleavingClient, MemoryDdb, MemoryS3, sessionItem } from "../src/testing/memory-ddb.ts";
+import { emulatorEnabled } from "../src/testing/suites.ts";
 
-const EMULATOR = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const EMULATOR = emulatorEnabled();
 /** The clock of the repository under test: one tick of a second for each call that reads it. */
 const T0 = Date.parse("2026-12-26T10:00:00Z");
 const iso = (n: number) => new Date(T0 + n * 1000).toISOString();

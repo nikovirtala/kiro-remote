@@ -22,8 +22,9 @@ import {
   type ServiceDeps,
 } from "../src/index.ts";
 import { InterleavingClient, MemoryDdb, MemoryS3, sessionItem } from "../src/testing/memory-ddb.ts";
+import { emulatorEnabled } from "../src/testing/suites.ts";
 
-export const EMULATOR = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+export const EMULATOR = emulatorEnabled();
 export const T0 = Date.parse("2026-12-26T10:00:00Z");
 export const OWNER = "user-sub-1";
 export const principal: Principal = {

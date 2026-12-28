@@ -29,6 +29,7 @@ import {
   Repository,
   sessionPk,
 } from "@nikovirtala/kiro-remote-core";
+import { emulatorEnabled } from "@nikovirtala/kiro-remote-core/suites";
 import {
   InterleavingClient,
   MemoryDdb,
@@ -55,7 +56,7 @@ import {
   SUB,
 } from "./queue-harness.ts";
 
-const EMULATOR = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const EMULATOR = emulatorEnabled();
 
 interface Backend {
   name: string;

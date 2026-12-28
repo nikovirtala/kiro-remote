@@ -26,6 +26,7 @@ import {
   IDEMPOTENCY_TTL_MS,
   Repository,
 } from "@nikovirtala/kiro-remote-core";
+import { emulatorEnabled } from "@nikovirtala/kiro-remote-core/suites";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { HttpRequest, HttpResponse } from "../src/http.ts";
 import {
@@ -37,7 +38,7 @@ import {
 import { route } from "../src/router.ts";
 import { authHeader, buildHarness, mintToken } from "./helpers.ts";
 
-const ENABLED = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const ENABLED = emulatorEnabled();
 const T0 = 1_700_000_000_000;
 /** The clock the repository reads; a test moves it to run a reservation out. */
 let clock = T0;

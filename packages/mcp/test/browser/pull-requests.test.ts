@@ -728,13 +728,9 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     await pw(dismiss).toBeVisible({ timeout: 8_000 });
     await dismiss.scrollIntoViewIfNeeded();
     await settled(page, view);
-    let box = (await dismiss.boundingBox()) as {
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-    };
-    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    // Both clicks land on the point where Dismiss is as the click begins: the locator measures it
+    // then, and checks that the point hits it, so nothing that moved after `settled` is hit instead.
+    await dismiss.dblclick();
     await sleep(1_500);
     await pw(place(view)).toBeHidden();
     expect(callsOf("link", "dblplace")).toHaveLength(1);
@@ -747,8 +743,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     server.stopDropping("kiro_wait_for_pull_request");
     await discard.scrollIntoViewIfNeeded();
     await settled(page, view);
-    box = (await discard.boundingBox()) as { x: number; y: number; width: number; height: number };
-    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await discard.dblclick();
     await sleep(1_500);
     await pw(place(view)).toBeHidden();
     expect(callsOf("link", "dblplace")).toHaveLength(1);

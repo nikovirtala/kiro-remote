@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing/memory-ddb.ts"
+    "./testing": "./src/testing/memory-ddb.ts",
+    "./suites": "./src/testing/suites.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",

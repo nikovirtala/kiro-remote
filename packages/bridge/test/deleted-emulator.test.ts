@@ -22,6 +22,7 @@ import {
 } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { type Command, Repository, type SessionMetaItem } from "@nikovirtala/kiro-remote-core";
+import { emulatorEnabled } from "@nikovirtala/kiro-remote-core/suites";
 import { InterleavingClient, sessionItem } from "@nikovirtala/kiro-remote-core/testing";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { LambdaConsumer } from "../src/lambda-consumer.ts";
@@ -44,7 +45,7 @@ import {
 } from "./queue-harness.ts";
 import { initResult } from "./scenarios.ts";
 
-const ENABLED = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const ENABLED = emulatorEnabled();
 const deleteCmd = (sessionId: string): Command => ({
   kind: "delete",
   sub: SUB,
