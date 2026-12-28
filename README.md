@@ -66,7 +66,7 @@ For bugs, questions, and feature requests, open a [GitHub issue](https://github.
 
 Node 26.15.1 and pnpm 12.30.1, pinned in [`.mise.toml`](./.mise.toml). TypeScript runs directly via Node's native type stripping (no compile step). The API and OAuth callback Lambdas target the matching Node 26 runtime (`nodejs26.x`; the bridge Lambdas are container images), the latest LTS Node.js. See [`docs/deploy.md`](./docs/deploy.md) for the exact setup commands and the runtime note.
 
-The `kiro-cli` version whose engine the bridge image runs is one line, [`packages/bridge/kiro-cli.version`](./packages/bridge/kiro-cli.version). A pull request moves it, [CI starts the engine of that version in the built image](./docs/testing.md#building-the-bridge-image-and-the-engine-smoke) and checks that it answers the way the bridge needs, and the merge deploys it ([how](./docs/pipeline.md#the-kiro-cli-version)).
+The `kiro-cli` version whose engine the bridge image runs is one line, [`packages/bridge/kiro-cli.version`](./packages/bridge/kiro-cli.version). A pull request moves it (a scheduled workflow opens it when Kiro releases a new stable version), [CI starts the engine of that version in the built image](./docs/testing.md#building-the-bridge-image-and-the-engine-smoke) and checks that it answers the way the bridge needs, and the merge deploys it ([how](./docs/pipeline.md#the-kiro-cli-version)).
 
 ## License
 

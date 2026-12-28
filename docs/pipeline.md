@@ -38,7 +38,7 @@ SSM cannot hold a blank value, so the pipeline cannot turn off what `deploy.sh` 
 
 ## The kiro-cli version
 
-The version of kiro-cli whose engine the bridge image runs is one line of the repository, [`packages/bridge/kiro-cli.version`](../packages/bridge/kiro-cli.version), and not a deploy setting. A pull request moves it ([how](testing.md#moving-the-version)), job `engine check` of CI builds the image from it and proves that the engine starts and answers the way the bridge needs ([the smoke](testing.md#building-the-bridge-image-and-the-engine-smoke)), the merge deploys it, and a rollback deploys the old version with the old commit, because the last good commit carries its own file. What a deploy shows: every bridge function runs the image built from the commit's file, and reports the version through the image's `KIRO_CLI_VERSION` (`GET /v1/capabilities`, and the MCP tool `kiro_capabilities`, once the caps publisher has run).
+The version of kiro-cli whose engine the bridge image runs is one line of the repository, [`packages/bridge/kiro-cli.version`](../packages/bridge/kiro-cli.version), and not a deploy setting. A pull request moves it, job `engine check` of CI builds the image from it and proves that the engine starts and answers the way the bridge needs ([the smoke](testing.md#building-the-bridge-image-and-the-engine-smoke)), the merge deploys it, and a rollback deploys the old version with the old commit, because the last good commit carries its own file. Nobody has to open that pull request: [a scheduled workflow does](#the-daily-move). What a deploy shows: every bridge function runs the image built from the commit's file, and reports the version through the image's `KIRO_CLI_VERSION` (`GET /v1/capabilities`, and the MCP tool `kiro_capabilities`, once the caps publisher has run).
 
 No smoke check compares the image with the file: the smoke role can read a function's configuration, but not the image (that needs `ecr:BatchGetImage`) or the stack's template (`cloudformation:GetTemplate`), and neither is in its role, so the check is left out. CI proves it before the merge instead: the engine check fails when the built image is not of the version in the file.
 
@@ -50,6 +50,76 @@ It is kept for one reason. A failed deploy or smoke check deploys the last good 
 
 1. A pull request removes the entry `KIRO_CLI_VERSION` from `deploy.toml` and from `TRANSITIONAL` in `packages/pipeline/src/config.test.ts`, and the notes on it (`packages/pipeline/src/kiro-cli-version.test.ts`, this section).
 2. Remove the line from `deploy.env` and run `./scripts/pipeline.sh settings`, which deletes the parameter from SSM.
+
+### The daily move
+
+The workflow [`kiro-cli-version.yml`](../.github/workflows/kiro-cli-version.yml) runs once a day (04:23 UTC) and on `workflow_dispatch`. The decision and the alternatives are in the ADR "Move the kiro-cli version with a scheduled workflow that opens a pull request, and merge minor and patch versions on a green ci".
+
+1. Job `is there a newer kiro-cli?` (no secret) runs [`scripts/kiro-cli-latest.mjs`](../scripts/kiro-cli-latest.mjs). It reads `https://prod.download.cli.kiro.dev/stable/latest/manifest.json`, accepts only a `version` of three plain numbers, compares it as numbers with our file (read through `scripts/kiro-cli-version.sh`), and writes one of these lines to the log and the job summary:
+
+   | Line                                                           | Outcome          | What follows                                |
+   | -------------------------------------------------------------- | ---------------- | ------------------------------------------- |
+   | `kiro-cli X is the latest, and it is the one we use`           | `same`           | nothing                                     |
+   | `Kiro's latest stable kiro-cli is X, which is older than ours` | `older`          | nothing: it never goes back                 |
+   | `kiro-cli X is a new minor version` or `a new patch version`   | `minor`, `patch` | a pull request that merges on a green `ci`  |
+   | `kiro-cli X is a new major version`                            | `major`          | a pull request that waits for a person      |
+   | `kiro-cli X is newer than ours, but it is not served yet`      | `not-served`     | nothing, no error: the next day tries again |
+
+   A version is served when the package that the image build downloads answers. The build pipes Kiro's [install script](https://cli.kiro.dev/install) with `--version X`: for a given version it reads `stable/index.json`, and on Linux it takes `kirocli-aarch64-linux-musl.zip`, because the image is built for linux/arm64 on Amazon Linux 2023 (glibc 2.34) and the script takes the glibc package only from glibc 2.39 on aarch64. So the script asks that the manifest lists that package, that `index.json` lists it with the same checksum, and that `stable/X/kirocli-aarch64-linux-musl.zip` answers a `HEAD`. A manifest that cannot be reached, is not JSON, has no list of packages or has a `version` that is not three plain numbers fails the run, and the message says what was read (printable characters only, at most 80).
+
+2. Job `open the pull request`, in the environment `kiro-cli-version`, first checks that the token works ([`scripts/kiro-cli-token-check.mjs`](../scripts/kiro-cli-token-check.mjs): a read of the pull requests and of the version file, on every run, so that an expired token is seen on the day it stops working and not on the day a version needs it; it warns when fewer than 14 days are left). For a newer, served version it then runs [`scripts/kiro-cli-pr.mjs`](../scripts/kiro-cli-pr.mjs):
+   - One branch, `kiro-cli/version`, made from `main`, with one commit `build(bridge): use kiro-cli X` by `github-actions[bot]` that changes only the version file, and one pull request. `ci` runs on it like on any other, and the ruleset `main` requires `ci`.
+   - Minor and patch: `gh pr merge --auto --rebase --match-head-commit <sha>`. GitHub merges when `ci` is green on that commit, and the pipeline deploys. When `ci` is red the pull request stays open, and the failing job is the one named in its checks.
+   - Major: no auto-merge, and the body says that a person decides. Auto-merge that an earlier version had is turned off.
+   - A run again is safe. An open pull request for the same version is left alone, except that auto-merge is turned on (or off, for a major) when it is not what the version needs. An open one for an older version moves to the new one: branch, title and body. One that a person closed without a merge is not opened again for that version, and a newer version opens one. A commit on the branch that the workflow did not make is a person's: it is never overwritten, the run says so (a warning) and stops. Two runs never work at the same time (`concurrency`).
+   - Auto-merge that cannot be turned on fails the run, says which setting is missing, and leaves the pull request open.
+
+**What `ci` proves, and what it does not.** `ci` proves that the image builds from the new version and that its engine starts, answers `initialize`, `session/prompt` and `session/new` the way the bridge needs, as the image's own user and as a non-root user. It does not prove that a real turn works: there is no Kiro key in CI and no real session after a deploy. A version that starts and breaks real turns is found by a real session, and going back is a revert of the one line, which the pipeline deploys like any merge.
+
+**What it needs.** Four settings, none in the repository, each a step of the pull request that added the workflow (`needs-niko`):
+
+| What                                                           | Where                                       | How to read it                                                                                                                                                                                                                                        |
+| -------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The environment `kiro-cli-version`, for the branch `main` only | repository Settings, Environments           | `gh api repos/nikovirtala/kiro-remote/environments/kiro-cli-version --jq '.deployment_branch_policy'` and `gh api repos/nikovirtala/kiro-remote/environments/kiro-cli-version/deployment-branch-policies --jq '.branch_policies[] \| [.name, .type]'` |
+| The secret `KIRO_CLI_VERSION_TOKEN` in that environment        | the token below                             | `gh secret list --env kiro-cli-version -R nikovirtala/kiro-remote`                                                                                                                                                                                    |
+| Auto-merge allowed, and rebase merging                         | repository Settings, General, Pull Requests | `gh api repos/nikovirtala/kiro-remote --jq '{allow_auto_merge, allow_rebase_merge}'`                                                                                                                                                                  |
+| The ruleset `main`: requires `ci`, no bypass                   | repository Settings, Rules                  | `gh api repos/nikovirtala/kiro-remote/rulesets/30705312 --jq '.rules[].type'`                                                                                                                                                                         |
+
+The token is a fine-grained personal access token and not `GITHUB_TOKEN`, because checks on a pull request that `GITHUB_TOKEN` opens wait for a person's approval, and checks from a `workflow_dispatch` run do not satisfy a required check of a ruleset ([GitHub's token](https://docs.github.com/en/actions/concepts/security/github_token), [required checks](https://docs.github.com/en/enterprise-cloud@latest/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)). It is for `nikovirtala/kiro-remote` only, with Contents and Pull requests read and write, and it is not the token of the deployment records. Only the branch `main` may use the environment, so no pull request's workflow can read the secret, and no other job or step gets it. The token acts as its owner and expires.
+
+#### Replacing the token
+
+This is the one place that says how. Do it when the run says that `KIRO_CLI_VERSION_TOKEN` is missing, refused or about to expire (the daily run warns 14 days before), and once at the start.
+
+1. Open <https://github.com/settings/personal-access-tokens/new> and fill in: **Token name** `kiro-remote kiro-cli version`; **Expiration** the longest allowed (a custom date up to a year ahead; note it in your calendar); **Resource owner** `nikovirtala`; **Repository access** Only select repositories, then `nikovirtala/kiro-remote`; under **Repository permissions** set **Contents** to Read and write and **Pull requests** to Read and write (Metadata is read-only and added by GitHub), and leave every other permission at No access. Generate the token and copy it.
+2. Store it. The command asks for the value, so that it never lands in the shell's history:
+
+   ```sh
+   gh secret set KIRO_CLI_VERSION_TOKEN --env kiro-cli-version -R nikovirtala/kiro-remote
+   ```
+
+3. Check it, and read the result of the run:
+
+   ```sh
+   gh secret list --env kiro-cli-version -R nikovirtala/kiro-remote
+   gh workflow run kiro-cli-version.yml -R nikovirtala/kiro-remote
+   gh run list --workflow kiro-cli-version.yml -R nikovirtala/kiro-remote --limit 1
+   ```
+
+   The step `Check that the token works` says `The token in KIRO_CLI_VERSION_TOKEN reads nikovirtala/kiro-remote. It expires <date>, in <n> days.` Then delete the old token at <https://github.com/settings/personal-access-tokens>.
+
+#### When the schedule stops
+
+GitHub disables the scheduled workflows of a public repository when no repository activity has occurred in 60 days ([events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule); GitHub does not say what counts as activity). Read it, and turn it on again:
+
+```sh
+gh workflow list --all -R nikovirtala/kiro-remote        # kiro-cli version   disabled_inactivity
+gh workflow enable kiro-cli-version.yml -R nikovirtala/kiro-remote
+```
+
+GitHub's documentation does not say what counts as activity, so do not rely on the daily runs, or on the merges they make, to keep the schedule on. The merge of a new version is a commit to `main`, and a month without a new version is normal.
+
+**Going back.** Revert the pull request, or merge one with `echo X > packages/bridge/kiro-cli.version`. The workflow does not move the version back to a version whose pull request a person closed, and it never goes to an older version than ours.
 
 ## Bootstrap (once) `needs-niko`
 

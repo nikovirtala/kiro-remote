@@ -35,6 +35,8 @@ Three places run tests, and they run different sets.
 - Nothing is skipped in silence. The browser and emulator jobs set `KIRO_REMOTE_REQUIRE_SUITES`, and a suite that cannot run there fails. Job `tests` skips both kinds on purpose, since the other jobs run them.
 - No job runs the screenshot suites. They run only with `KIRO_REMOTE_SCREENSHOTS=<folder>` (see the sections on the browser tests below), and are skipped in every job.
 
+**The daily kiro-cli workflow** ([`kiro-cli-version.yml`](../.github/workflows/kiro-cli-version.yml)) runs no tests of the product. It opens the pull request that moves the kiro-cli version, and the pull request runs `ci` like any other ([moving the version](#moving-the-version)).
+
 **Your machine, `pnpm check`:** lint, build, every package's tests, `adr verify` and `issues verify`. It does not build the bridge image: run `scripts/engine-smoke.sh` for that (Docker needed). The browser suites are skipped without a built basic-host and a Chromium, and the emulator suites without `KIRO_REMOTE_EMULATOR_TEST=1`. The last line of `pnpm check` says which kinds did not run (`scripts/suites-note.mjs`).
 
 **The deploy pipeline, on every merge to `main`** ([`docs/pipeline.md`](pipeline.md)): `pnpm check`, then the deploy, the smoke checks and the deployment tasks. It skips what your machine skips, and it runs the work of the jobs `lint, build and verify` and `tests` again.
@@ -546,15 +548,32 @@ not at all, so the failing cases are proved too (no Docker needed).
 
 ### Moving the version
 
-Change the one line and open a pull request: `echo 1.2.3 > packages/bridge/kiro-cli.version`.
-That file is an input of the image, so job `engine check` runs on it and has to pass
-before `ci` is green. Read what changed in the new engine first, as the pull
-request that pinned the version in the repository did: unpack the engine of the old and
+A workflow moves it every day ([`kiro-cli-version.yml`](../.github/workflows/kiro-cli-version.yml),
+[how it works, and how its token is replaced](pipeline.md#the-kiro-cli-version)): when Kiro serves a
+newer stable version, it opens a pull request that changes the one line, and turns on auto-merge for a
+minor or patch version. A new major version waits for a person. `ci` is the test: that file is an input
+of the image, so job `engine check` runs on the pull request and has to pass before `ci` is green and
+GitHub merges it. A red `ci` leaves the pull request open.
+
+By hand, for a version before the workflow has found it, or a major one: change the one line and open
+a pull request, `echo 1.2.3 > packages/bridge/kiro-cli.version` (the workflow then moves that branch
+or opens its own the next day, if Kiro has something newer). For a major version, and when you want to
+know what a minor one changes, read what changed in the new engine, as the pull request that pinned
+the version in the repository did: unpack the engine of the old and
 the new version (`kiro-cli acp --agent-engine=v3` unpacks it under
 `~/.local/share/kiro-cli/`) and compare what `packages/bridge/src/kas-engine.ts`
 sends and reads: the launch flags and environment, `initialize`, `session/new`,
 `session/load`, `session/prompt` and `session/delete`, the `session/update` kinds
 the bridge maps, `SessionNotFoundError`, and what `isKiroSessionNotFound` matches.
+
+`ci` does not start a real session: a version that starts, answers the smoke and then breaks real
+turns merges on a green `ci`. Revert the one line to go back.
+
+`packages/core/test/kiro-cli-version.test.ts` runs the workflow's real scripts against a local bare
+repository as `origin`, a fake `gh` on `PATH` that records its calls, and a local server as Kiro's
+download host (job `tests` and `pnpm check`); it also holds the rules of the workflow files: the
+secret is in the one job that has the environment, `ci.yml` has no secret, every action is pinned by
+SHA, and no run block holds a `${{ }}` expression.
 
 ## Live-test checklist (Lambda direct engine)
 
