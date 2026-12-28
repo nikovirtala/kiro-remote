@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ94G74QT4A7S5BCH2YSYZA
+subject: vyng16we
+type: linked
+at: 2026-12-28T21:33:05Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  to: jb07bnjw
+  rel: relates-to
