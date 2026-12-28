@@ -145,6 +145,13 @@ export interface Click {
    */
   readonly finished: boolean;
   /**
+   * An accepted click on a pull request that a record read sent after it was accepted has decided:
+   * the read showed its effect, or two such reads in a row showed the opposite. Until then an
+   * Unlink or a Stop waiting of the same pull request does nothing (SV-47): the record still lists
+   * it, and a second press would be a second call. Unlike `finished`, a newer click does not set it.
+   */
+  readonly decided: boolean;
+  /**
    * When a record read, sent after the click was accepted, first showed the opposite of its
    * effect. The card reads once more before it believes it (a read may not see a write yet).
    */

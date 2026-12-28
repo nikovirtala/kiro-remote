@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAYY9ZDH0GQWNZB3TRFHDBFN
+subject: d3vyprb7
+type: commented
+at: 2026-12-28T18:23:50Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "After review: the read that makes the card believe a record which still lists the pull request must be sent at least 3 seconds (DOUBT_MS) after the read that first doubted it, and the card makes that read when the 3 seconds are up (schedule.ts doubtDueAt). Before, any second read counted: another click's read 400 ms later, or Refresh pressed twice, gave the button back while a record that lags 5 s still listed the pull request. Unit tests in follower-pulls.test.ts for both cases fail without it."

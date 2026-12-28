@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import {
   CLOSES_ON_MERGE,
   canRetry,
+  DOUBT_MS,
   isPullClick,
   LINK_MEANS,
   offered,
@@ -336,7 +337,11 @@ describe("a record read decides an accepted click (sequences)", () => {
     expect(card.get(u.clickId)).toMatchObject({ finished: false });
     expect(card.get(u.clickId).doubtedAt).not.toBeNull();
     expect(said(card)).toBe("Unlinked me/tool#7.");
-    // The second says the same: the record decides, and the card says nothing more.
+    // A read sent less than 3 seconds later is not believed: it may be a second read close by.
+    readRecord(card, ["me/tool#7"]);
+    expect(card.get(u.clickId)).toMatchObject({ finished: false, decided: false });
+    // One sent 3 seconds after the doubt says the same: the record decides, and the card says nothing more.
+    card.advance(DOUBT_MS);
     readRecord(card, ["me/tool#7"]);
     expect(card.get(u.clickId).finished).toBe(true);
     expect(said(card)).toBeNull();
@@ -358,6 +363,7 @@ describe("a record read decides an accepted click (sequences)", () => {
     const l = card.click("link", "me/tool#7");
     card.answer(l.clickId);
     readRecord(card, []);
+    card.advance(DOUBT_MS);
     readRecord(card, []);
     expect(said(card)).toBeNull();
   });
@@ -368,6 +374,7 @@ describe("a record read decides an accepted click (sequences)", () => {
     card.answer(w.clickId);
     readRecord(card, [], []);
     expect(said(card)).toBe("Waiting for me/tool#7.");
+    card.advance(DOUBT_MS);
     readRecord(card, [], []);
     expect(card.get(w.clickId).notListed).toBe(true);
     expect(said(card)).toBe(

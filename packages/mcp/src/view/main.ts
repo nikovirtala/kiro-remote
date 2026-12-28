@@ -391,7 +391,20 @@ async function main(): Promise<void> {
       refs.announce.textContent = pullForm(state.actions, refs.pr.field.value).hint;
     }
   });
-  // A row's one button: Unlink or Stop waiting.
+  // A row's one button: Unlink or Stop waiting. A key held down on it does not press again.
+  refs.pr.list.addEventListener(
+    "keydown",
+    (e) => {
+      if (
+        e.repeat &&
+        (e.key === "Enter" || e.key === " ") &&
+        (e.target as Element | null)?.closest("button[data-act]")
+      ) {
+        e.preventDefault();
+      }
+    },
+    true,
+  );
   refs.pr.list.addEventListener("click", (e) => {
     const button = (e.target as Element | null)?.closest<HTMLButtonElement>("button[data-act]");
     const pr = button?.dataset.pr;

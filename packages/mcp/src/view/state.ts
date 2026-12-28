@@ -84,6 +84,8 @@ export interface ViewState {
   recordGap: number;
   lastActivityEndAt: number | null;
   lastRecordAt: number | null;
+  /** When the last read of the record began. */
+  lastRecordStartAt: number | null;
   /** When an answer last came. */
   lastAnswerAt: number | null;
   /** When the activity last changed. */
@@ -156,6 +158,7 @@ export function opened(
     recordGap: 3_000,
     lastActivityEndAt: null,
     lastRecordAt: null,
+    lastRecordStartAt: null,
     lastAnswerAt: null,
     lastChangeAt: now,
     lastTouchAt: now,
@@ -183,7 +186,14 @@ export function titled(s: ViewState, title: string | null): ViewState {
 export function started(s: ViewState, kind: ReadKind, now: number | null = null): ViewState {
   return kind === "activity"
     ? { ...s, reading: kind, readNow: false, readSince: now }
-    : { ...s, reading: kind, recordNow: false, recordReadAsk: s.recordAsk, readSince: now };
+    : {
+        ...s,
+        reading: kind,
+        recordNow: false,
+        recordReadAsk: s.recordAsk,
+        readSince: now,
+        lastRecordStartAt: now,
+      };
 }
 
 /** Whether something asked for the record after the read that is out began. */

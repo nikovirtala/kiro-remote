@@ -378,6 +378,7 @@ describe("a click on pull requests that a read contradicted", () => {
       clickedAt: T0,
       acceptedAt: T0 + 100,
       finished: false,
+      decided: false,
       doubtedAt: T0 + 200,
       notListed: false,
       attemptAt: T0,
@@ -400,7 +401,7 @@ describe("a click on pull requests that a read contradicted", () => {
     r = answered(r, activity(), T0 + FAST_MS);
     expect(nextRead(r, T0 + FAST_MS)).toEqual({ read: "record", at: T0 + FAST_MS });
     // Decided: the ordinary pace again, the activity in 30 seconds.
-    s = { ...s, actions: { ...s.actions, clicks: [click({ finished: true })] } };
+    s = { ...s, actions: { ...s.actions, clicks: [click({ finished: true, decided: true })] } };
     expect(nextRead(s, T0 + 300)).toEqual({ read: "activity", at: T0 + SLOW_MS });
   });
 });

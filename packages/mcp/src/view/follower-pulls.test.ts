@@ -170,3 +170,116 @@ describe("a link that is answered while a record read is out (eazb266c)", () => 
     expect(t.reads.filter((r) => r.name === "kiro_get_session")).toHaveLength(records);
   });
 });
+
+/**
+ * A record that lags: a read sent at `t` answers the links as they were at `t - lagMs`, as a read
+ * that does not see a write yet. Two links, and the person unlinks them.
+ */
+function lagging(lagMs: number) {
+  const clock = new FakeClock();
+  const history: Array<{ at: number; links: string[] }> = [
+    { at: Number.NEGATIVE_INFINITY, links: ["me/tool#1", "me/tool#2"] },
+  ];
+  const reads: Seen[] = [];
+  const calls: Array<{ name: string; pr: unknown; key: unknown; at: number }> = [];
+  const later = (ms: number) => new Promise<void>((r) => clock.setTimeout(r, ms));
+  const linksAt = (t: number) => [...history].reverse().find((h) => h.at <= t)?.links ?? [];
+  const callTool = async (name: string, args: Record<string, unknown>): Promise<ToolOutcome> => {
+    if (name === "kiro_view_activity" || name === "kiro_get_session") {
+      const sentAt = clock.now();
+      reads.push({ name, sentAt });
+      const links = linksAt(sentAt - lagMs);
+      await later(name === "kiro_view_activity" ? ACTIVITY_MS : RECORD_MS);
+      return name === "kiro_view_activity"
+        ? ok(activity())
+        : ok({
+            session: record({
+              links: links.map((pr) => ({
+                pr,
+                repo: "me/tool",
+                number: Number(pr.split("#")[1]),
+                prState: "open",
+              })),
+            }),
+          });
+    }
+    calls.push({ name, pr: args.pr, key: args.idempotencyKey, at: clock.now() });
+    await later(20);
+    const now = linksAt(Number.POSITIVE_INFINITY).filter((l) => l !== args.pr);
+    history.push({ at: clock.now(), links: now });
+    return ok({ status: "unlinked" });
+  };
+  let n = 0;
+  const runner = new ActionRunner({
+    sessionId: "S1",
+    clock,
+    call: (name, args) => callTool(name, args),
+    randomBytes: () => {
+      n += 1;
+      return Array.from({ length: 16 }, (_, i) => (n * 16 + i) & 0xff);
+    },
+  });
+  runner.github("on");
+  const follower = new Follower({
+    sessionId: "S1",
+    title: null,
+    clock,
+    callTool,
+    runner,
+    onState: () => undefined,
+  });
+  return { clock, reads, calls, follower };
+}
+
+describe("an Unlink whose record lags 5 seconds (the hold on its button)", () => {
+  /** Unlink me/tool#1 once the card has read, and run until the first record read after the answer has said it is still linked. */
+  async function doubted(t: ReturnType<typeof lagging>) {
+    t.follower.start();
+    await t.clock.advance(1_000);
+    expect(t.follower.pull("unlink", "me/tool#1")).toBe(true);
+    await t.clock.advance(400);
+    const click = t.follower.state.actions.clicks[0];
+    expect(click?.stage).toBe("accepted");
+    expect(click?.doubtedAt).not.toBeNull();
+    return click?.doubtedAt as number;
+  }
+
+  /** The button comes back only once a record read sent 3 s after the doubt has answered, and that read is made then. */
+  async function holdsFor3s(t: ReturnType<typeof lagging>, doubtAt: number) {
+    while (t.clock.now() < doubtAt + 3_000) {
+      expect(
+        t.follower.pull("unlink", "me/tool#1"),
+        `pressed ${t.clock.now() - doubtAt} ms after the doubt`,
+      ).toBe(false);
+      await t.clock.advance(100);
+    }
+    await t.clock.advance(RECORD_MS + 50);
+    // The read that decides is sent when the 3 seconds are up: at once, or after the one read that
+    // may be out then.
+    const sent = t.reads.find(
+      (r) => r.name === "kiro_get_session" && r.sentAt >= doubtAt + 3_000,
+    )?.sentAt;
+    expect(sent).toBeDefined();
+    expect((sent as number) - doubtAt).toBeLessThanOrEqual(3_000 + RECORD_MS);
+    expect(t.follower.state.actions.clicks[0]?.decided).toBe(true);
+  }
+
+  it("is not lifted by the read of a second pull request unlinked 400 ms later", async () => {
+    const t = lagging(5_000);
+    const doubtAt = await doubted(t);
+    expect(t.follower.pull("unlink", "me/tool#2")).toBe(true);
+    await holdsFor3s(t, doubtAt);
+    expect(t.calls.filter((c) => c.pr === "me/tool#1")).toHaveLength(1);
+  });
+
+  it("is not lifted by Refresh pressed twice", async () => {
+    const t = lagging(5_000);
+    const doubtAt = await doubted(t);
+    t.follower.refresh();
+    await t.clock.advance(300);
+    t.follower.refresh();
+    await t.clock.advance(300);
+    await holdsFor3s(t, doubtAt);
+    expect(t.calls.filter((c) => c.pr === "me/tool#1")).toHaveLength(1);
+  });
+});

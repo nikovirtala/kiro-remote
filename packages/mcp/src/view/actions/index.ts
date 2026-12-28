@@ -31,7 +31,9 @@ export {
   wakeLine,
 } from "./pr-words.ts";
 export {
+  awaitsDecision,
   createState,
+  DOUBT_MS,
   GHOST_MS,
   isBusy,
   isDeleting,

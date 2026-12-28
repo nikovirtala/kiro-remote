@@ -24,9 +24,12 @@
  *
  * The record of the session (`kiro_get_session`) is read when the page opens, when a
  * turn begins or ends, and when the page is back on screen or refreshed. Two reads of
- * the record are never closer than {@link FAST_MS}.
+ * the record are never closer than {@link FAST_MS}, except the read that decides a click
+ * that a record read contradicted, which is made {@link DOUBT_MS} after that read
+ * ({@link doubtDueAt}).
  */
 
+import { awaitsDecision, DOUBT_MS } from "./actions/index.ts";
 import type { ListState } from "./list.ts";
 import type { ReadKind, ViewState } from "./state.ts";
 
@@ -109,11 +112,30 @@ export function actingSince(s: ViewState): number | null {
       since = since === null ? c.attemptAt : Math.min(since, c.attemptAt);
     }
     // An accepted click that a read contradicted is read again soon, before the card believes it.
-    if (c.stage === "accepted" && c.doubtedAt !== null && !c.finished && !c.notListed) {
+    if (awaitsDecision(c) && c.doubtedAt !== null) {
       since = since === null ? c.doubtedAt : Math.min(since, c.doubtedAt);
     }
   }
   return since;
+}
+
+/**
+ * When the record must be read for a click that a record read contradicted: DOUBT_MS after that
+ * read was sent, when no record read has been sent since that time. Null when none is due. A read
+ * sent sooner is not believed (actions/rules.ts), so this one is made on time, even if another read
+ * of the record was made less than FAST_MS before: otherwise a person would wait longer for it.
+ */
+export function doubtDueAt(s: ViewState): number | null {
+  let due: number | null = null;
+  for (const c of s.actions.clicks) {
+    if (awaitsDecision(c) && c.doubtedAt !== null) {
+      const at = c.doubtedAt + DOUBT_MS;
+      if (s.lastRecordStartAt === null || s.lastRecordStartAt < at) {
+        due = due === null ? at : Math.min(due, at);
+      }
+    }
+  }
+  return due;
 }
 
 /** How long after the last answer the activity is read again. */
@@ -155,7 +177,8 @@ export function nextRead(s: ViewState, now: number): Decision {
   if (!s.recordWanted && acting === null) {
     return { read: "activity", at: activityAt };
   }
-  const recordAt = recordDueAt(s, now, acting, fast);
+  const doubt = doubtDueAt(s);
+  const recordAt = Math.min(recordDueAt(s, now, acting, fast), doubt ?? Number.POSITIVE_INFINITY);
   return recordAt < activityAt
     ? { read: "record", at: recordAt }
     : { read: "activity", at: activityAt };
