@@ -33,6 +33,7 @@ import {
   Repository,
   SqsGithubQueue,
 } from "@nikovirtala/kiro-remote-core";
+import { emulatorEnabled } from "@nikovirtala/kiro-remote-core/suites";
 import {
   feedViolations,
   type LoggedCommand,
@@ -45,7 +46,7 @@ import { CollectingMetrics } from "../src/log.ts";
 import { runSweep, type SweepDeps } from "../src/sweep/index.ts";
 import { CONFIG, collectingLogger, fixture } from "./helpers.ts";
 
-const ENABLED = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const ENABLED = emulatorEnabled();
 const T0 = Date.parse("2026-02-01T11:00:00.000Z");
 const OWNER = "user-sub-1";
 const OTHER_OWNER = "user-sub-2";

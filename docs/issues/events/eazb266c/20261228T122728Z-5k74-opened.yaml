@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAY9XEPY1R0JGNK6R0Y75K74
+subject: eazb266c
+type: opened
+at: 2026-12-28T12:27:28Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  title: An accepted click on pull requests waits forever for a record read that never comes
+  template: task
+  template_version: 1

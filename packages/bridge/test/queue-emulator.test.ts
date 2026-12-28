@@ -49,6 +49,7 @@ import {
   sendPrompt,
   sessionPk,
 } from "@nikovirtala/kiro-remote-core";
+import { emulatorEnabled } from "@nikovirtala/kiro-remote-core/suites";
 import { sessionItem } from "@nikovirtala/kiro-remote-core/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import type { CatchUpMessage, CatchUpScheduler } from "../src/catch-up.ts";
@@ -59,7 +60,7 @@ import { fakeAgentSpawner } from "./fake-agent-spawn.ts";
 import { testKiroKeys } from "./fakes.ts";
 import { DETACHED_DONE, FOLLOW_UP, LAUNCH_NEVER_ENDS } from "./queue-harness.ts";
 
-const ENABLED = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const ENABLED = emulatorEnabled();
 const OWNER = "user-sub-1";
 const P: Principal = {
   sub: OWNER,

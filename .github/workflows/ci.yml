@@ -1,0 +1,234 @@
+name: CI
+
+# Every pull request is tested here, and every push to main. On a pull request GitHub checks out
+# refs/pull/<n>/merge: the tip of the branch merged into its base as the base is now. Only that
+# commit is tested, never each commit of the branch. A branch that conflicts with its base has no
+# merge commit and gets no run at all. The deploy pipeline runs `pnpm check` again before it
+# deploys (docs/pipeline.md). What runs where: docs/testing.md#what-runs-where.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The repository is public: the token only reads, and no job has a secret.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run before it. A run on main is never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # (a) Lint, build and verify. `adr verify` and `issues verify` read the history, so the whole of
+  # it is fetched, and on a pull request they check what changed since the base branch.
+  verify:
+    name: lint, build and verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # pnpm comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm build
+      - name: Verify the decision log
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            pnpm exec adr verify --base "origin/$BASE_REF" --format github
+          else
+            pnpm exec adr verify --format github
+          fi
+      - name: Verify the issue log
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            pnpm exec issues verify --base "origin/$BASE_REF" --format github
+          else
+            pnpm exec issues verify --format github
+          fi
+
+  # (b) The tests of every package, and of the unit project of mcp. The browser suites are job (c)
+  # and the emulator suites job (d): vitest skips both kinds here, which is meant, and neither is
+  # required by this job.
+  test:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Test every package except the browser project of mcp
+        run: |
+          pnpm -r --filter '!@nikovirtala/kiro-remote-mcp' test
+          pnpm --filter @nikovirtala/kiro-remote-mcp exec vitest run --project unit
+
+  # (c) The browser suites, in basic-host with Chromium. They share fixed ports (18080 and 18081),
+  # so the files of one runner run one after the other; vitest's --shard spreads the files over
+  # runners, and a file that is added is in some shard without a change here.
+  browser:
+    name: browser tests (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Every shard's result is worth having.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      # A browser suite that cannot run fails here instead of being skipped (docs/testing.md).
+      KIRO_REMOTE_REQUIRE_SUITES: browser
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Find the versions that key the caches
+        id: versions
+        run: |
+          echo "ext-apps=$(node -p "require('./packages/mcp/node_modules/@modelcontextprotocol/ext-apps/package.json').version")" >>"$GITHUB_OUTPUT"
+          echo "playwright=$(node -p "require('./packages/mcp/node_modules/playwright/package.json').version")" >>"$GITHUB_OUTPUT"
+      # basic-host is cloned and built from the ext-apps release that mcp depends on, by these two
+      # scripts: the key names the release and the scripts.
+      - name: Cache basic-host
+        id: basic-host
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/mcp/basic-host
+          key: basic-host-${{ steps.versions.outputs.ext-apps }}-${{ hashFiles('packages/mcp/scripts/prepare-basic-host.sh', 'packages/mcp/scripts/patch-basic-host.mjs') }}
+      - name: Build basic-host
+        if: steps.basic-host.outputs.cache-hit != 'true'
+        run: packages/mcp/scripts/prepare-basic-host.sh
+      - name: Cache Chromium
+        id: chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ steps.versions.outputs.playwright }}
+      - name: Install Chromium
+        if: steps.chromium.outputs.cache-hit != 'true'
+        run: pnpm --filter @nikovirtala/kiro-remote-mcp exec playwright install chromium
+      # The system libraries are not in the cache, so they are installed on every run.
+      - name: Install Chromium's system libraries
+        run: pnpm --filter @nikovirtala/kiro-remote-mcp exec playwright install-deps chromium
+      - name: Test the browser project, shard ${{ matrix.shard }} of 3
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm --filter @nikovirtala/kiro-remote-mcp exec vitest run --project browser --shard="$SHARD/3"
+
+  # (d) The suites that run on the AWS Emulator. AWS says it needs no account, and the job holds no
+  # credentials (docs/testing.md#what-runs-where). The packages with emulator suites run in full: a
+  # suite there that has a fake and an emulator backend runs both.
+  emulator:
+    name: emulator suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # An emulator suite that cannot run fails here instead of being skipped (docs/testing.md).
+      KIRO_REMOTE_REQUIRE_SUITES: emulator
+      KIRO_REMOTE_EMULATOR_TEST: "1"
+      # The packages with an emulator suite, under @nikovirtala/kiro-remote-. Job `tests` skips those
+      # suites, so a package missing here would run them nowhere: packages/core/test/
+      # emulator-packages.test.ts fails when this list and the packages differ.
+      EMULATOR_PACKAGES: core bridge api github
+      # The emulator is pinned, so that a new release cannot stop every merge. How to move the pin:
+      # docs/testing.md#what-runs-where. The checksum is the SHA-256 of the package below.
+      EMULATOR_VERSION: 1.0.1418
+      EMULATOR_SHA256: 9928b54997870788e94f3bbdee779f9f321ef1a6cc6f237658cd7d324cf48537
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # A given version, by its versioned package URL:
+      # https://docs.aws.amazon.com/emulator/latest/userguide/versioning.html#versioning-list
+      - name: Install AWS Emulator ${{ env.EMULATOR_VERSION }}
+        run: |
+          deb="$RUNNER_TEMP/aws-emulator.deb"
+          curl -fsSLo "$deb" "https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/aws-emulator_${EMULATOR_VERSION}-1_amd64.deb"
+          echo "$EMULATOR_SHA256  $deb" | sha256sum --check --strict
+          sudo apt-get install -y "$deb"
+          aws-emulator -v
+          aws-emulator -v | grep -qx "Version: $EMULATOR_VERSION"
+      - name: Start AWS Emulator
+        run: |
+          mkdir -p "$HOME/.aws/emulator"
+          # Telemetry off; the emulator listens on 127.0.0.1 only.
+          nohup aws-emulator -p 9297 -t off >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          for _ in $(seq 60); do
+            curl -sf --cacert "$HOME/.aws/emulator/9297/ca.pem" https://127.0.0.1:9297/__admin/health && break
+            sleep 1
+          done
+          curl -sf --cacert "$HOME/.aws/emulator/9297/ca.pem" https://127.0.0.1:9297/__admin/health
+          {
+            echo "AWS_ENDPOINT_URL=https://127.0.0.1:9297"
+            echo "AWS_SHARED_CREDENTIALS_FILE=$HOME/.aws/emulator/9297/emulator_credentials"
+            echo "AWS_CONFIG_FILE=$HOME/.aws/emulator/9297/config"
+            echo "AWS_CA_BUNDLE=$HOME/.aws/emulator/9297/ca.pem"
+            echo "NODE_EXTRA_CA_CERTS=$HOME/.aws/emulator/9297/ca.pem"
+            echo "AWS_EC2_METADATA_DISABLED=true"
+            echo "AWS_REGION=us-east-1"
+            echo "AWS_DEFAULT_REGION=us-east-1"
+          } >>"$GITHUB_ENV"
+      # pnpm passes over a filter that matches nothing, and --fail-if-no-match fails only when all of
+      # them do, so each name is checked on its own before the run.
+      - name: Test the packages with emulator suites
+        run: |
+          filters=()
+          for p in $EMULATOR_PACKAGES; do
+            pnpm --filter "@nikovirtala/kiro-remote-$p" --fail-if-no-match ls --depth -1 >/dev/null ||
+              { echo "::error::EMULATOR_PACKAGES names $p, and no package is @nikovirtala/kiro-remote-$p"; exit 1; }
+            filters+=(--filter "@nikovirtala/kiro-remote-$p")
+          done
+          pnpm "${filters[@]}" test
+      - name: Emulator log
+        if: ${{ failure() }}
+        run: tail -n 100 "$RUNNER_TEMP/emulator.log"
+
+  # The one check that the ruleset `main` requires to merge (docs/testing.md). It is green only when every job above succeeded: a
+  # job that was skipped or cancelled is not a success.
+  ci:
+    name: ci
+    if: ${{ always() }}
+    needs: [verify, test, browser, emulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          VERIFY: ${{ needs.verify.result }}
+          TEST: ${{ needs.test.result }}
+          BROWSER: ${{ needs.browser.result }}
+          EMULATOR: ${{ needs.emulator.result }}
+        run: |
+          echo "lint, build and verify: $VERIFY; tests: $TEST; browser tests: $BROWSER; emulator suites: $EMULATOR"
+          [ "$VERIFY" = success ] && [ "$TEST" = success ] && [ "$BROWSER" = success ] && [ "$EMULATOR" = success ]

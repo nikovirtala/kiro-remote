@@ -19,6 +19,68 @@ mise exec -- pnpm lint      # biome check .
 `pnpm test` fans out to each package's `test` script (`vitest run`) and covers
 core, auth, bridge, api, mcp, cdk, and the e2e harness's own unit tests.
 
+## What runs where
+
+Three places run tests, and they run different sets.
+
+**A pull request, and every push to `main`:** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
+
+- Job `lint, build and verify`: `pnpm lint`, `pnpm build`, and `adr verify` and `issues verify` with the full history, against the base branch on a pull request.
+- Job `tests`: every package, and the unit project of mcp.
+- Jobs `browser tests (n/3)`: the browser project of mcp in basic-host and Chromium. The files share ports and run one after another on a runner, so they are spread over three.
+- Job `emulator suites`: the packages in its `EMULATOR_PACKAGES` (core, bridge, api and github) with `KIRO_REMOTE_EMULATOR_TEST=1`, against a started [AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-linux.html), which needs no account and no credentials. A name in that list that matches no package fails the job, and `packages/core/test/emulator-packages.test.ts` fails when a package outside the list has a file that asks for the emulator (`emulatorEnabled()` or `KIRO_REMOTE_EMULATOR_TEST`).
+- Job `ci` is green only when all four are.
+- Nothing is skipped in silence. The browser and emulator jobs set `KIRO_REMOTE_REQUIRE_SUITES`, and a suite that cannot run there fails. Job `tests` skips both kinds on purpose, since the other jobs run them.
+- No job runs the screenshot suites. They run only with `KIRO_REMOTE_SCREENSHOTS=<folder>` (see the sections on the browser tests below), and are skipped in every job.
+
+**Your machine, `pnpm check`:** lint, build, every package's tests, `adr verify` and `issues verify`. The browser suites are skipped without a built basic-host and a Chromium, and the emulator suites without `KIRO_REMOTE_EMULATOR_TEST=1`. The last line of `pnpm check` says which kinds did not run (`scripts/suites-note.mjs`).
+
+**The deploy pipeline, on every merge to `main`** ([`docs/pipeline.md`](pipeline.md)): `pnpm check`, then the deploy, the smoke checks and the deployment tasks. It skips what your machine skips, and it runs the work of the jobs `lint, build and verify` and `tests` again.
+
+A pull request is done when its `ci` check is green on its last commit. Anyone, an agent included, can
+leave the browser and emulator suites to CI and need not run them first.
+
+**What is tested.** On a pull request GitHub checks out `refs/pull/<n>/merge`: the last commit of the
+branch merged into its base as the base is at the time of the run. That one commit is tested, and a
+commit before the last one need not pass. On a push to `main`, the commit pushed is tested. A branch
+that conflicts with its base has no merge commit, so it gets no run at all and no `ci` check. Rebase
+it instead of waiting: kiro-remote wakes the session about the conflict
+([what wakes a session](github.md#what-wakes-a-session)).
+
+**`ci` is required.** The ruleset `main` on the default branch requires the check `ci` from GitHub
+Actions to merge, blocks force pushes and deletions, has no bypass, and does not require a branch to
+be up to date with `main`. A pull request that was last pushed before the workflow came to `main`
+has no `ci` run, so it shows `ci` as expected and cannot be merged until its next push starts one.
+
+`KIRO_REMOTE_REQUIRE_SUITES` is the one switch. It holds the kinds of suite that must run, `browser`,
+`emulator` or both, separated by a comma. It is read where the suites decide to skip:
+`whyNotHere()` in `packages/mcp/test/browser/basic-host.ts` (basic-host, Chromium, free ports) and
+`emulatorEnabled()` (`KIRO_REMOTE_EMULATOR_TEST=1`), both from `packages/core/src/testing/suites.ts`.
+Where a kind is required and cannot run, the test file throws as it loads, and the job is red. With
+the emulator required and running, a missing emulator fails the first call a test makes to it.
+Unset, as on your machine, the suites are skipped and say why.
+
+Job `emulator suites` installs one pinned version of the emulator, `EMULATOR_VERSION` in `ci.yml`,
+from its versioned package URL, and checks the file against `EMULATOR_SHA256` before it installs it.
+It starts the emulator on `127.0.0.1:9297` with telemetry off, and points the tests at it with the
+variables of the section below. The job holds no AWS credentials: the emulator's own
+`emulator_credentials` are the only keys the tests see.
+
+AWS [recommends the latest version](https://docs.aws.amazon.com/emulator/latest/userguide/versioning.html),
+and describes installing a given one so that results change only when you upgrade. Since `ci` is
+required to merge, a new release must not be able to stop every merge, so the version is pinned. To
+move the pin, in a pull request of its own:
+
+1. Find the version in `https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/versions.json`.
+   It is listed with a fourth part (`1.0.1418.1`), and the package's name has three
+   (`aws-emulator_1.0.1418-1_amd64.deb`).
+2. Download that package and its `.sig`, and verify the signature as
+   [Getting started on Linux](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-linux.html#getting-started-linux-verify) shows.
+3. Set `EMULATOR_VERSION` to the version and `EMULATOR_SHA256` to the output of `sha256sum` on the
+   package you verified.
+4. A green `ci` on that pull request is the test of the new version. If a suite fails, read the
+   release notes: the emulator may now be closer to AWS, or it may have a bug to report.
+
 ## A single package
 
 Use the workspace filter to run just one package's tests:
@@ -57,7 +119,7 @@ single-use transaction, driven through a whole sign-in with a cookie: authorize,
 callback, Connect and the second callback; the same callback replayed and made twice at once, the
 one-time code, `ConsistentRead`, the registered-client `ttl` and its renewal) against the [AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/),
 which implements the real DynamoDB conditional-write and `ReturnValues` behavior
-that the in-memory fakes only imitate. It is skipped by default. To run it, start
+that the in-memory fakes only imitate. It is skipped by default on your machine, and run by CI. To run it, start
 the emulator, load its connection variables (see the user guide), and set
 `KIRO_REMOTE_EMULATOR_TEST=1`:
 
@@ -740,7 +802,7 @@ away. The fixture's list answers as the table's index does: newest write first, 
 is a place in that order. It reads in real time and takes about three minutes.
 
 It needs a built basic-host and a Chromium for Playwright. Without them the test is skipped
-and says why, so `pnpm check` does not need a browser. To run it:
+and says why, so `pnpm check` does not need a browser; CI runs it and fails when it cannot. To run it:
 
 ```bash
 mise exec -- packages/mcp/scripts/prepare-basic-host.sh          # once: builds packages/mcp/basic-host (git, npm, network)

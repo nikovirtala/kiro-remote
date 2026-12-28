@@ -4,6 +4,12 @@ A proposed decision is accepted by a person, on the pull request's own branch an
 
 Issues in this repository are tracked with issues: if your agent doesn't load skills, read .kiro/skills/issues/SKILL.md before starting, continuing or finishing work, and follow it.
 
+## A pull request is done when `ci` is green
+
+GitHub tests every pull request on its own ([`ci.yml`](.github/workflows/ci.yml); [what runs where](docs/testing.md#what-runs-where)): lint, build, verify, every unit test, the browser tests and the emulator suites. A pull request is done when its `ci` check is green **on its last commit**, and the ruleset `main` requires `ci` to merge into `main`. After a push, wait for the checks (`gh run list --branch <branch>`, `gh run watch <id>`), read a failure with `gh run view <id> --log-failed`, repair it and push again. You need not run the browser and emulator suites on your own machine first; run the unit tests and `pnpm check` for a quick answer. Never make a failing check pass by retrying a test or skipping it: a flaky test is a race to repair, and a fault of the product is an issue.
+
+There is one way out for a known fault of the product. When an open issue already names the failing test, you may run the failed jobs again once (`gh run rerun <id> --failed`), and you name that issue in the pull request. If the test fails again, or no open issue names it, the pull request is not done, and you say so in it. A branch that conflicts with its base gets no run at all ([what is tested](docs/testing.md#what-runs-where)), so rebase it at once instead of waiting for `ci`.
+
 ## Generic skills
 
 These skills are read where they live, in [nikovirtala/skills](https://github.com/nikovirtala/skills), not copied here. Read the skill's `SKILL.md` before the work it covers, and follow it.

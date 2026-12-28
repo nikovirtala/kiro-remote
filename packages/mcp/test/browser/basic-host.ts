@@ -12,6 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { browserReason } from "@nikovirtala/kiro-remote-core/suites";
 import { chromium, type FrameLocator, type Page } from "playwright";
 
 export const HOST_PORT = 18080;
@@ -42,8 +43,15 @@ export function browserAvailable(): boolean {
   }
 }
 
-/** Why the browser test cannot run here, or undefined when it can. */
+/**
+ * Why the browser test cannot run here, or undefined when it can. Where the browser suites are
+ * required (KIRO_REMOTE_REQUIRE_SUITES=browser, set by CI), a reason throws and the file fails.
+ */
 export async function whyNotHere(): Promise<string | undefined> {
+  return browserReason(await whyNotHereIgnoringCi());
+}
+
+async function whyNotHereIgnoringCi(): Promise<string | undefined> {
   if (basicHostDir() === undefined) {
     return "basic-host is not built (packages/mcp/scripts/prepare-basic-host.sh)";
   }
@@ -135,19 +143,25 @@ export async function open(
  * the frame is shorter than the card, Playwright scrolls the card's document to reach an element,
  * and the scroll snaps back when the frame has grown, so that a click can land on what was there
  * before. A person sees the card grow; a test waits for it.
+ *
+ * basic-host's own page also moves the frame: what it shows above the frame changes its height
+ * (40 pixels, seen on CI), so a point measured before that is no longer on the same element. The
+ * frame's place on the page must stay still too.
  */
 export async function settled(page: Page, view: FrameLocator): Promise<void> {
   const frame = page.locator("iframe").first();
-  let last = -1;
+  let last = "";
   for (let i = 0; i < 100; i++) {
-    const outer = Math.round((await frame.boundingBox())?.height ?? 0);
+    const box = await frame.boundingBox();
+    const outer = Math.round(box?.height ?? 0);
     const [inner, scrolled] = await view
       .locator("body")
       .evaluate(() => [document.documentElement.scrollHeight, scrollY]);
-    if (outer === last && Math.abs(outer - (inner ?? 0)) < 60 && scrolled === 0) {
+    const place = `${outer}:${Math.round(box?.y ?? 0)}:${await page.evaluate(() => Math.round(scrollY))}`;
+    if (place === last && Math.abs(outer - (inner ?? 0)) < 60 && scrolled === 0) {
       return;
     }
-    last = outer;
+    last = place;
     await new Promise((r) => setTimeout(r, 150));
   }
   throw new Error("basic-host's frame did not settle");

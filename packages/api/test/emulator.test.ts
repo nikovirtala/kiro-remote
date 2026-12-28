@@ -35,9 +35,10 @@ import {
   sha256Hex,
 } from "@nikovirtala/kiro-remote-auth";
 import { Repository } from "@nikovirtala/kiro-remote-core";
+import { emulatorEnabled } from "@nikovirtala/kiro-remote-core/suites";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-const ENABLED = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const ENABLED = emulatorEnabled();
 const T0 = 1_700_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
 

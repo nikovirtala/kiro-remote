@@ -21,6 +21,7 @@ import {
 } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand, PutCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
 import { IDEMPOTENCY_RESERVATION_MS, Repository, sessionPk } from "@nikovirtala/kiro-remote-core";
+import { emulatorEnabled } from "@nikovirtala/kiro-remote-core/suites";
 import { sessionItem } from "@nikovirtala/kiro-remote-core/testing";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { HttpResponse } from "../src/http.ts";
@@ -28,7 +29,7 @@ import { fingerprintRequest } from "../src/idempotency.ts";
 import { route } from "../src/router.ts";
 import { authHeader, buildHarness, mintToken } from "./helpers.ts";
 
-const ENABLED = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const ENABLED = emulatorEnabled();
 const T0 = 1_700_000_000_000;
 let clock = T0;
 const SUB = "user-1";

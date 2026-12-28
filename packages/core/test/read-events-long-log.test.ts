@@ -33,8 +33,9 @@ import {
   sessionPk,
 } from "../src/index.ts";
 import { MemoryDdb, MemoryS3, sessionItem } from "../src/testing/memory-ddb.ts";
+import { emulatorEnabled } from "../src/testing/suites.ts";
 
-const EMULATOR = process.env.KIRO_REMOTE_EMULATOR_TEST === "1";
+const EMULATOR = emulatorEnabled();
 const OWNER: Principal = { sub: "u1", clientId: "c", scopes: ["sessions:read"] };
 const NOW = Date.parse("2026-11-26T12:00:00.000Z");
 const ENDS = ["turn.completed", "turn.failed"];
