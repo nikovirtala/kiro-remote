@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ95R3PRTN2DWPXVYA6RS3C
+subject: bwxxm5dg
+type: commented
+at: 2026-12-28T21:33:46Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "Task 3.3 note on 320 pixels with text at 200%: Keep it wraps below Delete now. Left as it is. Delete now takes only a press that began on it after the card held still for 700 ms, and Keep it only closes the box, so neither order lets a tap land on a delete. With Delete now first, the order is the same as at every width where both fit on one line."
