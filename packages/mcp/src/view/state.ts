@@ -72,6 +72,14 @@ export interface ViewState {
   recordWanted: boolean;
   /** Read the record at once, whatever came before. */
   recordNow: boolean;
+  /** How many times something has asked for a read of the record (a call, Refresh, back on screen). */
+  recordAsk: number;
+  /**
+   * What `recordAsk` was when the record read that is out began, or null when none is out. An
+   * answer or a failure of a read that began before the last request does not clear the request:
+   * that read cannot show what the request is about.
+   */
+  recordReadAsk: number | null;
   /** The least time between two reads of the record. Longer after one failed. */
   recordGap: number;
   lastActivityEndAt: number | null;
@@ -143,6 +151,8 @@ export function opened(
     readNow: true,
     recordWanted: true,
     recordNow: true,
+    recordAsk: 0,
+    recordReadAsk: null,
     recordGap: 3_000,
     lastActivityEndAt: null,
     lastRecordAt: null,
@@ -173,8 +183,12 @@ export function titled(s: ViewState, title: string | null): ViewState {
 export function started(s: ViewState, kind: ReadKind, now: number | null = null): ViewState {
   return kind === "activity"
     ? { ...s, reading: kind, readNow: false, readSince: now }
-    : { ...s, reading: kind, recordNow: false, readSince: now };
+    : { ...s, reading: kind, recordNow: false, recordReadAsk: s.recordAsk, readSince: now };
 }
+
+/** Whether something asked for the record after the read that is out began. */
+const askedSince = (s: ViewState): boolean =>
+  s.recordReadAsk !== null && s.recordAsk > s.recordReadAsk;
 
 /** The ids of the turns the view shows as running: it asks for them again at each read. */
 export function runningIds(s: ViewState): string[] {
@@ -339,14 +353,18 @@ export function answered(s: ViewState, a: ViewActivity, now: number): ViewState 
 
 /** The record of the session arrived, or the server said there is none (a deleted session's). */
 export function recorded(s: ViewState, record: SessionRecord | null, now: number): ViewState {
+  // A read that began before the last request cannot show what the request is about: the request
+  // stays, and the record is read again at once.
+  const again = askedSince(s);
   return {
     ...s,
     reading: null,
     readSince: null,
+    recordReadAsk: null,
     record: record ?? s.record,
     lastRecordAt: now,
-    recordWanted: false,
-    recordNow: false,
+    recordWanted: again,
+    recordNow: again,
     recordGap: 3_000,
   };
 }
@@ -362,14 +380,17 @@ export function failed(
   if (kind === "record") {
     // The record does not stop anything. A deleted session answers "not found" here, and the
     // activity says so itself. A failure otherwise is tried again at the slow pace.
+    // A request made since the failed read began is not made late by the failure: it is read at once.
+    const again = !notFound && askedSince(s);
     return {
       ...s,
       reading: null,
       readSince: null,
+      recordReadAsk: null,
       lastRecordAt: now,
       recordWanted: !notFound,
-      recordNow: false,
-      recordGap: notFound ? 3_000 : 30_000,
+      recordNow: again,
+      recordGap: notFound ? 3_000 : again ? 3_000 : 30_000,
     };
   }
   return {
@@ -398,6 +419,7 @@ export function screen(s: ViewState, onScreen: boolean, now: number): ViewState 
     onScreen,
     readNow: true,
     recordNow: true,
+    recordAsk: s.recordAsk + 1,
     recordWanted: true,
     lastTouchAt: now,
   };
@@ -419,6 +441,7 @@ export function acted(s: ViewState, now: number): ViewState {
     ...s,
     readNow: true,
     recordNow: true,
+    recordAsk: s.recordAsk + 1,
     recordWanted: true,
     failures: 0,
     error: null,
@@ -432,6 +455,7 @@ export function refreshed(s: ViewState, now: number): ViewState {
     ...s,
     readNow: true,
     recordNow: true,
+    recordAsk: s.recordAsk + 1,
     recordWanted: true,
     failures: 0,
     error: null,
