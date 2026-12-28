@@ -1659,9 +1659,17 @@ export class Repository {
 
   /* ------------------------------ PR links ------------------------------- */
 
-  async getPrLink(key: string): Promise<PrLinkItem | null> {
+  /**
+   * A PR's link row. Eventually consistent unless `consistent` is set, which costs twice the read
+   * units: a caller whose answer a person reads right after a link or an unlink asks for it.
+   */
+  async getPrLink(key: string, opts: { consistent?: boolean } = {}): Promise<PrLinkItem | null> {
     const res = await this.ddb.send(
-      new GetCommand({ TableName: this.table, Key: { PK: ghPrPk(key), SK: GH_LINK_SK } }),
+      new GetCommand({
+        TableName: this.table,
+        Key: { PK: ghPrPk(key), SK: GH_LINK_SK },
+        ...(opts.consistent ? { ConsistentRead: true } : {}),
+      }),
     );
     return (res.Item as PrLinkItem | undefined) ?? null;
   }
@@ -1750,17 +1758,23 @@ export class Repository {
     }
   }
 
-  /** A session's linked PRs, with the PR-side state, oldest first. */
-  async queryLinks(sessionId: string): Promise<PrLinkItem[]> {
+  /**
+   * A session's linked PRs, with the PR-side state, oldest first. With `consistent` both reads, the
+   * Query of the session's reverse rows and the Get of each PR row, are strongly consistent (a
+   * second read unit each, where an eventually consistent one costs half), so that a link or an
+   * unlink that was answered is seen. The callers that act on the links themselves leave it out.
+   */
+  async queryLinks(sessionId: string, opts: { consistent?: boolean } = {}): Promise<PrLinkItem[]> {
     const res = await this.ddb.send(
       new QueryCommand({
         TableName: this.table,
         KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
         ExpressionAttributeValues: { ":pk": sessionPk(sessionId), ":p": SESSION_LINK_PREFIX },
+        ...(opts.consistent ? { ConsistentRead: true } : {}),
       }),
     );
     const reverse = (res.Items as SessionLinkItem[] | undefined) ?? [];
-    const links = await Promise.all(reverse.map((r) => this.getPrLink(r.pr)));
+    const links = await Promise.all(reverse.map((r) => this.getPrLink(r.pr, opts)));
     return links.filter((l): l is PrLinkItem => l !== null && l.sessionId === sessionId);
   }
 

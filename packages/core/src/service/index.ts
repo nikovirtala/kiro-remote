@@ -861,7 +861,8 @@ export async function getSession(
   authorize(principal, "read");
   const session = await loadOwned(deps, principal, sessionId);
   const [links, waits, queue] = await Promise.all([
-    deps.repo.queryLinks(sessionId),
+    // The record is what a client reads to see the effect of its own link or unlink.
+    deps.repo.queryLinks(sessionId, { consistent: true }),
     deps.repo.queryWaits(sessionId),
     deps.repo.listQueuedPrompts(sessionId),
   ]);
