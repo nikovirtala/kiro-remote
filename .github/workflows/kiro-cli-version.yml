@@ -1,0 +1,73 @@
+name: kiro-cli version
+
+# Moves packages/bridge/kiro-cli.version to the latest stable kiro-cli, without anybody doing it:
+# once a day it looks, and when Kiro serves a newer version it opens a pull request that changes
+# that one line and turns on GitHub's auto-merge (a major version waits for a person). `ci` builds
+# the image and starts the engine; green merges and the pipeline deploys, red leaves the pull
+# request open. The decision is the ADR "Move the kiro-cli version with a scheduled workflow ...";
+# the settings it needs and how to replace the token: docs/pipeline.md#the-kiro-cli-version.
+#
+# Why a token of its own: checks of a pull request that GITHUB_TOKEN opens wait for a person's
+# approval, and checks of a workflow_dispatch run do not satisfy a ruleset's required check.
+# https://docs.github.com/en/actions/concepts/security/github_token
+on:
+  schedule:
+    # Not on the hour: GitHub delays and drops scheduled runs at the start of an hour.
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+# The repository is public: the token of the run only reads. The pull request is opened with the
+# secret below, which only job `upgrade` has, and ci.yml has no secret.
+permissions:
+  contents: read
+
+# Two runs never work at the same time, and a run that has started is not cancelled half way.
+concurrency:
+  group: kiro-cli-version
+  cancel-in-progress: false
+
+jobs:
+  # Is there a newer version, and is its package served? No secret: the manifest is public.
+  check:
+    name: is there a newer kiro-cli?
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      outcome: ${{ steps.latest.outputs.outcome }}
+      latest: ${{ steps.latest.outputs.latest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: latest
+        run: node scripts/kiro-cli-latest.mjs
+
+  # The only job with the secret, and the only job of the environment that only main may use. It
+  # reads with the token on every run, so that an expired token is seen before the day it is
+  # needed, and opens or moves the pull request when `check` found a newer version.
+  upgrade:
+    name: open the pull request
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: kiro-cli-version
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request script needs the history of main and of the branch.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the token works
+        env:
+          GH_TOKEN: ${{ secrets.KIRO_CLI_VERSION_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/kiro-cli-token-check.mjs
+      - name: Open, move or leave the pull request
+        if: ${{ contains(fromJSON('["minor", "patch", "major"]'), needs.check.outputs.outcome) }}
+        env:
+          GH_TOKEN: ${{ secrets.KIRO_CLI_VERSION_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          KIRO_CLI_NEW: ${{ needs.check.outputs.latest }}
+          KIRO_CLI_OUTCOME: ${{ needs.check.outputs.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/kiro-cli-pr.mjs
