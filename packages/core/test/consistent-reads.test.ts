@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  getSession,
   getWaitState,
   type InboxItem,
   inboxSk,
@@ -150,5 +151,79 @@ describe("what a task follows, read just after it changed", () => {
     expect(await repo.finishTurn("S1", "T1", { status: "failed", stopReason: "x" })).toBe(
       "already_ended",
     );
+  });
+});
+
+describe("the links of a session record, read just after a link or an unlink", () => {
+  const link = (repo: Repository, number: number) =>
+    repo.createLink({
+      repo: "octo/repo",
+      number,
+      sessionId: "S1",
+      linkedBy: "manual",
+      prState: "open",
+      headSha: null,
+    });
+
+  it("a link that was answered a moment ago is in the record", async () => {
+    const { ddb, repo, deps } = setup();
+    ddb.freeze();
+    await link(repo, 7);
+
+    const view = await getSession(deps, OWNER, "S1");
+
+    expect(view.links.map((l) => l.pr)).toEqual(["octo/repo#7"]);
+  });
+
+  it("an unlink that was answered a moment ago is not in the record", async () => {
+    const { ddb, repo, deps } = setup();
+    await link(repo, 7);
+    await link(repo, 8);
+    ddb.freeze();
+    await repo.deleteLink("octo/repo#7", "S1");
+
+    const view = await getSession(deps, OWNER, "S1");
+
+    expect(view.links.map((l) => l.pr)).toEqual(["octo/repo#8"]);
+  });
+
+  it("asks for ConsistentRead on the Query of the session's rows and on the Get of each PR row, and only there", async () => {
+    const { ddb, repo, deps } = setup();
+    await link(repo, 7);
+    const sent: Array<{ name: string; consistent: unknown; pk: unknown }> = [];
+    const send = ddb.send.bind(ddb);
+    ddb.send = (async (cmd: { constructor: { name: string }; input: Record<string, unknown> }) => {
+      sent.push({
+        name: cmd.constructor.name,
+        consistent: cmd.input.ConsistentRead,
+        pk: (cmd.input.Key as { PK?: string } | undefined)?.PK ?? null,
+      });
+      return send(cmd as never);
+    }) as never;
+
+    await getSession(deps, OWNER, "S1");
+
+    const gets = sent.filter((c) => c.name === "GetCommand" && String(c.pk).startsWith("GHPR#"));
+    expect(gets).toHaveLength(1);
+    expect(gets[0]?.consistent).toBe(true);
+    const reads = sent.filter((c) => c.name === "QueryCommand" || c.name === "GetCommand");
+    expect(reads.every((c) => c.consistent === true)).toBe(true);
+  });
+
+  it("the other callers of the links keep the cheaper read", async () => {
+    const { ddb, repo } = setup();
+    await link(repo, 7);
+    ddb.freeze();
+    const flags: unknown[] = [];
+    const send = ddb.send.bind(ddb);
+    ddb.send = (async (cmd: { constructor: { name: string }; input: Record<string, unknown> }) => {
+      flags.push(cmd.input.ConsistentRead);
+      return send(cmd as never);
+    }) as never;
+
+    await repo.queryLinks("S1");
+    await repo.getPrLink("octo/repo#7");
+
+    expect(flags).toEqual([undefined, undefined, undefined]);
   });
 });
