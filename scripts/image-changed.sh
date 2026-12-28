@@ -10,7 +10,10 @@
 # list against it), the version file among them, minus test files, which the image does not
 # run, plus the files that build and run the engine smoke.
 #
-#   git diff --name-only HEAD^1 HEAD | ./scripts/image-changed.sh
+# List the names with --no-renames: git prints only the new name of a renamed file, so a file
+# moved out of an input path would not be seen.
+#
+#   git diff --name-only --no-renames HEAD^1 HEAD | ./scripts/image-changed.sh
 set -euo pipefail
 
 inputs=(

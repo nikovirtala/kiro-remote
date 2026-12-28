@@ -4,8 +4,9 @@
  * and red when it failed or was needed and didn't run (scripts/ci-verdict.sh).
  */
 
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -129,7 +130,7 @@ describe("the workflow", () => {
   it("decides what changed on a pull request from the merge commit, and runs everything on a push", () => {
     const changes = job("changes");
     expect(changes).toContain("fetch-depth: 2");
-    expect(changes).toContain("git diff --name-only HEAD^1 HEAD");
+    expect(changes).toContain("git diff --name-only --no-renames HEAD^1 HEAD");
     expect(changes).toContain("scripts/image-changed.sh");
     expect(changes).toMatch(/else\n\s+image=true/);
     // A failing git diff must fail the job, not read as "nothing changed".
@@ -163,6 +164,7 @@ describe("what goes into the image", () => {
       "tsconfig.base.json",
       "scripts/engine-smoke.sh",
       ".github/workflows/ci.yml",
+      ".dockerignore",
     ]) {
       expect(changed("docs/README.md", file), file).toBe(true);
     }
@@ -183,6 +185,45 @@ describe("what goes into the image", () => {
       ),
     ).toBe(false);
     expect(changed()).toBe(false);
+  });
+
+  it("sees a file renamed out of an input path, when the names are listed as the workflow lists them", () => {
+    const repo = mkdtempSync(join(tmpdir(), "image-changed-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], {
+        cwd: repo,
+        encoding: "utf8",
+      });
+    try {
+      git("init", "-q", "-b", "main");
+      mkdirSync(join(repo, "packages/bridge/src"), { recursive: true });
+      mkdirSync(join(repo, "docs"));
+      const body = `${"export const engine = 1;\n".repeat(40)}`;
+      writeFileSync(join(repo, "packages/bridge/src/engine.ts"), body);
+      git("add", "-A");
+      git("commit", "-q", "-m", "base");
+      git("mv", "packages/bridge/src/engine.ts", "docs/engine.md");
+      git("commit", "-q", "-m", "move it out of the image");
+      const run = (flag: string[]) =>
+        spawnSync(
+          "bash",
+          [
+            "-c",
+            `git diff --name-only ${flag.join(" ")} HEAD^1 HEAD | ${join(root, "scripts/image-changed.sh")}`,
+          ],
+          {
+            cwd: repo,
+            encoding: "utf8",
+          },
+        ).stdout.trim();
+      // The wrong way: git prints only the new name, and the image is thought unchanged.
+      expect(git("diff", "--name-only", "HEAD^1", "HEAD").trim()).toBe("docs/engine.md");
+      expect(run([])).toBe("false");
+      // What the workflow runs: both names, so the removal from the image is seen.
+      expect(run(["--no-renames"])).toBe("true");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it("covers every path the Dockerfile copies from the build context", () => {

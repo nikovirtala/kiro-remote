@@ -219,7 +219,8 @@ jobs:
   # from Kiro's servers, so it runs only when the image's inputs changed (scripts/image-changed.sh,
   # checked against the Dockerfile by packages/core/test/ci-engine.test.ts), and on every push to
   # main. On a pull request the checkout is the merge commit, whose first parent is the base, so
-  # this lists what the pull request changes.
+  # this lists what the pull request changes. --no-renames: git would print only the new name of a
+  # renamed file, and a file renamed out of an input path is a change of that path.
   changes:
     name: what changed
     runs-on: ubuntu-latest
@@ -237,7 +238,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT" = pull_request ]; then
-            git diff --name-only HEAD^1 HEAD | tee "$RUNNER_TEMP/changed.txt"
+            git diff --name-only --no-renames HEAD^1 HEAD | tee "$RUNNER_TEMP/changed.txt"
             image="$(scripts/image-changed.sh < "$RUNNER_TEMP/changed.txt")"
           else
             image=true

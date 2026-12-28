@@ -143,7 +143,8 @@ set -a
 set +a
 
 # KIRO_CLI_VERSION is not a deploy setting any more (packages/bridge/kiro-cli.version): note a
-# leftover one, and keep it from reaching the CDK app's environment.
+# leftover one, and keep it from reaching the CDK app's environment. The line itself stays in
+# deploy.env for now (docs/pipeline.md#the-kiro-cli-version).
 LEFTOVER_KIRO_CLI_VERSION="${KIRO_CLI_VERSION:-}"
 unset KIRO_CLI_VERSION
 
@@ -184,11 +185,12 @@ fi
 
 # The kiro-cli version baked into the bridge image is the one line of
 # packages/bridge/kiro-cli.version, read here only to show it in the plan: the CDK app reads the same
-# file. A KIRO_CLI_VERSION in deploy.env or in the environment is a leftover setting and has no effect.
+# file. A KIRO_CLI_VERSION in deploy.env or in the environment does not change the build, and the
+# line stays in deploy.env until docs/pipeline.md#the-kiro-cli-version says it can go.
 KIRO_CLI_VERSION_SOURCE="packages/bridge/kiro-cli.version"
 KIRO_CLI_VERSION="$("$SCRIPT_DIR/kiro-cli-version.sh")" || exit 1
 if [ -n "${LEFTOVER_KIRO_CLI_VERSION:-}" ]; then
-  printf 'WARNING: KIRO_CLI_VERSION=%s in %s or the environment is obsolete and ignored (the image is built from kiro-cli %s, the version in %s); remove the line.\n' \
+  printf 'WARNING: KIRO_CLI_VERSION=%s (from %s or the environment) does not change the build: the image is built from kiro-cli %s, the version in %s. Keep the line in deploy.env until docs/pipeline.md#the-kiro-cli-version says it can go: ./scripts/pipeline.sh settings deletes the SSM parameter when the line is gone, and a rollback to an older commit needs that parameter.\n' \
     "$LEFTOVER_KIRO_CLI_VERSION" "$CONFIG_FILE" "$KIRO_CLI_VERSION" "$KIRO_CLI_VERSION_SOURCE" >&2
 fi
 if [ -n "$DNS_ZONE_NAME" ] && [ -n "$CUSTOM_DOMAIN_NAME" ] && [ -z "$HOSTED_ZONE_ID" ]; then

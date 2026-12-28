@@ -95,9 +95,10 @@ deploy context from `-c key=value` flags. Three keys are required:
 >   Docker** (esbuild is a workspace dev dependency).
 >
 > An empty, missing or malformed file fails the synth with a message that names
-> the file. Neither `-c kiroCliVersion` nor a `KIRO_CLI_VERSION` variable has
-> any effect: the app prints `ignoring ...` when one is set, and builds from the
-> file. (The deploy pipeline still passes the old `KIRO_CLI_VERSION` setting
+> the file. Neither `-c kiroCliVersion` nor a `KIRO_CLI_VERSION` variable
+> changes the build: the app prints `ignoring ...` when one is set, and builds
+> from the file. Keep an existing `KIRO_CLI_VERSION` line in `deploy.env` until
+> [the runbook](pipeline.md#the-kiro-cli-version) says it can go. (The deploy pipeline still passes the old `KIRO_CLI_VERSION` setting
 > from SSM for a while, see [the pipeline's runbook](pipeline.md#the-kiro-cli-version).)
 > The `KiroRemote` construct itself still falls back to a placeholder bridge
 > image and an inline placeholder API Lambda when no real assets are passed;
@@ -1146,7 +1147,8 @@ Before building anything the script:
   unless you pass `--first-deploy` for a brand-new environment;
 - refuses an empty, missing or malformed `packages/bridge/kiro-cli.version`
   (which it prints in its plan; a `KIRO_CLI_VERSION` line in `deploy.env` is
-  reported as obsolete and ignored), and `DNS_ZONE_NAME` without
+  reported as not changing the build, and is kept for now: see
+  [the runbook](pipeline.md#the-kiro-cli-version)), and `DNS_ZONE_NAME` without
   `HOSTED_ZONE_ID`.
 
 It then runs `pnpm install --frozen-lockfile` (skip with `--skip-install`) and
