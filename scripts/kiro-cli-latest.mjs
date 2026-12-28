@@ -101,7 +101,11 @@ function ours() {
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
   } catch (error) {
-    throw new Failure(String(error.stderr || error.message).trim());
+    throw new Failure(
+      String(error.stderr || error.message)
+        .trim()
+        .replace(/^ERROR: /, ""),
+    );
   }
 }
 
