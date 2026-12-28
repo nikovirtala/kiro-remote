@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAY04A4AM07HAF92PN4B8ZG8
+subject: zxknrn7e
+type: closed
+at: 2026-12-28T09:36:27Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "The activity read (core readActivity, openapi, kiro_view_activity) carries session.deletedReason for a deleted session, and only then. The card (view/render.ts noticeFor) says 'This session was deleted here, but Kiro never confirmed it. It may still exist in Kiro Web.' for unconfirmed, and keeps 'This session was deleted.' for external, a plain delete and a server without the field. Tests: core/test/activity.test.ts, mcp/test/delete-accepted.test.ts (decoder and words, with an older server and an unknown reason) and test/browser/delete.test.ts (the card in basic-host). Screenshots unconfirmed-390-light and unconfirmed-900-light looked at: the text wraps inside its box at 390 and stands on one line at 900, nothing clipped."
+data:
+  resolution: done

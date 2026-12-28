@@ -177,7 +177,8 @@ not reported: the delete is accepted, and the bridge fails what is still open.
   each session of `GET /v1/sessions` and `GET /v1/sessions/{id}/events`. The field is left out
   otherwise, as `deletedReason` is, and for a `deleted` session. `status` goes on saying what the
   session does. `GET /v1/sessions/{id}/activity` has had the field from the start, always there:
-  `true` while the session is being deleted, `false` otherwise.
+  `true` while the session is being deleted, `false` otherwise. For a `deleted` session it also
+  carries `deletedReason` (`external` or `unconfirmed`), when the session has one.
 - **An events poll that was waiting** when the delete was accepted answers at once, with what it had
   (`events: []` and `nextCursor` as sent when nothing was new) and `deleting: true`: the mark moves
   neither the session's version nor its event log. A poll that starts after it waits as usual.

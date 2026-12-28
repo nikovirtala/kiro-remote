@@ -735,7 +735,9 @@ whether it is being deleted, the `rows` (steps and texts) after the cursor, the 
 started them and what they were asked, the prompts in the `queue`, a `nextCursor`, `more` and
 `earlier`. One answer covers at most 200 events, 50 turns and 120,000 characters, counted as it is
 sent. A session that is not yours and one that does not exist are both `session not found: <id>`,
-for both tools. The owner of a deleted session is told that it is `deleted`.
+for both tools. The owner of a deleted session is told that it is `deleted`, with its `deletedReason`
+when it has one. For `unconfirmed` the card says that the session may still exist in Kiro Web; a
+server from before the field has none, and the card says only that the session was deleted.
 
 The page is read at `ui://kiro-remote/sessions.html` with `resources/read` and is **not** in
 `resources/list`. Only `kiro_show_sessions` names it. The same address always serves the current page.

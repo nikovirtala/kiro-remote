@@ -49,7 +49,11 @@ export interface ViewState {
   /** The title shown for a deleted session, kept from the record or the opening call. */
   deletedTitle: string | null;
   /** What the last answer of `kiro_view_activity` said about the session itself. */
-  session: { status: SessionStatus; deleting: boolean } | null;
+  session: {
+    status: SessionStatus;
+    deleting: boolean;
+    deletedReason?: "external" | "unconfirmed";
+  } | null;
   rows: Row[];
   turns: Turn[];
   queue: { items: Queued[]; omitted: number };

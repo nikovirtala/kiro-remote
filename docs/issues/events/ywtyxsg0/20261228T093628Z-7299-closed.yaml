@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAY04B1PPJBB8SE356DZ7299
+subject: ywtyxsg0
+type: closed
+at: 2026-12-28T09:36:28Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "Gate 1 met on the deployed stack (read from AWS, 2026-12-27, revision cabde83): a session launched 12:11:13.8 UTC, deleteRequestedAt 12:11:29.479 (15.6 s into its first turn); the consumer logged worker_stopped_for_delete_mark at 12:11:29.9; the turn record is failed with stopReason session_deleted, endedAt 12:11:36.44, 7.0 s after the mark; the event log ends in turn.failed and holds no turn.completed; the session is deleted; metric TimeToDeleted for that hour has two samples of 5.7 and 6.9 s. deleting: true in the next read is not in logs: it is covered by the tests and by the earlier comment on 34n25jpp. Open children of this phase (72, 73, 74, 75, 81, 82) are follow-ups, not part of its Done when."
+data:
+  resolution: done

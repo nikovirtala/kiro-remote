@@ -493,10 +493,16 @@ function drawOrphans(doc: Document, section: HTMLElement, rows: Row[]): void {
   drawRow(doc, list, rows);
 }
 
+/** A deleted session whose delete Kiro never confirmed (`deletedReason: "unconfirmed"`). */
+export const DELETED_UNCONFIRMED =
+  "This session was deleted here, but Kiro never confirmed it. It may still exist in Kiro Web.";
+
 /** The words that say why nothing is being read, or that a read failed. Empty when all is well. */
 export function noticeFor(s: ViewState, stop: StopReason | undefined): string {
   if (s.session?.status === "deleted") {
-    return "This session was deleted.";
+    return s.session.deletedReason === "unconfirmed"
+      ? DELETED_UNCONFIRMED
+      : "This session was deleted.";
   }
   if (s.notFound) {
     return "This session cannot be found. It may have been deleted, or it belongs to another account.";

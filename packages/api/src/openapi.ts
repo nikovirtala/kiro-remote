@@ -100,7 +100,11 @@ const ACTIVITY_SCHEMA = {
   properties: {
     session: {
       type: "object",
-      properties: { status: { type: "string" }, deleting: { type: "boolean" } },
+      properties: {
+        status: { type: "string" },
+        deleting: { type: "boolean" },
+        deletedReason: { type: "string", enum: ["external", "unconfirmed"] },
+      },
       required: ["status", "deleting"],
     },
     rows: {

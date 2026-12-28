@@ -880,6 +880,35 @@ describe.skipIf(reason !== undefined)("a session that is gone shows no click of 
     await pw(view.locator("#del")).toBeHidden();
   }, 60_000);
 
+  it("says that a delete Kiro never confirmed may still exist in Kiro Web, and keeps its words for the others (zxknrn7e)", async () => {
+    session("unconfirmed");
+    const { view } = await card("unconfirmed");
+    server.world.remove("unconfirmed", "unconfirmed");
+    await view.locator("#refresh").click();
+    await pw(view.locator("#notice")).toHaveText(
+      "This session was deleted here, but Kiro never confirmed it. It may still exist in Kiro Web.",
+      { timeout: 20_000 },
+    );
+    await pw(view.locator("#del")).toBeHidden();
+
+    session("external");
+    const other = await card("external");
+    server.world.remove("external", "external");
+    await other.view.locator("#refresh").click();
+    await pw(other.view.locator("#notice")).toHaveText("This session was deleted.", {
+      timeout: 20_000,
+    });
+
+    // A plain delete: the words of today (an older server without the field is in delete-accepted.test.ts).
+    session("older");
+    const older = await card("older");
+    server.world.remove("older");
+    await older.view.locator("#refresh").click();
+    await pw(older.view.locator("#notice")).toHaveText("This session was deleted.", {
+      timeout: 20_000,
+    });
+  }, 90_000);
+
   it("drops a refusal when the session is then deleted elsewhere", async () => {
     session("refused-then-gone");
     const { view } = await card("refused-then-gone");
@@ -992,6 +1021,15 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
         await pw(view.locator("#status")).toHaveText("Being deleted", { timeout: 10_000 });
         server.world.remove(id);
         await pw(view.locator("#status")).toHaveText("Deleted", { timeout: 20_000 });
+      },
+    },
+    {
+      name: "unconfirmed",
+      make: (id) => session(id, everything),
+      run: async (id, view) => {
+        server.world.remove(id, "unconfirmed");
+        await pw(view.locator("#status")).toHaveText("Deleted", { timeout: 20_000 });
+        await pw(view.locator("#notice")).toContainText("may still exist in Kiro Web");
       },
     },
   ];

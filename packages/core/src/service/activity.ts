@@ -95,9 +95,15 @@ export interface ViewActivity {
   /**
    * `deleting` is always there, `false` unless the session is being deleted (the mark is on it and
    * it is not `deleted`): the field the view has read from the start. The session answers of the
-   * other reads leave it out instead of saying `false`.
+   * other reads leave it out instead of saying `false`. `deletedReason` is there for a `deleted`
+   * session that was not a plain delete, as in the other reads: `unconfirmed` is the one the card
+   * says something about.
    */
-  session: { status: SessionStatus; deleting: boolean };
+  session: {
+    status: SessionStatus;
+    deleting: boolean;
+    deletedReason?: "external" | "unconfirmed";
+  };
   rows: Array<ViewStep | ViewSaid>;
   turns: ViewTurn[];
   queue: { items: ViewQueued[]; omitted: number };
@@ -505,7 +511,13 @@ function fit(
     ];
     const turns = ids.flatMap((id) => g.turnsById.get(id) ?? []);
     return {
-      session: { status: g.session.status, deleting: isDeleting(g.session) },
+      session: {
+        status: g.session.status,
+        deleting: isDeleting(g.session),
+        ...(g.session.status === "deleted" && g.session.deletedReason
+          ? { deletedReason: g.session.deletedReason }
+          : {}),
+      },
       rows: g.session.status === "deleted" ? [] : rows,
       turns,
       queue: { items: g.queue.slice(0, queued), omitted: queueTotal - queued },

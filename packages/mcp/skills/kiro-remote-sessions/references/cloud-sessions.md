@@ -32,6 +32,12 @@ the session then reads `deleted` and answers `session not found`. What the turn 
 lost; what it pushed or opened before stays, and a push under way when the delete landed may have
 arrived, so read the repository before you rely on it.
 
+If Kiro does not confirm the delete, the server tries again without a call from you, for up to 24
+hours, and the session reads `deleting: true` all that time. After that the session reads `deleted`
+with `deletedReason: "unconfirmed"`, and `kiro_get_session` answers `session not found` with "its
+delete was not confirmed by Kiro". It may still exist in Kiro and go on working: ask the person to
+delete it in Kiro Web.
+
 ## A session deleted in Kiro
 
 A session can be deleted outside this server, in the Kiro Web console. The server notices
