@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAYSA54Q2S25PH82ZAJCW2Q0
+subject: eazb266c
+type: closed
+at: 2026-12-28T16:56:33Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "A record read that began before the last request no longer clears it: state.ts counts the requests (recordAsk) and remembers the count when the record read that is out began (recordReadAsk); recorded() and failed() keep the request and read again at once when a request came after the read began. The activity read cannot lose one: readNow is cleared when its read starts, so a request made while it is out stays set. Unit test packages/mcp/src/view/follower-pulls.test.ts, the real Follower with a FakeClock, activity 100 ms and record 200 ms: a link answered after 50, 100, 150, 250, 350, 500, 3,300 and 3,500 ms, clicked at 120 moments in the first 6 s, is always decided by a record read sent after the answer, with never two reads out and no more reads than before when nobody acts; with the repair taken out 6 of the 8 call times (all but 350 and 500) fail, and so does the test of a failed older read. The browser tests the issue names (link, unlink, wait and stop 'is not confirmed when no answer comes', and 'moves no button of this part ... at 390 pixels with text at 200%') passed 20 times in a row, and 20 times in a row again with 16 busy loops on 8 cores."
+data:
+  resolution: done
