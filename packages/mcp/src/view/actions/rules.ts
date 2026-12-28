@@ -32,6 +32,13 @@ import { isValidKey, NOTE_ACTIONS } from "./words.ts";
 /** How long a discarded follow-up may still show up as a turn that no other click may take. */
 export const GHOST_MS = 60 * 60 * 1000;
 
+/**
+ * How long after a record read that contradicts an accepted click the read that is believed must
+ * start: "a few seconds later" in the design, so that two reads close together (a Refresh pressed
+ * twice, or another click's read) do not count as two. The card reads the record then (schedule.ts).
+ */
+export const DOUBT_MS = 3_000;
+
 /** How much of a server's refusal is kept to show. */
 const DETAIL_MAX = 300;
 
@@ -178,13 +185,38 @@ function slotOf(action: ActionKind, key: string | null): string {
   return key ? `${action}:${key}` : action;
 }
 
-/** Whether the button for this action (and pull request) does nothing now (SV-47). */
+/**
+ * An accepted Unlink or Stop waiting whose effect no record read has decided yet. The record
+ * still lists the pull request until one has, and its button must not make a second call.
+ */
+function awaitsRecord(c: Click): boolean {
+  return (
+    c.stage === "accepted" &&
+    (c.action === "unlink" || c.action === "stop") &&
+    !c.decided &&
+    !c.notListed
+  );
+}
+
+/**
+ * Whether the button for this action (and pull request) does nothing now (SV-47): its click is
+ * out or not confirmed, or, for Unlink and Stop waiting, accepted and not yet decided by the record.
+ */
 export function isBusy(state: ActionsState, action: ActionKind, pr?: string): boolean {
   const key = pr === undefined ? null : prKeyOf(pr);
   const slot = slotOf(action, key);
   return state.clicks.some(
-    (c) => c.slot === slot && (c.stage === "sending" || c.stage === "unconfirmed"),
+    (c) =>
+      c.slot === slot && (c.stage === "sending" || c.stage === "unconfirmed" || awaitsRecord(c)),
   );
+}
+
+/**
+ * Whether an accepted click on a pull request has yet to be decided by a record read sent after it
+ * was accepted: the card keeps reading the record for it, while it is doubted.
+ */
+export function awaitsDecision(c: Click): boolean {
+  return c.stage === "accepted" && c.prKey !== null && !c.decided && !c.notListed;
 }
 
 /**
@@ -408,6 +440,7 @@ function onClick(state: ActionsState, e: ClickEvent): StepResult {
     clickedAt: e.now,
     acceptedAt: null,
     finished: false,
+    decided: false,
     doubtedAt: null,
     notListed: false,
     attemptAt: e.now,
@@ -775,11 +808,16 @@ function onRead(d: Draft, e: Extract<ActionEvent, { type: "read" }>): void {
   // What a record read says about a click on a pull request. A refused click is finished when a
   // read sent after it shows what it asked for: its refusal would no longer be true. An accepted
   // click is decided by a read sent after it was accepted: one that shows its effect finishes it;
-  // one that shows the opposite is believed only when the next read says the same, since a read
-  // may not see a write yet. The record then decides, and the click says nothing more, except a
+  // one that shows the opposite is believed only when a read sent at least DOUBT_MS later says
+  // the same, since a read may not see a write yet. The record then decides, and the click says nothing more, except a
   // wait, whose pull request had likely merged or closed already.
   for (const c of d.clicks) {
-    if (c.finished || c.notListed || c.prKey === null || (links === null && waits === null)) {
+    if (c.prKey === null || (links === null && waits === null)) {
+      continue;
+    }
+    // A newer click ends what an accepted one says (`finished`), but not that a read has yet to
+    // decide it: the row's button waits for that.
+    if (c.stage === "accepted" ? c.decided || c.notListed : c.finished) {
       continue;
     }
     const pair = pairOf(c.action);
@@ -800,9 +838,11 @@ function onRead(d: Draft, e: Extract<ActionEvent, { type: "read" }>): void {
     }
     if (effect) {
       c.finished = true;
+      c.decided = true;
     } else if (c.doubtedAt === null) {
       c.doubtedAt = at;
-    } else if (at > c.doubtedAt) {
+    } else if (at >= c.doubtedAt + DOUBT_MS) {
+      c.decided = true;
       if (c.action === "wait") {
         c.notListed = true;
       } else {

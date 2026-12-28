@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAYSA5SXVJMV25HV7D8RYM21
+subject: d3vyprb7
+type: closed
+at: 2026-12-28T16:56:34Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "An accepted Unlink or Stop waiting now holds its row's button until a record read sent after the answer has decided the click (rules.ts: Click.decided, awaitsRecord in isBusy): the row is gone, or two reads in a row still list it and the button works again, so a record that is behind for a moment neither invites a second unlink nor locks the person out. A newer click on pull requests does not lift the hold. The row's button takes no repeated Enter or Space (main.ts). Unit tests in packages/mcp/src/view/runner.test.ts with the real rules: a press of Unlink or Stop between the accepted answer and a read makes no call, a read sent before the answer does not decide it, a read that shows it gone does, two that still list it let the button work again with a new key. With the hold taken out 7 of them fail, and every-button.test.ts finds two calls with two keys for a double tap and two presses 180 ms apart on Unlink and Stop waiting; with the repeat guard taken out it finds a held key taken again. The test the issue names ('moves the focus after Unlink or Dismiss from the keyboard where Enter changes nothing') passed 20 times in a row with 16 busy loops on 8 cores, and 20 times without. SV-47 in the design says so."
+data:
+  resolution: done

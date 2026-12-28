@@ -448,6 +448,101 @@ describe("a pull request that is linked, unlinked, waited for or stopped", () =>
   });
 });
 
+describe("an Unlink or a Stop waiting that was accepted and that no record read has decided (d3vyprb7)", () => {
+  const listed = { links: [{ pr: "me/tool#1" }], waits: [{ pr: "me/tool#2" }] };
+  const cases = [
+    ["unlink", "me/tool#1", "kiro_unlink_pull_request"],
+    ["stop", "me/tool#2", "kiro_stop_waiting_for_pull_request"],
+  ] as const;
+
+  async function accepted(action: "unlink" | "stop", pr: string) {
+    const t = build();
+    opened(t);
+    t.runner.read({ startedAt: t.clock.now(), record: listed });
+    t.clock.t += 10;
+    expect(t.runner.pull(action, pr)).toBeNull();
+    t.clock.t += 20;
+    t.calls[0]?.answer(ok({}));
+    await settle();
+    expect(t.runner.state.clicks[0]?.stage).toBe("accepted");
+    return t;
+  }
+
+  it.each(cases)(
+    "makes no call for a press of %s between the answer and a read (%s)",
+    async (action, pr) => {
+      const t = await accepted(action, pr);
+      expect(t.runner.pull(action, pr)).toBe("busy");
+      expect(t.runner.pull(action, pr.toUpperCase())).toBe("busy");
+      expect(t.calls).toHaveLength(1);
+    },
+  );
+
+  it.each(cases)(
+    "is not decided by a read that was sent before the answer (%s)",
+    async (action, pr) => {
+      const t = await accepted(action, pr);
+      t.runner.read({ startedAt: t.clock.now() - 25, record: listed });
+      expect(t.runner.pull(action, pr)).toBe("busy");
+      expect(t.calls).toHaveLength(1);
+    },
+  );
+
+  it.each(cases)(
+    "is decided by a read that shows it gone: the press then finds nothing to do (%s)",
+    async (action, pr) => {
+      const t = await accepted(action, pr);
+      t.clock.t += 5;
+      t.runner.read({ startedAt: t.clock.now(), record: { links: [], waits: [] } });
+      expect(t.runner.state.clicks[0]).toMatchObject({ decided: true, finished: true });
+      expect(t.runner.pull(action, pr)).toBe("not-offered");
+      expect(t.calls).toHaveLength(1);
+    },
+  );
+
+  it.each(cases)(
+    "waits for a second read when the first still lists it, and then lets the button work again (%s)",
+    async (action, pr) => {
+      const t = await accepted(action, pr);
+      t.clock.t += 5;
+      t.runner.read({ startedAt: t.clock.now(), record: listed });
+      // The record may be behind for a moment: the row says so and the button still waits.
+      expect(t.runner.state.clicks[0]).toMatchObject({ decided: false, doubtedAt: t.clock.now() });
+      expect(t.runner.pull(action, pr)).toBe("busy");
+      t.clock.t += 3_000;
+      t.runner.read({ startedAt: t.clock.now(), record: listed });
+      expect(t.runner.state.clicks[0]).toMatchObject({ decided: true, finished: true });
+      expect(t.runner.pull(action, pr)).toBeNull();
+      expect(t.calls).toHaveLength(2);
+      expect(t.calls[1]?.args.idempotencyKey).not.toBe(t.calls[0]?.args.idempotencyKey);
+    },
+  );
+
+  it("still waits for the record after another click on pull requests has taken the card's one place", async () => {
+    const t = await accepted("unlink", "me/tool#1");
+    expect(t.runner.pull("link", "me/tool#9")).toBeNull();
+    expect(t.runner.state.clicks[0]?.finished).toBe(true);
+    t.calls[1]?.answer(ok({}));
+    await settle();
+    expect(t.runner.pull("unlink", "me/tool#1")).toBe("busy");
+    expect(t.calls).toHaveLength(2);
+  });
+
+  it("does not hold Unlink of another pull request, nor Link of the same one", async () => {
+    const t = build();
+    opened(t);
+    t.runner.read({
+      startedAt: t.clock.now(),
+      record: { links: [{ pr: "me/tool#1" }, { pr: "me/tool#3" }], waits: [] },
+    });
+    t.clock.t += 10;
+    t.runner.pull("unlink", "me/tool#1");
+    t.calls[0]?.answer(ok({}));
+    await settle();
+    expect(t.runner.pull("unlink", "me/tool#3")).toBeNull();
+  });
+});
+
 describe("a delete", () => {
   /** A read of both the activity and the record: what a delete would end is known. */
   function known(

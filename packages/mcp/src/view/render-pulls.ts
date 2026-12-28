@@ -21,6 +21,7 @@ import {
   CLOSES_ON_MERGE,
   type ClickWords,
   canRetry,
+  isBusy,
   isGone,
   isPullClick,
   LINK_MEANS,
@@ -256,12 +257,17 @@ function drawRows(
       act.dataset.act = removal;
       act.dataset.pr = keyOfRef(row.ref);
       setText(act, row.kind === "link" ? "Unlink" : "Stop waiting");
+      // After an accepted Unlink or Stop, the button waits for a record read that shows it (SV-47):
+      // the row is still listed, and a second press would be a second call.
+      const settling = isBusy(s.actions, removal, name);
       act.setAttribute(
         "aria-label",
-        `${row.kind === "link" ? "Unlink" : "Stop waiting for"} ${name}`,
+        `${row.kind === "link" ? "Unlink" : "Stop waiting for"} ${name}${
+          settling && !out ? ": done, waiting for the record to show it" : ""
+        }`,
       );
       // While a click on pull requests is out, this one waits: the place at the end says why.
-      act.setAttribute("aria-disabled", out ? "true" : "false");
+      act.setAttribute("aria-disabled", out || settling ? "true" : "false");
     },
   );
 }
