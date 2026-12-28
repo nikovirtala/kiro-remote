@@ -13,7 +13,13 @@
 <main id="card" class="card" aria-label="Kiro session">
   <header class="head">
     <button id="back" class="btn back" type="button" hidden>&larr; All sessions</button>
-    <h1 id="title" class="title" tabindex="-1">Kiro session</h1>
+    <div id="title-slot" class="title-slot">
+      <h1 id="title" class="title" tabindex="-1">Kiro session</h1>
+      <!-- A title of more than two lines is cut where the box is laid out. This native disclosure, shown only then, opens the whole of it. -->
+      <details id="title-more" class="title-more" hidden>
+        <summary id="title-more-summary" class="title-more-summary"><span class="more-label"><span class="more-on">More</span><span class="more-off">Less</span><span class="sr-only"> of the title</span></span></summary>
+      </details>
+    </div>
     <p class="meta"><span id="status" class="status" hidden></span><span id="repos" class="repos" hidden></span></p>
   </header>
   <p id="notice" class="notice" role="status" hidden></p>

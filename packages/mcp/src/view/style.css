@@ -38,11 +38,69 @@ body {
   min-width: 0;
 }
 
-.title {
-  margin: 0;
+/* The slot has the title's type, and the title inherits it: where the title is cut to two lines the
+   slot is two of the same lines high, so the "More" that opens it takes no room of its own. */
+.title-slot {
+  position: relative;
   font-size: var(--font-heading-sm-size, 1.1em);
   line-height: var(--font-heading-sm-line-height, 1.3);
   font-weight: var(--font-weight-semibold, 600);
+}
+.title {
+  margin: 0;
+  font: inherit;
+}
+/* More and Less: a native disclosure at the end of the second line, over the cut. */
+.title-more {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  font-size: 0.85rem;
+  font-weight: normal;
+  line-height: 1.3;
+}
+.title-more-summary {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  min-height: 1lh;
+  cursor: pointer;
+  list-style: none;
+}
+.title-more-summary::-webkit-details-marker {
+  display: none;
+}
+.more-label {
+  padding-left: 0.6em;
+  color: var(--color-text-info, LinkText);
+  background: var(--color-background-primary, Canvas);
+}
+.more-off,
+.title-more[open] .more-on {
+  display: none;
+}
+.title-more[open] .more-off {
+  display: inline;
+}
+.title-more-summary:focus-visible {
+  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline-offset: 2px;
+}
+/* Open, the whole title is in the flow, and the control follows it. This is a press of the person's, and the
+   one thing under their finger is the title's own text. */
+.title-slot.whole .title-more {
+  position: static;
+  text-align: right;
+}
+.title-slot.whole .title-more-summary {
+  justify-content: flex-end;
+}
+@media (pointer: coarse) {
+  .title-more-summary {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 .meta {
   display: flex;
@@ -684,7 +742,10 @@ a:focus-visible {
   height: 24rem;
   max-height: none;
 }
-.card.boxed .title {
+.card.boxed .title-slot:not(.whole) {
+  height: 2lh;
+}
+.card.boxed .title-slot:not(.whole) .title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;

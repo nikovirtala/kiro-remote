@@ -19,7 +19,14 @@ import {
   type Request,
 } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { open, type RunningHost, startBasicHost, viewOf, whyNotHere } from "./basic-host.ts";
+import {
+  open,
+  type RunningHost,
+  settled,
+  startBasicHost,
+  viewOf,
+  whyNotHere,
+} from "./basic-host.ts";
 import { type FixtureServer, startFixtureServer } from "./fixture-server.ts";
 import type { ListedFixture } from "./fixture-world.ts";
 
@@ -40,10 +47,17 @@ const githubOpened: string[] = [];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function newPage(
-  opts: { width?: number; height?: number; dark?: boolean; reduced?: boolean } = {},
+  opts: {
+    width?: number;
+    height?: number;
+    dark?: boolean;
+    reduced?: boolean;
+    touch?: boolean;
+  } = {},
 ): Promise<{ page: Page; context: BrowserContext }> {
   const context = await browser.newContext({
     viewport: { width: opts.width ?? 1100, height: opts.height ?? 800 },
+    hasTouch: opts.touch === true,
     colorScheme: opts.dark ? "dark" : "light",
     reducedMotion: opts.reduced ? "reduce" : "no-preference",
   });
@@ -615,6 +629,108 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     await pw(view.locator("#title")).toHaveText("Flaky");
     await context.close();
   }, 60_000);
+
+  it("says that the first reads failed where it can be seen at 390 pixels, and keeps no empty log and no box (120pp15w)", async () => {
+    server.world.add("unread", { title: "Unread" });
+    server.failNext("kiro_view_activity", 2, "unread");
+    const { page, context } = await newPage({ width: 390, height: 844, touch: true });
+    const view = await open(page, host.url, { sessionId: "unread" });
+    await pw(view.locator("#notice")).toContainText("could not be read", { timeout: 15_000 });
+    await settled(page, view);
+    // In view without scrolling: the notice stands under the title, not below a log's place.
+    const notice = await view.locator("#notice").boundingBox();
+    expect(notice).not.toBeNull();
+    expect(notice?.y ?? -1).toBeGreaterThanOrEqual(0);
+    expect((notice?.y ?? 9999) + (notice?.height ?? 0)).toBeLessThanOrEqual(844);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    await pw(view.locator("#logbox")).toBeHidden();
+    await pw(view.locator("#compose")).toBeHidden();
+    await pw(view.locator("#card")).not.toHaveClass(/boxed/);
+    // Refresh reads again, and the card then shows what a readable session has: the layout does
+    // not go back and forth while it tries.
+    await view.getByRole("button", { name: "Refresh" }).click();
+    await pw(view.locator("#notice")).toBeHidden({ timeout: 8_000 });
+    await pw(view.locator("#title")).toHaveText("Unread");
+    await pw(view.locator("#logbox")).toBeVisible();
+    await pw(view.locator("#compose")).toBeVisible();
+    await context.close();
+  }, 60_000);
+
+  it("keeps the place of the log and the box for a session whose first read is only slow or fails once (120pp15w)", async () => {
+    server.world.add("slowfirst", { title: "Slow first read" });
+    server.failNext("kiro_view_activity", 1, "slowfirst");
+    const { page, context } = await newPage({ width: 390, height: 844, touch: true });
+    const view = await open(page, host.url, { sessionId: "slowfirst" });
+    await pw(view.locator("#card")).toHaveClass(/boxed/);
+    await pw(view.locator("#title")).toHaveText("Slow first read", { timeout: 15_000 });
+    await pw(view.locator("#compose")).toBeVisible();
+    await context.close();
+  }, 60_000);
+
+  const LONG_TITLE =
+    "Make the parser accept trailing commas in arrays and in objects, report the line of a bad token in its message, and keep the old error codes for the callers that match on them";
+
+  it("opens a title of more than two lines whole, with a finger, the mouse and the keyboard, and a screen reader has it whole (120pp15w)", async () => {
+    server.world.add("longtitle", { title: LONG_TITLE });
+    server.world.add("shorttitle", { title: "Fix the parser" });
+    const { page, context } = await newPage({ width: 390, height: 844, touch: true });
+    const view = await open(page, host.url, { sessionId: "longtitle" });
+    await pw(view.locator("#title")).toHaveText(LONG_TITLE, { timeout: 15_000 });
+    await settled(page, view);
+    const more = view.locator("#title-more");
+    const summary = view.locator("#title-more-summary");
+    await pw(summary).toBeVisible();
+    // A screen reader has the heading whole while it is cut on the screen, and the disclosure
+    // says what it opens.
+    await pw(view.getByRole("heading", { level: 1, name: LONG_TITLE })).toHaveCount(1);
+    expect(await more.ariaSnapshot()).toContain("More of the title");
+    const shape = () =>
+      view.locator("body").evaluate(() => {
+        const title = document.getElementById("title") as HTMLElement;
+        const top = (id: string) =>
+          Math.round((document.getElementById(id) as HTMLElement).getBoundingClientRect().top);
+        return {
+          cut: title.scrollHeight > title.clientHeight + 1,
+          log: top("logbox"),
+          refresh: top("refresh"),
+        };
+      });
+    const closed = await shape();
+    expect(closed.cut).toBe(true);
+    // A tap opens it: the whole title is in view, and the same tap closes it again.
+    await summary.tap();
+    await pw(more).toHaveJSProperty("open", true);
+    await settled(page, view);
+    const open1 = await shape();
+    expect(open1.cut).toBe(false);
+    expect(open1.log).toBeGreaterThan(closed.log);
+    await pw(summary).toContainText("Less");
+    await summary.tap();
+    await pw(more).toHaveJSProperty("open", false);
+    await settled(page, view);
+    expect(await shape()).toEqual(closed);
+    // The keyboard: Enter opens it, Escape closes it and leaves the focus on the control.
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    await pw(more).toHaveJSProperty("open", true);
+    expect((await shape()).cut).toBe(false);
+    await page.keyboard.press("Escape");
+    await pw(more).toHaveJSProperty("open", false);
+    await pw(summary).toBeFocused();
+    // The mouse.
+    await summary.click();
+    await pw(more).toHaveJSProperty("open", true);
+    await summary.click();
+    await pw(more).toHaveJSProperty("open", false);
+    await context.close();
+
+    // A title that fits in two lines has no such control.
+    const short = await newPage({ width: 390, height: 844 });
+    const shortView = await open(short.page, host.url, { sessionId: "shorttitle" });
+    await pw(shortView.locator("#title")).toHaveText("Fix the parser", { timeout: 15_000 });
+    await pw(shortView.locator("#title-more")).toBeHidden();
+    await short.context.close();
+  }, 90_000);
 
   it("shows text with HTML, a link, a script and a very long word as text", async () => {
     const w = server.world;
