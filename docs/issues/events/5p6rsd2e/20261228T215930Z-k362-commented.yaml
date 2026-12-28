@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZAMVMXBNB71NBSEZMJK362
+subject: 5p6rsd2e
+type: commented
+at: 2026-12-28T21:59:30Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: Commits 95c9ffc and 5abf84a of the close reason are now one commit, 913f324, after a rebase.
