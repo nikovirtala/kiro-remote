@@ -7,10 +7,10 @@
  *    stopped reading keeps the time of its last answer.
  *  - Whether its reads are on time: the last answer is recent and the last read did not fail.
  *  - How long it has seen no new row of a running turn, counted from the latest of the last new
- *    row, the turn's start, the moment the card first saw it running, and the moment the card
- *    opened. The moment it saw the turn begin is on the page's own clock, so a server clock that
- *    differs does not make a new turn look quiet. The answers carry no time of an event,
- *    so the card never says when the last activity was: a card opened on a turn that has been
+ *    row, the moment the card first saw the turn running, and the moment the card opened. Both
+ *    moments are on the page's own clock, and the turn's own start (the server's clock) is not
+ *    used, so a server clock that is ahead or behind does not change when a turn looks quiet. The
+ *    answers carry no time of an event, so the card never says when the last activity was: a card opened on a turn that has been
  *    quiet for an hour has only seen it be quiet since it opened.
  *
  * A turn that is quiet is not out of date: a build can print nothing for ten minutes while the
@@ -44,20 +44,15 @@ export interface Freshness {
   badge: Badge;
 }
 
-/** The turns the card shows as running: whether there is one, and the first and last start among them. */
-function runningTurns(s: ViewState): {
-  running: boolean;
-  first: number | null;
-  last: number | null;
-} {
+/** The turns the card shows as running: whether there is one, and the first start among them. */
+function runningTurns(s: ViewState): { running: boolean; first: number | null } {
   const status = s.session?.status;
-  const none = { running: false, first: null, last: null };
+  const none = { running: false, first: null };
   if (status === undefined || status === "idle" || status === "failed" || status === "deleted") {
     return none;
   }
   let running = false;
   let first: number | null = null;
-  let last: number | null = null;
   for (const e of cardOf(s).entries) {
     if (e.status !== "running") {
       continue;
@@ -66,10 +61,9 @@ function runningTurns(s: ViewState): {
     const at = e.startedAt ? Date.parse(e.startedAt) : Number.NaN;
     if (Number.isFinite(at)) {
       first = Math.min(first ?? at, at);
-      last = Math.max(last ?? at, at);
     }
   }
-  return { running, first, last };
+  return { running, first };
 }
 
 export function freshness(s: ViewState, now: number): Freshness {
@@ -101,7 +95,6 @@ export function freshness(s: ViewState, now: number): Freshness {
   const quietFrom = Math.max(
     s.lastRowAt ?? s.openedAt,
     s.lastStartSeenAt ?? s.openedAt,
-    turns.last ?? s.openedAt,
     s.openedAt,
   );
   const quiet = now - quietFrom >= QUIET_TURN_MS;

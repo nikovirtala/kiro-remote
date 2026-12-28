@@ -334,6 +334,10 @@ a {
   color: var(--warn);
   font-weight: var(--font-weight-semibold, 600);
 }
+/* The space inside `content` does not show beside the word: the margin does. */
+.live::before {
+  margin-right: 0.35em;
+}
 @media (prefers-reduced-motion: no-preference) {
   .live::before {
     content: "\25CF ";

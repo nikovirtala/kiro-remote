@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { turn } from "./fixtures.ts";
 import {
   ago,
+  askedWords,
   entryEnding,
   pullUrl,
   reasonWords,
@@ -228,5 +229,44 @@ describe("how long, in words", () => {
     expect(spanWords(59 * 60_000 + 59_000)).toBe("59 minutes");
     expect(spanWords(60 * 60_000)).toBe("1 hour");
     expect(spanWords(3 * 60 * 60_000 + 59 * 60_000)).toBe("3 hours");
+  });
+});
+
+describe("what a turn was asked, when the server has cut it", () => {
+  const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(" ");
+
+  it("a text under 200 characters is shown as it is", () => {
+    expect(askedWords("Fix the parser")).toBe("Fix the parser");
+    expect(askedWords("")).toBe("");
+    expect(askedWords("a".repeat(199))).toBe("a".repeat(199));
+  });
+
+  it("a text of 200 characters is a cut one: it ends at a whole word and says that there is more", () => {
+    const cut = Array.from(words(60)).slice(0, 200).join("");
+    const out = askedWords(cut);
+    expect(out.endsWith("\u2026")).toBe(true);
+    const body = out.slice(0, -1);
+    expect(cut.startsWith(body)).toBe(true);
+    // What is left is whole words: the next character of the cut text is a space.
+    expect(cut[body.length]).toBe(" ");
+    expect(body).toMatch(/word\d+$/);
+  });
+
+  it("a cut at a space does not lose the word before it", () => {
+    const head = `${"a".repeat(194)} bbbb`;
+    expect(head).toHaveLength(199);
+    const out = askedWords(`${head} `);
+    expect(out).toBe(`${head}\u2026`);
+  });
+
+  it("a text with no space is kept to its characters, with the ellipsis", () => {
+    expect(askedWords("x".repeat(200))).toBe(`${"x".repeat(200)}\u2026`);
+  });
+
+  it("never leaves half a character or a replacement character at the end", () => {
+    const pairs = "\u{1F600}".repeat(200);
+    expect(askedWords(pairs)).toBe(`${pairs}\u2026`);
+    expect(askedWords(`${"a".repeat(199)}\uD83D`)).toBe(`${"a".repeat(199)}\u2026`);
+    expect(askedWords(`${"a".repeat(199)}\uFFFD`)).toBe(`${"a".repeat(199)}\u2026`);
   });
 });

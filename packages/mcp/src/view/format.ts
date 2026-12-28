@@ -67,6 +67,28 @@ export function turnSpan(turn: Pick<Turn, "startedAt" | "endedAt">): string | un
   return Number.isFinite(ms) && ms >= 0 ? span(ms) : undefined;
 }
 
+/** How many characters `asked` holds: `PROMPT_HEAD_CHARS` of core (repo/text.ts), which the page does not import. */
+export const ASKED_CHARS = 200;
+
+/**
+ * What a turn was asked, as the card shows it. The server holds the first 200 characters, cut by
+ * code points, and the card cannot tell a prompt of exactly 200 from a longer one, so a text that
+ * long is taken as cut: it ends at the last whole word, and says that there is more with an
+ * ellipsis. A text with no space in it (a long address, Chinese) is kept to its 200 characters.
+ * A shorter text is shown as it is.
+ */
+export function askedWords(asked: string): string {
+  const chars = Array.from(asked);
+  if (chars.length < ASKED_CHARS) {
+    return asked;
+  }
+  const head = chars.slice(0, ASKED_CHARS).join("");
+  const words = head.replace(/\s+\S*$/u, "");
+  // A lone surrogate or a replacement character at the end is the half of a character.
+  const whole = (words === "" ? head : words).replace(/[\uD800-\uDFFF\uFFFD]+$/u, "");
+  return `${whole.trimEnd()}\u2026`;
+}
+
 const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 
 /**

@@ -11,7 +11,7 @@ import {
   rowTitle,
 } from "./list.ts";
 import { growText } from "./render.ts";
-import { followList, listFreshness, rowAgeName } from "./render-list.ts";
+import { followList, listFreshness, rowAge, rowAgeName } from "./render-list.ts";
 
 /** The part of a DOM text node and element that growText touches. */
 function fakeNode(initial: string) {
@@ -226,6 +226,31 @@ describe("what the list tells a person, in the cases a review found", () => {
     expect(out.announce).toBe("5 sessions loaded.");
   });
 
+  it("a Load more chosen during a refresh that reads to the end of 101 to 199 sessions counts only what it loaded", () => {
+    // Pages are 100 sessions: the first round holds 100 rows and a cursor.
+    const first = loaded(100, "c1");
+    let out = followList({ moreFrom: null, known: new Set(ids(first)) }, first, ids(first));
+    const refreshing = pageStarted(listRefreshed(first, T0 + 2), T0 + 2);
+    const clicked = loadedMore(refreshing, T0 + 2);
+    expect(clicked.moreAfter).toBe(true);
+    out = followList(out, clicked, ids(clicked));
+    // The refresh brings one new session on top, and its page 1 ends before the old last row, so
+    // it reads page 2, which is the last: no cursor, and so no round of Load more follows it.
+    const page1 = pageRead(clicked, page([listed("new1"), ...shown(99)], "c1"), T0 + 3);
+    expect(page1.round).not.toBeNull();
+    const done = pageRead(
+      pageStarted(page1, T0 + 3),
+      page([...shown(1, 99), ...shown(50, 100)], null),
+      T0 + 4,
+    );
+    expect(done.moreNow).toBe(false);
+    expect(done.rows).toHaveLength(151);
+    out = followList(out, done, ids(done));
+    // The new session is news and is not counted as loaded, and the focus does not go to the top.
+    expect(out.announce).toBe("1 new session. 50 sessions loaded.");
+    expect(out.focus).toBe("s101");
+  });
+
   it("a row's accessible name has no seconds, so it does not change at every draw", () => {
     const now = Date.parse("2026-12-25T10:00:00.000Z");
     const row = (msAgo: number) => listed("x", { updatedAt: new Date(now - msAgo).toISOString() });
@@ -233,5 +258,24 @@ describe("what the list tells a person, in the cases a review found", () => {
     expect(rowAgeName(row(47_000), now)).toBe("Updated less than a minute ago");
     expect(rowAgeName(row(5 * 60_000), now)).toBe("Updated 5 minutes ago");
     expect(rowAgeName(listed("y", { updatedAt: null }), now)).toBe("");
+  });
+});
+
+describe("what a row says of its time", () => {
+  const now = Date.parse("2026-12-25T10:00:00.000Z");
+  const at = new Date(now - 20 * 60_000).toISOString();
+
+  it("a running session says no time, so that one that works all the time does not look stuck", () => {
+    const row = listed("r", { status: "running", updatedAt: at });
+    expect(rowAge(row, now)).toBe("");
+    expect(rowAgeName(row, now)).toBe("");
+  });
+
+  it("the other states keep theirs", () => {
+    for (const status of ["idle", "provisioning", "awaiting_permission", "failed", "deleted"]) {
+      const row = listed("r", { status, updatedAt: at });
+      expect(rowAge(row, now)).toBe("Updated 20 minutes ago");
+      expect(rowAgeName(row, now)).toBe("Updated 20 minutes ago");
+    }
   });
 });
