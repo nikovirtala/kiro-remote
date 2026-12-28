@@ -215,20 +215,82 @@ jobs:
         if: ${{ failure() }}
         run: tail -n 100 "$RUNNER_TEMP/emulator.log"
 
-  # The one check that the ruleset `main` requires to merge (docs/testing.md). It is green only when every job above succeeded: a
-  # job that was skipped or cancelled is not a success.
+  # (e) Does the change touch what goes into the bridge image? The engine check (f) installs kiro-cli
+  # from Kiro's servers, so it runs only when the image's inputs changed (scripts/image-changed.sh,
+  # checked against the Dockerfile by packages/core/test/ci-engine.test.ts), and on every push to
+  # main. On a pull request the checkout is the merge commit, whose first parent is the base, so
+  # this lists what the pull request changes.
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: image
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD | tee "$RUNNER_TEMP/changed.txt"
+            image="$(scripts/image-changed.sh < "$RUNNER_TEMP/changed.txt")"
+          else
+            image=true
+          fi
+          echo "the bridge image's inputs changed: $image"
+          echo "image=$image" >>"$GITHUB_OUTPUT"
+
+  # (f) The engine check: build the bridge image for linux/arm64, on a GitHub-hosted arm runner so
+  # nothing is emulated, from the kiro-cli version in packages/bridge/kiro-cli.version, and start
+  # the engine in it with a dummy key, as the image's user and as a non-root user. It ends as soon
+  # as the engine has answered (docs/testing.md, "Building the bridge image and the engine smoke").
+  # No secret: the key is a dummy one, and Kiro rejects it, which is the answer expected.
+  engine:
+    name: engine check (kiro-cli, linux/arm64)
+    needs: changes
+    if: ${{ needs.changes.outputs.image == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      # The smoke runs the bridge's own client, so the bridge and what it imports are installed.
+      - run: pnpm install --frozen-lockfile --filter '@nikovirtala/kiro-remote-bridge...'
+      - name: Build the image and run the engine smoke
+        run: scripts/engine-smoke.sh
+
+  # The one check that the ruleset `main` requires to merge (docs/testing.md). Its verdict is
+  # scripts/ci-verdict.sh: green only when every job above succeeded, except that the engine check
+  # (f) may have been skipped when it was not needed. A job that was skipped when it was needed, or
+  # cancelled, is not a success, and neither is one that failed.
   ci:
     name: ci
     if: ${{ always() }}
-    needs: [verify, test, browser, emulator]
+    needs: [verify, test, browser, emulator, changes, engine]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
       - env:
           VERIFY: ${{ needs.verify.result }}
           TEST: ${{ needs.test.result }}
           BROWSER: ${{ needs.browser.result }}
           EMULATOR: ${{ needs.emulator.result }}
-        run: |
-          echo "lint, build and verify: $VERIFY; tests: $TEST; browser tests: $BROWSER; emulator suites: $EMULATOR"
-          [ "$VERIFY" = success ] && [ "$TEST" = success ] && [ "$BROWSER" = success ] && [ "$EMULATOR" = success ]
+          CHANGES: ${{ needs.changes.result }}
+          ENGINE: ${{ needs.engine.result }}
+          IMAGE_CHANGED: ${{ needs.changes.outputs.image }}
+        run: scripts/ci-verdict.sh
