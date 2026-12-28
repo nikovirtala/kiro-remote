@@ -47,6 +47,11 @@ export interface RunnerOptions {
    * for the model (task 2.3) is sent from here.
    */
   onAccepted?(click: Click, state: ActionsState): void;
+  /**
+   * Called after every event, once `onAccepted` has been told what it is to be told, with the state
+   * as it is. The note for the model hears here that a turn id became known or changed.
+   */
+  onChanged?(state: ActionsState): void;
 }
 
 /** What the follower that shows the session gives the runner, while there is one. */
@@ -241,6 +246,7 @@ export class ActionRunner {
         this.told.delete(click.id);
       }
     }
+    this.opts.onChanged?.(this.current);
     if (accepted) {
       this.links?.wake("accepted");
     }

@@ -31,6 +31,8 @@ export interface ViewsOptions {
   randomBytes?: RunnerOptions["randomBytes"];
   /** An action was accepted: the one place where that is known. See {@link RunnerOptions.onAccepted}. */
   onAccepted?: (click: Click, state: ActionsState) => void;
+  /** The state of an action runner changed: see {@link RunnerOptions.onChanged}. */
+  onChanged?: (state: ActionsState) => void;
 }
 
 export class Views {
@@ -222,6 +224,7 @@ export class Views {
         call: this.opts.callAction ?? ((tool, args) => this.opts.callTool(tool, args)),
         randomBytes: this.opts.randomBytes ?? (() => crypto.getRandomValues(new Uint8Array(16))),
         ...(this.opts.onAccepted ? { onAccepted: this.opts.onAccepted } : {}),
+        ...(this.opts.onChanged ? { onChanged: this.opts.onChanged } : {}),
       });
       this.runners.set(sessionId, runner);
       if (this.githubNow !== "unknown") {

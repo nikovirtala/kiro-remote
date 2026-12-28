@@ -8,7 +8,8 @@
 //  - does what a test says before the page loads, with `page.addInitScript`:
 //      `window.__hostWithout = ["message", "updateModelContext"]` declares no such capability, and
 //      `window.__refuse = ["message", "updateModelContext"]` answers such a request with an error,
-//      as a host that asks the person and is told no.
+//      as a host that asks the person and is told no, and
+//      `window.__hold = ["message"]` never answers a message, as a host whose person never decides.
 //
 // Nothing else changes: a page that sets none of this runs in the host as it was published.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -35,6 +36,7 @@ replace(
   `    log.info("Message from MCP App:", params);
     (${w}.__messages ||= []).push(params);
     if (${w}.__refuse?.includes("message")) throw new Error("refused");
+    if (${w}.__hold?.includes("message")) await new Promise(() => undefined);
 `,
 );
 replace(

@@ -182,6 +182,7 @@ async function main(): Promise<void> {
     // Where an accepted action is known: the note for the model is sent from here, for every kind
     // of action, and its words are in `actions/words.ts`.
     onAccepted: (click, state) => notes.accepted(click, state),
+    onChanged: (state) => notes.changed(state),
     onList: (state) => renderList(refs, state, clock.now()),
     onSession: (state) => {
       renderSession(refs, state, clock.now(), handlers);
@@ -577,14 +578,14 @@ async function main(): Promise<void> {
   if (app.getHostCapabilities()?.message !== undefined) {
     refs.discuss = new Discuss({
       clock,
-      send: (text) => app.sendMessage({ role: "user", content: [{ type: "text", text }] }),
+      send: (text, timeout) =>
+        app.sendMessage({ role: "user", content: [{ type: "text", text }] }, { timeout }),
       changed: (event) => {
         redraw();
-        if (event === "taken" || event === "not-taken") {
+        if (event === "taken" || event === "not-taken" || event === "unknown") {
           // Said once, as the screen reader hears nothing else of it.
           refs.announce.textContent = "";
-          refs.announce.textContent =
-            event === "taken" ? `${DISCUSS_WORDS.passed}.` : `${DISCUSS_WORDS.refused}.`;
+          refs.announce.textContent = `${DISCUSS_WORDS[event === "taken" ? "passed" : event === "unknown" ? "unknown" : "refused"]}.`;
         }
       },
     });
