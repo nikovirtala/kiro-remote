@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAX7XWFW5DC5A61TGME19448
+subject: rnv8ybra
+type: labeled
+at: 2026-12-28T02:33:31Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  set:
+    - priority:high
+    - type:bug

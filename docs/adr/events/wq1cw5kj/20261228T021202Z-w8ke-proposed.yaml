@@ -1,0 +1,19 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAX6PJ65DDY5PA48HRWRW8KE
+subject: wq1cw5kj
+type: proposed
+at: 2026-12-28T02:12:02Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro@example.com
+data:
+  title: Find a turn that Kiro took as steering by the id of its message, and follow a turn whose connection broke
+  template: nygard
+  template_version: 1
+  supersedes:
+    - 8kq404jn

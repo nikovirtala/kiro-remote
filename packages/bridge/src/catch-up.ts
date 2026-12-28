@@ -121,6 +121,8 @@ export interface CatchUpPlan {
   turnFound: boolean;
   /** The turn's segment holds a `turn_end` marker. */
   ended: boolean;
+  /** How many `turn_start` markers the replay holds (a log field: what a replay that lacks the turn did hold). */
+  replayTurns: number;
   /**
    * Set when no ordinal was given and the last turn's text diverges from the
    * recorded text: the segment is probably an earlier turn, so nothing is
@@ -180,7 +182,6 @@ export function planCatchUp(args: {
   onUnmapped?: (rawType: string) => void;
 }): CatchUpPlan {
   const { sessionId, turnId, turnOrdinal } = args;
-  const notFound: CatchUpPlan = { turnFound: false, ended: false, events: [] };
   const normalized = args.updates.map((u) =>
     normalizeUpdate(sessionId, u, {
       turnId,
@@ -196,6 +197,12 @@ export function planCatchUp(args: {
   });
   // With an ordinal the segment runs from that turn's start to the next
   // turn's start; a replay with fewer turns does not hold the turn yet.
+  const notFound: CatchUpPlan = {
+    turnFound: false,
+    ended: false,
+    replayTurns: starts.length,
+    events: [],
+  };
   const index = turnOrdinal !== undefined ? turnOrdinal - 1 : starts.length - 1;
   const start = starts[index];
   if (start === undefined) {
@@ -275,5 +282,11 @@ export function planCatchUp(args: {
     }
   }
 
-  return { turnFound: true, ended, ...(stopReason !== undefined ? { stopReason } : {}), events };
+  return {
+    turnFound: true,
+    ended,
+    replayTurns: starts.length,
+    ...(stopReason !== undefined ? { stopReason } : {}),
+    events,
+  };
 }

@@ -114,6 +114,23 @@ export function isKiroSessionNotFound(err: unknown, kiroSessionId: string): bool
   );
 }
 
+/** What Kiro's service says when the connection that carries a running turn breaks. */
+export const KIRO_CONNECTION_LOST_MESSAGE =
+  "The connection to the cloud session was lost before the turn finished.";
+
+/**
+ * Whether `err` is Kiro's answer to `session/prompt` that the connection to the cloud session was
+ * lost. It says nothing about the turn: the connection is the engine's (it broke about ten minutes
+ * after the prompt in both turns of this kind in the logs), and the one turn that could be checked
+ * (27 December 2026) ran on in the sandbox for another hour. The message's first sentence is
+ * matched, whatever code and advice come with it.
+ */
+export function isConnectionLost(err: unknown): boolean {
+  return (
+    err instanceof JsonRpcResponseError && err.message.startsWith(KIRO_CONNECTION_LOST_MESSAGE)
+  );
+}
+
 /** The JSON-RPC code of the engine's SessionNotFoundError. */
 export const KIRO_SESSION_NOT_FOUND_CODE = -32000;
 
