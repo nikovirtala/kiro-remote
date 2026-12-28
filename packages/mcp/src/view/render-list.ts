@@ -35,8 +35,15 @@ export const titleOfListed = (s: ListedSession): string => s.title?.trim() || NO
  * that has just run a turn says so. With `createdAt` a session that is working now could
  * say "3 days ago" and sit above one that says "an hour ago", which looks like a mistake.
  * The words say "Updated" so that it is not read as the session's age.
+ *
+ * A running session has none: its record is written at the start and the end of a turn and not
+ * with each event, so "Updated 20 minutes ago" beside "Running" would say that a session that
+ * works all the time is stuck. The list carries no time of the last event.
  */
 export function rowAge(s: ListedSession, now: number): string {
+  if (s.status === "running") {
+    return "";
+  }
   const at = s.updatedAt ? Date.parse(s.updatedAt) : Number.NaN;
   return Number.isFinite(at) ? `Updated ${ago(now - at)}` : "";
 }
@@ -46,6 +53,9 @@ export function rowAge(s: ListedSession, now: number): string {
  * a row written to a moment ago does not change at every draw of the clock.
  */
 export function rowAgeName(s: ListedSession, now: number): string {
+  if (s.status === "running") {
+    return "";
+  }
   const at = s.updatedAt ? Date.parse(s.updatedAt) : Number.NaN;
   if (!Number.isFinite(at)) {
     return "";
@@ -217,12 +227,16 @@ export function followList(
         ...(l.failures >= FAILURES_TO_STOP ? { focus: "refresh" } : {}),
       };
     }
-    const loaded = ids.filter((id) => !old.has(id));
+    // A refresh that ran before the round brings new sessions at the top, and a refresh that read
+    // to the end leaves no round: those are news, and are not counted as loaded.
+    const top = new Set(newAtTop(known, ids));
+    const loaded = ids.filter((id) => !old.has(id) && !top.has(id));
+    const said = loaded.length > 0 ? `${sessions(loaded.length)} loaded.` : "No more sessions.";
     return {
       moreFrom: null,
       known: new Set(ids),
       focus: loaded[0] ?? ids.at(-1) ?? "title",
-      announce: loaded.length > 0 ? `${sessions(loaded.length)} loaded.` : "No more sessions.",
+      announce: top.size > 0 ? `${newSessions(top.size)} ${said}` : said,
     };
   }
   if (!l.loaded || busy) {
@@ -256,7 +270,11 @@ function followUp(refs: Refs, l: ListState): void {
     }
   }
   if (out.announce !== undefined) {
-    setText(refs.announce, out.announce);
+    // The same words again are cleared first, or a screen reader would take them for no change.
+    if (refs.announce.textContent === out.announce) {
+      refs.announce.textContent = "";
+    }
+    refs.announce.textContent = out.announce;
   }
 }
 

@@ -448,6 +448,131 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     await context.close();
   }, 60_000);
 
+  it("lists a running session without a time, and the others with theirs", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    w.listAdd("work", 20, { title: "Works all the time", status: "running" });
+    w.listAdd("rest", 25, { title: "At rest", status: "idle" });
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    await pw(view.locator(".session")).toHaveCount(2, { timeout: 15_000 });
+    const working = view.locator(".session").filter({ hasText: "Works all the time" });
+    await pw(working.locator(".sstatus")).toHaveText("Running");
+    await pw(working.locator(".sage")).toBeHidden();
+    await pw(working.locator("button")).toHaveAttribute(
+      "aria-label",
+      /^[^.]*\. Running\. me\/tool$/,
+    );
+    const rest = view.locator(".session").filter({ hasText: "At rest" });
+    await pw(rest.locator(".sage")).toHaveText("Updated 25 minutes ago");
+    await context.close();
+  }, 40_000);
+
+  it("a Load more chosen during a refresh that reaches the end counts what it loaded, not the new session on top", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    for (let i = 0; i < 150; i++) {
+      w.listAdd(`m${String(i).padStart(3, "0")}`, 10 + i);
+    }
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    await pw(view.locator(".session")).toHaveCount(100, { timeout: 15_000 });
+    // A new session arrives, and the refresh that finds it is slow: Load more is chosen meanwhile.
+    w.listAdd("m-new", 0, { title: "Newest" });
+    server.delayNext("kiro_list_sessions", 1_500, (args) => args.cursor === undefined);
+    await view.locator("#refresh").click();
+    await view.locator("#more").click();
+    await pw(view.locator(".session")).toHaveCount(151, { timeout: 10_000 });
+    await pw(view.locator("#announce")).toHaveText("1 new session. 50 sessions loaded.");
+    // The focus goes to the first row that was loaded, and not to the new one at the top.
+    await pw(view.locator(".session").nth(101).locator("button")).toBeFocused();
+    await context.close();
+  }, 60_000);
+
+  it("announces new sessions again when a second refresh brings one more", async () => {
+    const w = server.world;
+    w.listing.length = 0;
+    for (let i = 0; i < 12; i++) {
+      w.listAdd(`n${String(i).padStart(2, "0")}`, 10 + i);
+    }
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, {});
+    await pw(view.locator(".session")).toHaveCount(12, { timeout: 15_000 });
+    // What a screen reader gets is each change of the live region's text.
+    await view.locator("#announce").evaluate((el) => {
+      const said: string[] = [];
+      (window as never as { said: string[] }).said = said;
+      new MutationObserver(() => said.push(el.textContent ?? "")).observe(el, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    });
+    w.listAdd("n-new1", 0);
+    await view.locator("#refresh").click();
+    await pw(view.locator(".session")).toHaveCount(13, { timeout: 10_000 });
+    await pw(view.locator("#announce")).toHaveText("1 new session.");
+    w.listAdd("n-new2", 0);
+    await view.locator("#refresh").click();
+    await pw(view.locator(".session")).toHaveCount(14, { timeout: 10_000 });
+    await expect
+      .poll(
+        async () =>
+          (
+            await view
+              .locator("#announce")
+              .evaluate(() => (window as never as { said: string[] }).said)
+          ).filter((t) => t === "1 new session.").length,
+        { timeout: 5_000 },
+      )
+      .toBe(2);
+    await context.close();
+  }, 60_000);
+
+  it("says that a prompt that the server cut has more, and ends it at a whole word", async () => {
+    const w = server.world;
+    w.add("long", { title: "Long" });
+    const text =
+      "Update the changelog for each package in a new chapter, and keep the order. ".repeat(6);
+    // The server holds the first 200 characters of what was asked.
+    w.startTurn("long", "T1", text.slice(0, 200));
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, { sessionId: "long" });
+    const asked = view.locator(".turn .asked");
+    await pw(asked).toHaveText(/\u2026$/, { timeout: 15_000 });
+    const shown = (await asked.textContent()) ?? "";
+    expect(text.startsWith(shown.slice(0, -1))).toBe(true);
+    expect(text[shown.length - 1]).toBe(" ");
+    await context.close();
+  }, 40_000);
+
+  it("keeps a space between the mark of a running turn and the word", async () => {
+    const w = server.world;
+    w.add("gap", { title: "Gap" });
+    w.startTurn("gap", "T1", "Fix the parser");
+    const { page, context } = await newPage();
+    const view = await open(page, host.url, { sessionId: "gap" });
+    await pw(view.locator(".live")).toHaveText("Running", { timeout: 15_000 });
+    const gap = await view.locator(".live").evaluate((live) => {
+      const word = (live.firstChild as Text).data;
+      const range = live.ownerDocument.createRange();
+      range.setStart(live.firstChild as Text, 0);
+      range.setEnd(live.firstChild as Text, word.length);
+      const wordLeft = range.getBoundingClientRect().left;
+      // The mark alone, in the same font.
+      const probe = live.ownerDocument.createElement("span");
+      probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
+      probe.textContent = "\u25CF";
+      live.append(probe);
+      const mark = probe.getBoundingClientRect().width;
+      probe.remove();
+      return wordLeft - live.getBoundingClientRect().left - mark;
+    });
+    // A space of the card's font is about 4 px.
+    expect(gap).toBeGreaterThanOrEqual(3);
+    await context.close();
+  }, 40_000);
+
   it("leaves the keyboard focus in the host when the person types there while Load more loads", async () => {
     const w = server.world;
     w.listing.length = 0;
@@ -1189,6 +1314,54 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
         await context.close();
       }
     }, 120_000);
+  }
+});
+
+/** The list with a running session that has no time, and a running turn with a space after its mark. */
+describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the list", () => {
+  const combos = [
+    { name: "wide-light", width: 1100, height: 800, dark: false },
+    { name: "phone-dark", width: 390, height: 844, dark: true },
+  ];
+
+  beforeAll(async () => {
+    server = await startFixtureServer();
+    host = await startBasicHost(server.url);
+    browser = await chromium.launch();
+    const w = server.world;
+    w.listAdd("a", 20, { title: "Migrate the build", status: "running" });
+    w.listAdd("b", 25, { title: "Fix the parser", status: "idle" });
+    w.listAdd("c", 40, { title: "Update the changelog", status: "awaiting_permission" });
+    w.add("turn", { title: "Migrate the build" });
+    w.startTurn("turn", "T1", "Migrate the build to the new runner");
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await host?.stop();
+    await server?.close();
+  });
+
+  for (const combo of combos) {
+    it(`takes the list and the running mark in ${combo.name}`, async () => {
+      mkdirSync(SHOTS as string, { recursive: true });
+      {
+        const { page, context } = await newPage(combo);
+        const view = await open(page, host.url, {});
+        await pw(view.locator(".session")).toHaveCount(3, { timeout: 15_000 });
+        await sleep(500);
+        await page.screenshot({ path: join(SHOTS as string, `list-running-${combo.name}.png`) });
+        await context.close();
+      }
+      {
+        const { page, context } = await newPage(combo);
+        const view = await open(page, host.url, { sessionId: "turn" });
+        await pw(view.locator(".live")).toHaveText("Running", { timeout: 15_000 });
+        await sleep(500);
+        await page.screenshot({ path: join(SHOTS as string, `running-mark-${combo.name}.png`) });
+        await context.close();
+      }
+    }, 60_000);
   }
 });
 

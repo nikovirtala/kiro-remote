@@ -83,6 +83,14 @@ describe("the line at the bottom of the card, and the mark of a running turn", (
     expect(freshness(s, now + 3 * MIN).text).toBe("Read 3 minutes ago");
   });
 
+  it("a turn that began on a server whose clock is ahead of the page's is quiet like any other", () => {
+    // The record says it began 10 minutes from now by the page's clock.
+    let s = read(running(START + 10 * MIN, { rows: [step("a")] }), START);
+    s = readOnTime(s, running(START + 10 * MIN), START + 3_000, START + 3 * MIN);
+    const f = freshness(s, START + 3 * MIN + 1_000);
+    expect(f).toEqual({ text: "Read just now, no new step for 3 minutes", badge: "still" });
+  });
+
   it("a card reopened on a turn whose last event is 7 minutes old counts only what it has seen", () => {
     // The turn began 9 minutes before the card opened, and its last step came 7 minutes before.
     let s = read(running(START - 9 * MIN, { rows: [step("a")] }), START);

@@ -14,7 +14,7 @@ import { discussMessage, isDeleting, type Offer, offered } from "./actions/index
 import { composeFacts } from "./compose.ts";
 import { DISCUSS_WORDS, type Discuss, type DiscussWord } from "./discuss.ts";
 import { el, growText, setClass, setText, sync } from "./dom.ts";
-import { entryEnding, statusWords, turnSpan } from "./format.ts";
+import { askedWords, entryEnding, statusWords, turnSpan } from "./format.ts";
 import { type Badge, freshness } from "./fresh.ts";
 import { clearDelete, type DeleteRefs, mountDelete, renderDelete } from "./render-delete.ts";
 import { clearPulls, mountPulls, type PullRefs, renderPulls } from "./render-pulls.ts";
@@ -249,7 +249,7 @@ function drawEntry(doc: Document, section: HTMLElement, entry: Entry, at: Moment
   setClass(whoEl, entry.startedBy === "github" ? "who github" : "who person");
   // A follow-up that is kept shows its whole text below, so the start of it is not said twice.
   const asked = head.children[1] as HTMLElement;
-  setText(asked, entry.asked);
+  setText(asked, askedWords(entry.asked));
   asked.hidden = entry.follow !== null;
   const live = head.children[2] as HTMLElement;
   setLive(live, running, at.badge);
