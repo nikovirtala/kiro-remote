@@ -7,15 +7,28 @@
 // One fixed branch (kiro-cli/version), made from main, with one commit `build(bridge): use
 // kiro-cli <version>` that changes only the version file, by github-actions[bot]:
 //
+//   - A version that the version file on main has held before, and holds no longer, is never
+//     proposed again: it was reverted or moved away from, by a merge or by hand. The git history
+//     of the file on main decides, not the titles of pull requests. A later version is proposed.
+//   - A draft pull request is held by a person: it is left alone, and not moved to a newer
+//     version, until it is marked ready for review.
 //   - An open pull request for the same version is left alone, except that auto-merge is turned
 //     on if it should be and is not (or off, for a major version).
-//   - An open one for an older version moves to the new one: the branch is made again from main
-//     (replacing only a branch that this script made), and the title and body change.
+//   - An open one for an older version moves to the new one. Auto-merge is turned off, and read
+//     back as off, before anything is pushed; then the branch is made again from main (replacing
+//     only a branch that this script made), and the title and body change.
 //   - One that a person closed without merging is not opened again for that version. A newer
 //     version opens one.
 //   - A commit on the branch that this script did not make is a person's. It is never overwritten:
 //     the script says so and stops (exit 0, with a warning).
+//   - Minor or patch is worked out from main's version and the new one, and KIRO_CLI_OUTCOME must
+//     say the same. A major version never has auto-merge.
+//   - After `gh pr merge --auto` the pull request is read back: GitHub may have merged it at once
+//     (its checks were green already), or turned auto-merge on, and the log says which.
 //   - Auto-merge that cannot be turned on fails the run (exit 1), and the pull request stays.
+//
+// A write that the token may not make fails with the permission it needs: GitHub has no way to ask
+// what a fine-grained token may write without writing (scripts/kiro-cli-token-check.mjs).
 //
 // Environment (the values are checked; nothing is passed to a shell):
 //
@@ -36,7 +49,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compare, isVersion, show } from "./kiro-cli-semver.mjs";
+import { compare, isVersion, kind, show } from "./kiro-cli-semver.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const VERSION_FILE = "packages/bridge/kiro-cli.version";
@@ -93,7 +106,10 @@ if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(base) || base.includes("..")) {
 if (!/^[A-Za-z0-9._-]+$/.test(remote))
   die(`KIRO_CLI_REMOTE is not a plain remote name: ${show(remote)}`);
 const owner = repo.split("/")[0];
-const major = outcome === "major";
+// Set once main's version is known: what the versions say, never only what the caller said.
+let major = false;
+const SECRET = "KIRO_CLI_VERSION_TOKEN";
+const REPLACE = `docs/pipeline.md, "Replacing the token", says how to make a token with Contents and Pull requests, read and write, and store it in ${SECRET}.`;
 const title = `build(bridge): use kiro-cli ${next}`;
 const marker = `<!-- kiro-cli-version: ${next} -->`;
 
@@ -105,7 +121,8 @@ function git(args, options = {}) {
   const result = spawnSync(
     "git",
     ["-c", "credential.helper=", "-c", `credential.helper=${helper}`, ...args],
-    { encoding: "utf8", cwd: options.cwd, env },
+    // No prompt: a remote that refuses the helper's answer fails instead of waiting for a person.
+    { encoding: "utf8", cwd: options.cwd, env: { ...env, GIT_TERMINAL_PROMPT: "0" } },
   );
   if (result.status !== 0 && !options.allowFailure) {
     throw new Error(
@@ -164,7 +181,7 @@ function body(current) {
     : [
         "## Merge",
         "",
-        `Auto-merge (rebase) is turned on. GitHub merges this pull request when \`ci\` is green on its last commit, and the deploy pipeline deploys it. When \`ci\` is red, the pull request stays open.`,
+        `Auto-merge (rebase) is turned on. GitHub merges this pull request when \`ci\` is green on its head commit, and the deploy pipeline deploys it. When \`ci\` is red, the pull request stays open. A later push to the branch by anyone with write access keeps auto-merge on, and GitHub then merges that commit once \`ci\` is green on it. To hold the pull request, mark it as a draft: the workflow leaves a draft alone.`,
       ];
   return [
     marker,
@@ -182,7 +199,7 @@ function body(current) {
     "",
     "## Going back",
     "",
-    `Revert this change, or open a pull request with \`echo ${current} > ${VERSION_FILE}\`. The pipeline deploys it like any merge, and the next run of the workflow does not move the version back to ${next} on its own: a pull request that a person closed is not opened again for the same version.`,
+    `Revert this change, or open a pull request with \`echo ${current} > ${VERSION_FILE}\`. The pipeline deploys it like any merge, and the workflow never proposes ${next} again: a version that the file on ${base} has held and holds no longer is not proposed again, and a later version is.`,
     "",
     `Opened by the workflow [kiro-cli version](${runUrl}), see [The kiro-cli version](https://github.com/${repo}/blob/${base}/docs/pipeline.md#the-kiro-cli-version).`,
   ].join("\n");
@@ -251,7 +268,15 @@ function makeBranch(current, replacing) {
     const lease = replacing
       ? [`--force-with-lease=refs/heads/${branch}:${replacing}`]
       : [`--force-with-lease=refs/heads/${branch}:`];
-    git(["push", ...lease, remote, `${sha}:refs/heads/${branch}`], { cwd: tree });
+    const pushed = git(["push", ...lease, remote, `${sha}:refs/heads/${branch}`], {
+      cwd: tree,
+      allowFailure: true,
+    });
+    if (pushed.status !== 0) {
+      throw new Error(
+        `git push failed (${(pushed.stderr || pushed.stdout).trim().slice(0, 300)}): could not push ${branch}: a token without Contents: Read and write is refused here, and a branch that changed since it was read is not replaced. ${REPLACE}`,
+      );
+    }
     return sha;
   } finally {
     git(["worktree", "remove", "--force", join(dir, "tree")], { allowFailure: true });
@@ -259,48 +284,139 @@ function makeBranch(current, replacing) {
   }
 }
 
-/** Turns auto-merge on or off so that it is what the version needs. */
-function autoMerge(number, sha, { rewritten }) {
-  const pull = api(`repos/${repo}/pulls/${number}`);
-  const on = Boolean(pull?.auto_merge);
-  if (major) {
-    if (on) {
-      gh(["pr", "merge", String(number), "--disable-auto"]);
-      say(
-        `Auto-merge is turned off on pull request #${number}: a major version waits for a person.`,
-      );
-    } else {
-      say(
-        `Pull request #${number} is for a major version: auto-merge stays off, a person decides.`,
+/** Is a gh error GitHub refusing the token, rather than a setting or a state? */
+const refusedToken = (text) =>
+  /not accessible by (personal access|integration)|HTTP 403|FORBIDDEN|Must have (admin|push)/i.test(
+    text,
+  );
+
+/** A write to the pull requests API, failing with the permission it needs. */
+function write(path, fields, method, what) {
+  try {
+    return api(path, fields, method);
+  } catch (error) {
+    const said = String(error.message ?? error);
+    if (refusedToken(said)) {
+      throw new Error(
+        `GitHub refused ${what} to the token in ${SECRET} (${said}): it needs Pull requests: Read and write on ${repo}. ${REPLACE}`,
       );
     }
-    return;
+    throw error;
   }
-  if (on && !rewritten) {
-    say(`Auto-merge is on for pull request #${number} already.`);
-    return;
+}
+
+/** The pull request as GitHub holds it now. */
+const pullNow = (number) => api(`repos/${repo}/pulls/${number}`);
+
+/**
+ * Turns auto-merge off and reads it back as off. Anything else stops the run before a push or an
+ * edit: a major version, or a branch about to change, must not merge on a green ci by itself.
+ */
+function ensureOff(number, why) {
+  if (!pullNow(number)?.auto_merge) return false;
+  const off = gh(["pr", "merge", String(number), "--disable-auto"], { allowFailure: true });
+  if (off.status !== 0) {
+    throw new Error(
+      `Auto-merge of pull request #${number} could not be turned off (${(off.stderr || "").trim().slice(0, 300)}): nothing was pushed and the pull request was not changed. Turn it off by hand (gh pr merge ${number} --disable-auto) or close the pull request.`,
+    );
   }
-  // A branch that was made again gets a clean start: off, then on for the new head.
-  if (on) gh(["pr", "merge", String(number), "--disable-auto"], { allowFailure: true });
+  if (pullNow(number)?.auto_merge) {
+    throw new Error(
+      `Auto-merge of pull request #${number} is still on after gh pr merge --disable-auto: nothing was pushed and the pull request was not changed. Turn it off by hand (gh pr merge ${number} --disable-auto) or close the pull request.`,
+    );
+  }
+  say(`Auto-merge is turned off on pull request #${number}, and read back as off: ${why}.`);
+  return true;
+}
+
+/** Turns auto-merge on for the commit `sha`, and says what GitHub did. */
+function ensureOn(number, sha) {
   const merge = gh(
     ["pr", "merge", String(number), "--auto", "--rebase", "--match-head-commit", sha],
     { allowFailure: true },
   );
-  if (merge.status !== 0) {
-    die(
-      `Auto-merge could not be turned on for pull request #${number}, which stays open: ${(merge.stderr || "").trim().slice(0, 300)}. Check that "Allow auto-merge" is on (repository Settings, General, Pull Requests), that rebase merging is allowed, and that the ruleset for ${base} requires the check ci: GitHub allows auto-merge only where a check is required. docs/pipeline.md, "The kiro-cli version", lists the settings.`,
+  const said = (merge.stderr || "").trim().slice(0, 300);
+  if (merge.status !== 0 && refusedToken(said)) {
+    throw new Error(
+      `GitHub refused auto-merge to the token in ${SECRET} for pull request #${number}, which stays open: ${said}. The token has Contents and Pull requests, read and write; if GitHub names another permission (the header X-Accepted-GitHub-Permissions of a REST call, or the error of the GraphQL mutation enablePullRequestAutoMerge), add it to the token. ${REPLACE}`,
     );
   }
-  say(
-    `Auto-merge (rebase) is turned on for pull request #${number}, for commit ${sha.slice(0, 12)}.`,
-  );
+  if (merge.status !== 0) {
+    throw new Error(
+      `Auto-merge could not be turned on for pull request #${number}, which stays open: ${said}. Check that "Allow auto-merge" is on (repository Settings, General, Pull Requests), that rebase merging is allowed, and that the ruleset for ${base} requires the check ci: GitHub allows auto-merge only where a check is required. docs/pipeline.md, "The kiro-cli version", lists the settings.`,
+    );
+  }
+  const pull = pullNow(number);
+  if (pull?.merged) {
+    say(
+      `Pull request #${number} was merged at once (commit ${sha.slice(0, 12)}): its checks were green already.`,
+    );
+  } else if (pull?.auto_merge) {
+    say(
+      `Auto-merge (rebase) is turned on for pull request #${number}, for commit ${sha.slice(0, 12)}. GitHub merges it when ci is green on its head commit.`,
+    );
+  } else {
+    throw new Error(
+      `Auto-merge is not on for pull request #${number} after gh pr merge --auto, and it was not merged. It stays open; read it with gh pr view ${number}.`,
+    );
+  }
+}
+
+/** The newest commit on the base whose version file held `version`, or "". */
+function heldBefore(version) {
+  const shallow = git(["rev-parse", "--is-shallow-repository"]).stdout.trim();
+  if (shallow === "true") {
+    throw new Error(
+      "the clone is shallow, so the history of the version file on the base cannot be read: check out with fetch-depth: 0.",
+    );
+  }
+  const commits = git([
+    "log",
+    "--format=%H",
+    "--full-history",
+    `refs/remotes/${remote}/${base}`,
+    "--",
+    VERSION_FILE,
+  ])
+    .stdout.split("\n")
+    .filter(Boolean);
+  for (const sha of commits) {
+    let held;
+    try {
+      held = versionAt(sha);
+    } catch {
+      continue; // a commit that removed the file, or one that held no version
+    }
+    if (held === version) return sha;
+  }
+  return "";
 }
 
 try {
   git(["fetch", "--no-tags", remote, `+refs/heads/${base}:refs/remotes/${remote}/${base}`]);
   const current = versionAt(`refs/remotes/${remote}/${base}`);
+  if (!isVersion(current)) {
+    throw new Error(
+      `${base} holds ${show(current)}, which is not three plain numbers without leading zeros.`,
+    );
+  }
   if (compare(next, current) <= 0) {
     say(`${base} holds kiro-cli ${current}, and ${next} is not newer: nothing to do.`);
+    throw new Stop();
+  }
+  const change = kind(current, next);
+  if (change !== outcome) {
+    throw new Error(
+      `KIRO_CLI_OUTCOME is ${outcome}, but ${current} to ${next} is a ${change} version: nothing is done.`,
+    );
+  }
+  major = change === "major";
+
+  const held = heldBefore(next);
+  if (held) {
+    say(
+      `${base} held kiro-cli ${next} before (commit ${held.slice(0, 12)}) and holds ${current} now: ${next} is not proposed again. A later version is.`,
+    );
     throw new Stop();
   }
 
@@ -313,6 +429,13 @@ try {
   const head = `${owner}:${branch}`;
   const [open] =
     api(`repos/${repo}/pulls?state=open&head=${encodeURIComponent(head)}&per_page=100`) ?? [];
+
+  if (open?.draft) {
+    say(
+      `Pull request #${open.number} is a draft: a person holds it, and it is left alone. Mark it ready for review to let the workflow move it and merge it.${open.title === title ? "" : ` It is not moved to kiro-cli ${next}.`}`,
+    );
+    throw new Stop();
+  }
 
   if (!open) {
     const closed =
@@ -346,35 +469,67 @@ try {
     );
   }
   if (open) {
-    const same = state.version === next;
     if (compare(state.version, next) > 0) {
       say(
         `Pull request #${open.number} is for kiro-cli ${state.version}, which is newer than ${next}: left alone.`,
       );
       throw new Stop();
     }
-    if (same) {
+    if (state.version === next) {
       say(`Pull request #${open.number} is open for kiro-cli ${next} already.`);
-      autoMerge(open.number, state.sha, { rewritten: false });
+      if (major) {
+        if (!ensureOff(open.number, "a major version waits for a person")) {
+          say(
+            `Pull request #${open.number} is for a major version: auto-merge stays off, a person decides.`,
+          );
+        }
+      } else if (pullNow(open.number)?.auto_merge) {
+        say(`Auto-merge is on for pull request #${open.number} already.`);
+      } else {
+        ensureOn(open.number, state.sha);
+      }
     } else {
+      // Off, and read back as off, before the branch or the pull request changes.
+      ensureOff(
+        open.number,
+        major ? "a major version waits for a person" : `the branch moves to kiro-cli ${next}`,
+      );
       const sha = makeBranch(current, remoteSha);
-      api(`repos/${repo}/pulls/${open.number}`, { title, body: body(current) }, "PATCH");
+      write(
+        `repos/${repo}/pulls/${open.number}`,
+        { title, body: body(current) },
+        "PATCH",
+        `the edit of pull request #${open.number}`,
+      );
       say(
         `Pull request #${open.number} moved from kiro-cli ${state.version} to ${next} (title, body and branch, now ${sha.slice(0, 12)}).`,
       );
-      autoMerge(open.number, sha, { rewritten: true });
+      if (major) {
+        say(
+          `Pull request #${open.number} is for a major version: auto-merge stays off, a person decides.`,
+        );
+      } else {
+        ensureOn(open.number, sha);
+      }
     }
   } else {
     const sha = makeBranch(current, remoteSha);
-    const created = api(
+    const created = write(
       `repos/${repo}/pulls`,
       { title, body: body(current), head: branch, base },
       "POST",
+      "a new pull request",
     );
     say(
       `Opened pull request #${created.number} for kiro-cli ${next}: ${created.html_url ?? ""}`.trim(),
     );
-    autoMerge(created.number, sha, { rewritten: false });
+    if (major) {
+      say(
+        `Pull request #${created.number} is for a major version: auto-merge stays off, a person decides.`,
+      );
+    } else {
+      ensureOn(created.number, sha);
+    }
   }
 } catch (error) {
   if (!(error instanceof Stop)) {

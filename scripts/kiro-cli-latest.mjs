@@ -7,8 +7,9 @@
 //
 //   same        Kiro's latest is ours.
 //   older       Kiro's latest is older than ours. Never go back.
-//   minor       newer minor version (or patch: see below), and the package the image build
-//   patch       downloads is served, so a pull request can move the version and ci can test it.
+//   minor       newer minor version (or patch), and the package the image build downloads is
+//   patch       served. scripts/kiro-cli-pr.mjs decides what follows (it does not propose a
+//               version that main has held before and moved away from).
 //   major       newer major version, served. A person decides whether it merges.
 //   not-served  newer, but the package the image build downloads does not answer yet. Not an
 //               error: the next run tries again.
@@ -177,6 +178,11 @@ async function missing(version, packages) {
 
 try {
   const current = ours();
+  if (!isVersion(current)) {
+    throw new Failure(
+      `our kiro-cli version ${show(current)} is not three plain numbers without leading zeros.`,
+    );
+  }
   const json = await manifest();
   const latest = json.version;
   const order = compare(latest, current);
@@ -198,10 +204,11 @@ try {
       finish("not-served", current, latest);
     } else {
       const change = kind(current, latest);
+      // What happens to it is the next job's to say: main may have held this version before.
       say(
         change === "major"
-          ? `kiro-cli ${latest} is a new major version (ours is ${current}). It is served: a pull request is opened, and a person decides whether it merges.`
-          : `kiro-cli ${latest} is a new ${change} version (ours is ${current}). It is served: a pull request is opened, and it merges when ci is green.`,
+          ? `kiro-cli ${latest} is a new major version (ours is ${current}), and it is served. A major version waits for a person.`
+          : `kiro-cli ${latest} is a new ${change} version (ours is ${current}), and it is served.`,
       );
       finish(change, current, latest);
     }

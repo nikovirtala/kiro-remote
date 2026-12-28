@@ -551,7 +551,7 @@ not at all, so the failing cases are proved too (no Docker needed).
 A workflow moves it every day ([`kiro-cli-version.yml`](../.github/workflows/kiro-cli-version.yml),
 [how it works, and how its token is replaced](pipeline.md#the-kiro-cli-version)): when Kiro serves a
 newer stable version, it opens a pull request that changes the one line, and turns on auto-merge for a
-minor or patch version. A new major version waits for a person. `ci` is the test: that file is an input
+minor or patch version. A new major version waits for a person. It never proposes again a version that `main` has held and moved away from, and it leaves a draft pull request alone: mark it as a draft to hold it. `ci` is the test: that file is an input
 of the image, so job `engine check` runs on the pull request and has to pass before `ci` is green and
 GitHub merges it. A red `ci` leaves the pull request open.
 
