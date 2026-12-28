@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ7HBR1NXAVDHDYPKT0FWEP
+subject: 4n5ma3np
+type: linked
+at: 2026-12-28T21:05:09Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro-agent@users.noreply.github.com
+data:
+  to: adr:swnfpgv2
+  rel: implements
