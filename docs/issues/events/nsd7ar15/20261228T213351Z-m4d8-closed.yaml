@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ95WR7VXD7ESD0YKPVM4D8
+subject: nsd7ar15
+type: closed
+at: 2026-12-28T21:33:51Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Done in PR #106 (ec18494, 956154e). sendMessage gets CALL_TIMEOUT_MS (5 minutes). When that runs out (-32001) the button says 'Not confirmed. Ask again' and not that Claude didn't take it. While the host has not answered it still says 'Passed to Claude' and does nothing (discuss.test.ts). The note is sent again from the runner's onChanged only when an entry's turn id becomes known or changes, and never with the words of the one before (view-note.test.ts, 4 new cases). Red with onChanged a no-op, with the 60 s limit, and without the guard on repeated words."
+data:
+  resolution: done
