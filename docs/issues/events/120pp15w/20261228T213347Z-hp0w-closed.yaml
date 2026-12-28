@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ95S1S48FMGA4GGDF9HP0W
+subject: 120pp15w
+type: closed
+at: 2026-12-28T21:33:47Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Done in PR #106 (56c8d6f). session-page.test.ts at 390 px: with the first two reads failing, the notice is in view without scrolling, and the log and the box are not laid out ('says that the first reads failed…'). A first read that fails once keeps the place. A title of four lines gets a native disclosure (More/Less) that opens it whole by tap, click, Enter and Escape, and the h1 carries the whole text for a screen reader ('opens a title of more than two lines whole…'). every-button.test.ts has #title-more-summary in TABLE and a state that shows it. Red without the repair: the notice ended at 921 px, beyond 844; with More always hidden the disclosure was not visible."
+data:
+  resolution: done
