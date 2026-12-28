@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ95TWNM3B1PXDPWSJNYGVF
+subject: tyjv9mk6
+type: closed
+at: 2026-12-28T21:33:49Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Done in PR #106 (150fa55). Dismiss and Discard from the keyboard leave the focus on the first button of the next follow-up, or on the box. A held Enter presses nothing more. follow-up.test.ts 'Dismiss from the keyboard…' and 'Discard from the keyboard…' press Enter and check document.activeElement. Without the repair the focus was BODY. The pull request and delete parts now use the same helpers in dom.ts (isShown, focusedIn, keepFocus)."
+data:
+  resolution: done
