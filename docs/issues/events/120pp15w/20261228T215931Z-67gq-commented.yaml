@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZAMWKE7NRZE5AMBNJ567GQ
+subject: 120pp15w
+type: commented
+at: 2026-12-28T21:59:31Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: Commit 56c8d6f of the close reason is now 5354c6e, after a rebase.
