@@ -28,7 +28,7 @@ import {
   type Offer,
   offered,
 } from "./actions/index.ts";
-import { el, setClass, setText, sync } from "./dom.ts";
+import { el, focusedIn, keepFocus, setClass, setText, sync } from "./dom.ts";
 import type { ViewState } from "./state.ts";
 
 /** The elements of the delete part of the template. */
@@ -128,8 +128,7 @@ export function renderDelete(
   announce: HTMLElement,
   s: ViewState,
 ): void {
-  const focused = doc.activeElement as HTMLElement | null;
-  const active = focused && refs.root.contains(focused) ? focused : null;
+  const active = focusedIn(doc, refs.root);
   const a = s.actions;
   const line = offered(a).delete;
   const armed = a.deleteArmed;
@@ -185,7 +184,7 @@ export function renderDelete(
   );
 
   refs.root.hidden = refs.panel.hidden && refs.changed.hidden && refs.place.hidden;
-  keepFocus(refs, active, doc);
+  keepPartFocus(refs, active, doc);
   say(refs, announce, a, changed);
 }
 
@@ -193,24 +192,8 @@ export function renderDelete(
  * When the focused button of this part goes (Delete now, Keep it, a button of the place), the
  * focus goes where Enter changes nothing: to the line, or to the part itself.
  */
-function keepFocus(refs: DeleteRefs, active: HTMLElement | null, doc: Document): void {
-  if (!active || !doc.hasFocus()) {
-    return;
-  }
-  const visible =
-    active.isConnected &&
-    active.getClientRects().length > 0 &&
-    getComputedStyle(active).visibility !== "hidden";
-  if (visible) {
-    return;
-  }
-  const target =
-    refs.summary.getClientRects().length > 0
-      ? refs.summary
-      : refs.root.getClientRects().length > 0
-        ? refs.root
-        : (doc.getElementById("title") ?? doc.body);
-  target.focus({ preventScroll: true });
+function keepPartFocus(refs: DeleteRefs, active: HTMLElement | null, doc: Document): void {
+  keepFocus(doc, active, [refs.summary, refs.root, doc.getElementById("title") ?? doc.body]);
 }
 
 /** Say each state of the click, and a change of what would be lost, once to a screen reader. */

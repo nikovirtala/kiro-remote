@@ -37,7 +37,7 @@ import {
   WAIT_MEANS,
   wakeLine,
 } from "./actions/index.ts";
-import { el, setClass, setText, sync } from "./dom.ts";
+import { el, focusedIn, keepFocus, setClass, setText, sync } from "./dom.ts";
 import { pullName, pullUrl } from "./format.ts";
 import type { ViewState } from "./state.ts";
 import type { PullRef } from "./wire.ts";
@@ -339,41 +339,23 @@ function drawPlace(doc: Document, refs: PullRefs, a: ActionsState, more: string)
 /** The line under the field and which button does something now, for what is typed. */
 export function renderPullForm(refs: PullRefs, s: ViewState): void {
   const doc = refs.root.ownerDocument;
-  const focused = doc.activeElement as HTMLElement | null;
   // Only the focus of this part is looked after, and it is known before the draw takes it away.
-  const active = focused && refs.root.contains(focused) ? focused : null;
+  const active = focusedIn(doc, refs.root);
   const facts = pullForm(s.actions, refs.field.value);
   setText(refs.hint, facts.hint);
   refs.field.setAttribute("aria-invalid", facts.invalid ? "true" : "false");
   refs.link.setAttribute("aria-disabled", facts.link.disabled ? "true" : "false");
   refs.wait.setAttribute("aria-disabled", facts.wait.disabled ? "true" : "false");
   drawPlace(doc, refs, s.actions, facts.more);
-  keepFocus(refs, active, doc);
+  keepPartFocus(refs, active, doc);
 }
 
 /**
  * When the focused button of this part goes, the focus goes where Enter changes nothing: to the
  * row that it was on, or to the line that opens the part, or to the part itself.
  */
-function keepFocus(refs: PullRefs, active: HTMLElement | null, doc: Document): void {
-  if (!active || !doc.hasFocus()) {
-    return;
-  }
-  const visible =
-    active.isConnected &&
-    active.getClientRects().length > 0 &&
-    getComputedStyle(active).visibility !== "hidden";
-  if (visible) {
-    return;
-  }
-  const row = active.closest<HTMLElement>("li.pull");
-  const target =
-    row?.isConnected && row.getClientRects().length > 0
-      ? row
-      : refs.summary.getClientRects().length > 0
-        ? refs.summary
-        : refs.root;
-  target.focus({ preventScroll: true });
+function keepPartFocus(refs: PullRefs, active: HTMLElement | null, doc: Document): void {
+  keepFocus(doc, active, [active?.closest<HTMLElement>("li.pull"), refs.summary, refs.root]);
 }
 
 /** Draw the pull request part for the state. */
@@ -384,8 +366,7 @@ export function renderPulls(
   s: ViewState,
   on: { openLink(url: string): void },
 ): void {
-  const focused = doc.activeElement as HTMLElement | null;
-  const active = focused && refs.root.contains(focused) ? focused : null;
+  const active = focusedIn(doc, refs.root);
   const o = offered(s.actions);
   const deleted = s.session?.status === "deleted";
   refs.panel.hidden = !o.pullRequestsAdd;
@@ -441,7 +422,7 @@ export function renderPulls(
     refs.wake.hidden &&
     refs.place.hidden;
 
-  keepFocus(refs, active, doc);
+  keepPartFocus(refs, active, doc);
   sayPulls(refs, announce, s);
 }
 

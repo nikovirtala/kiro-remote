@@ -302,10 +302,17 @@ async function main(): Promise<void> {
   // Discuss in chat: one button. One click makes one message (SV-59): the button is inert for a
   // while after a press, so a double click, a double tap and a held key send one. A key that is
   // held makes repeated clicks, and those are stopped before they click.
+  // The same for the buttons of a follow-up: when one goes, the focus moves to the next, and a key
+  // that is still held down must not press that one too.
   refs.log.addEventListener(
     "keydown",
     (e) => {
-      if (e.repeat && (e.target as Element | null)?.closest("button[data-discuss]")) {
+      const target = e.target as Element | null;
+      if (
+        e.repeat &&
+        (target?.closest("button[data-discuss]") ||
+          ((e.key === "Enter" || e.key === " ") && target?.closest("button[data-act]")))
+      ) {
         e.preventDefault();
       }
     },

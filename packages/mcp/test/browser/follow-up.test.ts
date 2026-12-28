@@ -375,6 +375,106 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
     await context.close();
   }, 40_000);
 
+  /** What has the keyboard focus in the card: its id, its words and the click it belongs to. */
+  const focusOf = (view: FrameLocator) =>
+    view.locator("body").evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      return {
+        tag: a?.tagName ?? "",
+        id: a?.id ?? "",
+        text: (a?.textContent ?? "").trim(),
+        click: a?.dataset?.click ?? "",
+      };
+    });
+
+  /** Two follow-ups that the server refused, on an idle session, each with Send again, Copy text and Dismiss. */
+  async function twoRefused(id: string) {
+    session(id, { ended: true });
+    server.refuseNext("kiro_send_prompt", "forbidden", id);
+    server.refuseNext("kiro_send_prompt", "forbidden", id);
+    const opened = await card(id);
+    for (const [n, text] of ["first", "second"].entries()) {
+      await box(opened.view).fill(text);
+      await sendButton(opened.view).click();
+      await pw(opened.view.locator(".follow")).toHaveCount(n + 1, { timeout: 8_000 });
+      await pw(opened.view.locator(".follow .fu-words").last()).toContainText("Not sent", {
+        timeout: 8_000,
+      });
+    }
+    return opened;
+  }
+
+  it("Enter twice on Dismiss of two refused follow-ups sends nothing, with text in the box, and the next Tab reaches the next one's first button (tyjv9mk6)", async () => {
+    const id = "dismiss-keys";
+    const { page, context, view } = await twoRefused(id);
+    await box(view).fill("typed and not to be sent");
+    const dismiss = view.locator(".follow button", { hasText: "Dismiss" });
+    const second = await dismiss.last().getAttribute("data-click");
+    await dismiss.first().focus();
+    // Enter twice, as a person who means to dismiss both: the first dismisses, the second lands
+    // where Enter does nothing.
+    await page.keyboard.press("Enter");
+    await pw(view.locator(".follow")).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    // A held Enter too: its repeats press nothing.
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.down("Enter");
+      await sleep(80);
+    }
+    await page.keyboard.up("Enter");
+    await sleep(1_000);
+    expect(sendsOf(id)).toHaveLength(2);
+    await pw(view.locator(".follow")).toHaveCount(1);
+    await pw(box(view)).toHaveValue("typed and not to be sent");
+    expect(await focusOf(view)).toMatchObject({ tag: "PRE", click: "" });
+    expect(
+      await view
+        .locator("body")
+        .evaluate(() => (document.activeElement as HTMLElement).closest(".follow") !== null),
+    ).toBe(true);
+    // The next Tab: the next follow-up's first button.
+    await page.keyboard.press("Tab");
+    expect(await focusOf(view)).toEqual({
+      tag: "BUTTON",
+      id: "",
+      text: "Send again",
+      click: second,
+    });
+    // Its Dismiss, from the keyboard: the focus goes to the log, and not to the box.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    expect(await focusOf(view)).toMatchObject({ text: "Dismiss", click: second });
+    await page.keyboard.press("Enter");
+    await pw(view.locator(".follow")).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await sleep(500);
+    expect(await focusOf(view)).toMatchObject({ tag: "DIV", id: "log" });
+    expect(sendsOf(id)).toHaveLength(2);
+    await pw(box(view)).toHaveValue("typed and not to be sent");
+    await context.close();
+  }, 60_000);
+
+  it("Discard from the keyboard leaves the focus on the log, and Enter then sends nothing (tyjv9mk6)", async () => {
+    session("discard-keys", { ended: true });
+    server.dropNext("kiro_send_prompt", false, 100);
+    const { page, context, view } = await card("discard-keys");
+    await box(view).fill("one thing");
+    await sendButton(view).click();
+    const discard = view.getByRole("button", { name: "Discard" });
+    await discard.waitFor({ timeout: 15_000 });
+    await box(view).fill("the next one");
+    await discard.focus();
+    await page.keyboard.press("Enter");
+    server.stopDropping("kiro_send_prompt");
+    await pw(view.locator(".follow")).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await sleep(500);
+    expect(await focusOf(view)).toMatchObject({ tag: "DIV", id: "log" });
+    await pw(box(view)).toHaveValue("the next one");
+    expect(sendsOf("discard-keys")).toHaveLength(0);
+    await context.close();
+  }, 40_000);
+
   it("copies the text, or selects it where the frame does not allow the clipboard", async () => {
     session("copy", { ended: true });
     server.dropNext("kiro_send_prompt", false, 100);
