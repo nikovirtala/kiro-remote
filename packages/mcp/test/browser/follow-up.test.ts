@@ -1066,6 +1066,37 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
     await context.close();
   }, 40_000);
 
+  it("keeps the height of Send, and so the footer, when its label changes with text at 200% at 390 pixels (5p6rsd2e)", async () => {
+    session("labels", { running: true });
+    const { page, context, view } = await card("labels", { width: 390, height: 844, touch: true });
+    await view.locator("body").evaluate(() => {
+      document.body.style.fontSize = "28px";
+    });
+    await pw(sendButton(view)).toHaveText("Send after the running turn");
+    const measure = () =>
+      view.locator("body").evaluate(() => {
+        const top = (sel: string) =>
+          Math.round((document.querySelector(sel) as HTMLElement).getBoundingClientRect().top);
+        const send = (
+          document.getElementById("compose-send") as HTMLElement
+        ).getBoundingClientRect();
+        return {
+          sendHeight: Math.round(send.height),
+          sendWidth: Math.round(send.width),
+          footer: top(".foot"),
+          refresh: top("#refresh"),
+        };
+      });
+    const before = await measure();
+    // The turn ends: the button now says "Send now", which takes one line where the other takes two.
+    server.world.say("labels", "T1", "Done.");
+    server.world.endTurn("labels", "T1");
+    await pw(sendButton(view)).toHaveText("Send now", { timeout: 15_000 });
+    await settled(page, view);
+    expect(await measure()).toEqual(before);
+    await context.close();
+  }, 40_000);
+
   it("makes no request of its own", async () => {
     session("quiet", { ended: true });
     const { page, context } = await newPage();
