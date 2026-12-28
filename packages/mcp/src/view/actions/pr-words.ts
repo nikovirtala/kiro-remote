@@ -275,24 +275,29 @@ export function prClickWords(c: Click, canAct: boolean): ClickWords | null {
     }
     case "unconfirmed": {
       const refusedRetry = c.attempts > 1 && c.reason !== null && !isUnconfirmedCode(c.reason);
+      // The server answered, with an error that the card has no rule for: it is said as an error,
+      // with the server's words, and it may still have been done.
+      const unknown = c.reason === "unknown-error";
+      const head = unknown
+        ? `The server answered with an error, so ${v.may(pr)}.`
+        : `No answer came, so ${v.may(pr)}.`;
+      const known = unknown ? c.detail : null;
       if (!canAct) {
-        return words(
-          `No answer came, so ${v.may(pr)}. It cannot be tried again on this session.`,
-          "warn",
-          ["discard"],
-          { note: "Discard: it may still have gone through." },
-        );
+        return words(`${head} It cannot be tried again on this session.`, "warn", ["discard"], {
+          note: "Discard: it may still have gone through.",
+          detail: known,
+        });
       }
       const why = refusedRetry ? prRefusalWords(c.action, c.reason, pr) : null;
       return words(
         refusedRetry
-          ? `No answer came, so ${v.may(pr)}. Trying again was refused: ${why ?? "the server refused it."}`
-          : `No answer came, so ${v.may(pr)}. Try again is safe: it is done once at most.`,
+          ? `${head} Trying again was refused: ${why ?? "the server refused it."}`
+          : `${head} Try again is safe: it is done once at most.`,
         "warn",
         ["retry", "discard"],
         {
           note: "Discard: it may still have gone through. The other buttons here wait for your choice.",
-          detail: refusedRetry && why === null ? c.detail : null,
+          detail: (refusedRetry && why === null) || unknown ? c.detail : null,
         },
       );
     }

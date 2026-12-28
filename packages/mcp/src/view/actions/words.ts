@@ -168,6 +168,7 @@ const UNCONFIRMED: Readonly<Record<string, string>> = {
   "connection-lost": "The connection was lost before an answer came.",
   "idempotency-key-in-progress": "Kiro is still taking it.",
   unrecognised: "No usable answer came.",
+  "unknown-error": "The server answered with an error that the card does not know.",
 };
 
 /**

@@ -140,7 +140,8 @@ export function mount(doc: Document): Refs {
   };
   // Send is as high and as wide as its longest label, whichever it shows, so that nothing below it
   // moves when its label changes, at any text size: the longest is drawn, unseen, in the same cell.
-  refs.composeSend.style.setProperty("--send-longest", JSON.stringify(longestSendLabel()));
+  // Copy text, which stands where Send stood once the box is locked, takes the same room.
+  refs.compose.style.setProperty("--send-longest", JSON.stringify(longestSendLabel()));
   refs.titleMore.addEventListener("toggle", () => {
     refs.titleSlot.classList.toggle("whole", refs.titleMore.open);
   });

@@ -14,6 +14,7 @@ import {
 } from "@modelcontextprotocol/ext-apps";
 import { parsePr, pullForm } from "./actions/index.ts";
 import { DISCUSS_WORDS, Discuss } from "./discuss.ts";
+import { PlaceFollower } from "./follow-place.ts";
 import { rowTitle } from "./list.ts";
 import { NoteSender } from "./note.ts";
 import {
@@ -101,19 +102,22 @@ async function copyText(
   source: HTMLElement,
   button: HTMLButtonElement,
 ): Promise<void> {
+  // The words are in a label of their own where the button has one (Copy under the box, which
+  // keeps the room of Send's longest label), and are the button's text elsewhere.
+  const shown = button.querySelector<HTMLElement>(".send-label") ?? button;
   // The label is remembered once: a second click while it says "Copied" must not keep that word.
   if (button.dataset.label === undefined) {
-    button.dataset.label = button.textContent ?? "";
+    button.dataset.label = shown.textContent ?? "";
   }
   const label = button.dataset.label;
   const said = (words: string, now: string) => {
     refs.announce.textContent = "";
     refs.announce.textContent = words;
-    button.textContent = now;
+    shown.textContent = now;
     globalThis.clearTimeout(Number(button.dataset.timer));
     button.dataset.timer = String(
       globalThis.setTimeout(() => {
-        button.textContent = label;
+        shown.textContent = label;
       }, 2_000),
     );
   };
@@ -188,6 +192,7 @@ async function main(): Promise<void> {
     onSession: (state) => {
       renderSession(refs, state, clock.now(), handlers);
       refs.back.hidden = !views.canLeave;
+      showPlace();
     },
   });
 
@@ -360,6 +365,32 @@ async function main(): Promise<void> {
     renderCompose(refs, follower.state);
   });
 
+  // What came of a press on pull requests is brought into view as the direct result of the press,
+  // and never against the person: see follow-place.ts.
+  const places = new PlaceFollower(document, {
+    card: refs.card,
+    log: refs.log,
+    placeFor: (sessionId, clickId) => {
+      const place = refs.pr.place;
+      return views.screen === "session" &&
+        views.sessionState?.sessionId === sessionId &&
+        !place.hidden &&
+        place.dataset.click === clickId
+        ? place
+        : null;
+    },
+    wordsOf: () => refs.pr.placeWords.textContent ?? "",
+  });
+  const followClick = (clickId: string | undefined) => {
+    const sessionId = views.sessionState?.sessionId;
+    if (clickId && sessionId) {
+      places.start(sessionId, clickId);
+    } else {
+      places.stop();
+    }
+  };
+  const showPlace = () => places.update();
+
   // Pull requests. The field and its two buttons link and wait; the entries of the list unlink and
   // stop; the entries above it say what became of a click and offer Try again, Discard and Dismiss.
   // A button that is `aria-disabled` stays in the tab order, says why, and does nothing.
@@ -373,6 +404,9 @@ async function main(): Promise<void> {
       refs.pr.sent = follower.actions.clicks.at(-1)?.id ?? null;
     }
     renderPullForm(refs.pr, follower.state);
+    if (made) {
+      followClick(follower.actions.clicks.at(-1)?.id);
+    }
     return made;
   };
   const isOff = (button: HTMLElement) => button.getAttribute("aria-disabled") === "true";
@@ -433,7 +467,11 @@ async function main(): Promise<void> {
     }
     switch (button.dataset.act) {
       case "retry":
-        follower.retry(clickId);
+        if (follower.retry(clickId)) {
+          renderPullForm(refs.pr, follower.state);
+          followClick(clickId);
+          return;
+        }
         break;
       case "discard":
         follower.discard(clickId);

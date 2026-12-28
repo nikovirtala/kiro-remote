@@ -773,6 +773,147 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     }, 120_000);
   }
 
+  /** Where the place is in the host's window, and whether all of it can be seen there. */
+  const placeInView = async (page: Page, view: FrameLocator) => {
+    const box = await place(view).boundingBox();
+    const height = page.viewportSize()?.height ?? 0;
+    return box !== null && box.y >= 0 && box.y + box.height <= height;
+  };
+
+  /** A phone-sized card on a session with 14 links, so that the place is below the screen's edge. */
+  async function longList(id: string) {
+    session(id, {
+      links: Array.from({ length: 14 }, (_, i) => ({
+        repo: "me/tool",
+        number: i + 1,
+        prState: "open",
+      })),
+    });
+    const opened = await card(id, { width: 390, height: 844, touch: true });
+    await pw(items(opened.view)).toHaveCount(14, { timeout: 10_000 });
+    return opened;
+  }
+  const hostScroll = (page: Page) => page.evaluate(() => Math.round(scrollY));
+
+  it("brings the whole place, with its buttons, into view after a press on a phone with a long list (bwxxm5dg)", async () => {
+    const id = "farplace";
+    const { page, context, view } = await longList(id);
+    server.refuseNext("kiro_unlink_pull_request", "forbidden", id);
+    await row(view, "me/tool#1").locator("button").tap();
+    await pw(words(view)).toContainText("Not unlinked me/tool#1", { timeout: 1_000 });
+    await pw(placeButtons(view)).toHaveText(["Dismiss"]);
+    await expect.poll(() => placeInView(page, view), { timeout: 3_000 }).toBe(true);
+    // The focus is not taken: it is nowhere in the place.
+    expect(
+      await view.locator("body").evaluate(() => !!document.activeElement?.closest("#pr-place")),
+    ).toBe(false);
+    await context.close();
+  }, 60_000);
+
+  /**
+   * A press whose answer, a refusal, comes `ms` later, then what the person does while it is out.
+   * When the answer has come, the page must be where the person left it.
+   */
+  async function pressThen(
+    id: string,
+    ms: number,
+    meanwhile: (page: Page, view: FrameLocator) => Promise<void>,
+  ) {
+    const { page, context, view } = await longList(id);
+    server.delayNext("kiro_unlink_pull_request", ms, (a) => a.sessionId === id);
+    server.refuseNext("kiro_unlink_pull_request", "forbidden", id);
+    await row(view, "me/tool#1").locator("button").tap();
+    await pw(words(view)).toContainText("Unlinking me/tool#1", { timeout: 2_000 });
+    // The press is over, and the card has brought "Unlinking…" into view.
+    await sleep(800);
+    await meanwhile(page, view);
+    await sleep(300);
+    const before = await hostScroll(page);
+    await pw(words(view)).toContainText("Not unlinked me/tool#1", { timeout: ms + 8_000 });
+    await sleep(1_000);
+    expect(await hostScroll(page)).toBe(before);
+    await context.close();
+  }
+
+  it("does not move the page for the answer after a script or the scrollbar has scrolled it (bwxxm5dg)", async () => {
+    await pressThen("scrolledby", 3_000, async (page) => {
+      await page.evaluate(() => scrollTo(0, 0));
+    });
+  }, 60_000);
+
+  it("does not move the page for the answer after a wheel has scrolled it (bwxxm5dg)", async () => {
+    await pressThen("wheeled", 3_000, async (page, view) => {
+      const box = await row(view, "me/tool#1").boundingBox();
+      await page.mouse.move((box?.x ?? 0) + 5, Math.max(5, box?.y ?? 0));
+      await page.mouse.wheel(0, -300);
+    });
+  }, 60_000);
+
+  it("does not move the page for the answer after a scroll key (bwxxm5dg)", async () => {
+    await pressThen("pagekey", 3_000, async (page) => {
+      await page.keyboard.press("PageUp");
+    });
+  }, 60_000);
+
+  it("does not move the page for the answer after typing in the box (bwxxm5dg)", async () => {
+    await pressThen("typed", 3_000, async (page, view) => {
+      await view.locator("#compose-text").focus();
+      await page.keyboard.type("note");
+    });
+  }, 60_000);
+
+  it("does not move the page for an answer that comes more than 5 seconds after the press (bwxxm5dg)", async () => {
+    // Nothing is done meanwhile: the refusal makes the place taller, and would bring its new
+    // bottom into view if the card still followed it.
+    await pressThen("late", 6_000, async () => undefined);
+  }, 60_000);
+
+  it("says an error that it has no rule for as an error, with the server's words as text, and Try again keeps the key (bwxxm5dg)", async () => {
+    const id = "unknownerror";
+    session(id);
+    const { context, view } = await card(id);
+    server.refuseNext("kiro_link_pull_request", '<img src=x onerror="window.__pwned=1">boom', id);
+    await trigger(view, "link");
+    await pw(words(view)).toHaveText(
+      "The server answered with an error, so me/tool#7 may be linked. Try again is safe: it is done once at most.",
+      { timeout: 8_000 },
+    );
+    await pw(view.locator("#pr-place-detail")).toHaveText(
+      'The server said: <img src=x onerror="window.__pwned=1">boom',
+    );
+    expect(await view.locator("#pr-place img").count()).toBe(0);
+    await pw(placeButtons(view)).toHaveText(["Try again", "Discard"]);
+    // The place's words are its buttons' description.
+    await pw(placeButtons(view).first()).toHaveAccessibleDescription(
+      /The server answered with an error/,
+    );
+    await placeButtons(view).filter({ hasText: "Try again" }).click();
+    await expectEffect(view, "link");
+    const keys = callsOf("link", id).map((c) => c.args.idempotencyKey);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    await context.close();
+  }, 60_000);
+
+  it("tells a screen reader that the other buttons wait for the click that is out (bwxxm5dg)", async () => {
+    const id = "waitsay";
+    session(id, { links: [{ repo: "me/tool", number: 1, prState: "open" }] });
+    const { context, view } = await card(id);
+    server.delayNext("kiro_link_pull_request", 4_000, (a) => a.sessionId === id);
+    await trigger(view, "link");
+    await pw(words(view)).toContainText("Linking me/tool#7", { timeout: 8_000 });
+    const waiting = /Linking me\/tool#7.*The other buttons here wait for the answer/;
+    await pw(row(view, "me/tool#1").locator("button")).toHaveAccessibleDescription(waiting);
+    await pw(view.locator("#pr-wait")).toHaveAccessibleDescription(waiting);
+    await expectEffect(view, "link");
+    // Once nothing is out, a button is described by its own words again.
+    await pw(row(view, "me/tool#1").locator("button")).toHaveAccessibleDescription("");
+    await pw(view.locator("#pr-wait")).toHaveAccessibleDescription(
+      "Wait: the session is woken once when it merges or closes.",
+    );
+    await context.close();
+  }, 60_000);
+
   it("moves the focus after Unlink or Dismiss from the keyboard where Enter changes nothing", async () => {
     session("focus", {
       links: [

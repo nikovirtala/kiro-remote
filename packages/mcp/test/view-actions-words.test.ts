@@ -244,14 +244,19 @@ describe("what a failed call means", () => {
       "unconfirmed",
       "not-waiting",
     ],
-    ["a failure of the service", toolError("Internal Server Error"), "unconfirmed", "unrecognised"],
+    [
+      "a failure of the service",
+      toolError("Internal Server Error"),
+      "unconfirmed",
+      "unknown-error",
+    ],
     [
       "a failed validation",
       toolError('[{"origin":"string","code":"too_small"}]'),
       "unconfirmed",
-      "unrecognised",
+      "unknown-error",
     ],
-    ["no text", toolError(""), "unconfirmed", "unrecognised"],
+    ["no text", toolError(""), "unconfirmed", "unknown-error"],
     ["a lost connection", lost, "unconfirmed", "connection-lost"],
     [
       "a missing scope",

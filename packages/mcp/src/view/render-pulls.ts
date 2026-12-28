@@ -266,8 +266,10 @@ function drawRows(
           settling && !out ? ": done, waiting for the record to show it" : ""
         }`,
       );
-      // While a click on pull requests is out, this one waits: the place at the end says why.
+      // While a click on pull requests is out, this one waits: the place at the end says why, and
+      // a screen reader hears it with the button.
       act.setAttribute("aria-disabled", out || settling ? "true" : "false");
+      waitsFor(act, out);
     },
   );
 }
@@ -314,6 +316,8 @@ function drawPlace(doc: Document, refs: PullRefs, a: ActionsState, more: string)
     click && isPullClick(click) ? prClickWords(click, canRetry(a, click) && !isGone(a)) : null;
   const text = words?.words ?? more;
   refs.place.hidden = text === "";
+  // Which click the place speaks of, so that the page can bring the place of a press into view.
+  refs.place.dataset.click = words && click ? click.id : "";
   setText(refs.placeWords, text);
   setClass(refs.placeWords, `pc-words ${words ? TONE[words.tone] : "tone-neutral"}`);
   setText(refs.placeNote, words?.note ?? "");
@@ -332,8 +336,28 @@ function drawPlace(doc: Document, refs: PullRefs, a: ActionsState, more: string)
     },
     (button, b) => {
       button.dataset.click = b.clickId;
+      // The place's words are the reason for its buttons.
+      button.setAttribute("aria-describedby", PLACE_WORDS);
     },
   );
+}
+
+/** The ids of the place's words, its note and the server's words. */
+const PLACE_WORDS = "pr-place-words pr-place-note pr-place-detail";
+
+/**
+ * A button that waits for the click that is out is described by the place's words, which say so
+ * ("The other buttons here wait for the answer"); otherwise by what it has of its own.
+ */
+function waitsFor(button: HTMLElement, out: boolean, own?: string): void {
+  const want = out ? (own ? `${PLACE_WORDS} ${own}` : PLACE_WORDS) : own;
+  if (want === undefined) {
+    if (button.hasAttribute("aria-describedby")) {
+      button.removeAttribute("aria-describedby");
+    }
+  } else if (button.getAttribute("aria-describedby") !== want) {
+    button.setAttribute("aria-describedby", want);
+  }
 }
 
 /** The line under the field and which button does something now, for what is typed. */
@@ -346,6 +370,9 @@ export function renderPullForm(refs: PullRefs, s: ViewState): void {
   refs.field.setAttribute("aria-invalid", facts.invalid ? "true" : "false");
   refs.link.setAttribute("aria-disabled", facts.link.disabled ? "true" : "false");
   refs.wait.setAttribute("aria-disabled", facts.wait.disabled ? "true" : "false");
+  const out = pullOut(s.actions) !== null;
+  waitsFor(refs.link, out, "pr-link-means");
+  waitsFor(refs.wait, out, "pr-wait-means");
   drawPlace(doc, refs, s.actions, facts.more);
   keepPartFocus(refs, active, doc);
 }
