@@ -98,9 +98,10 @@ mise exec -- pnpm --filter @nikovirtala/kiro-remote-cdk test
 
 ## DynamoDB paths against the AWS Emulator
 
-The emulator tests last ran, all green five times in a row, on **AWS Emulator 1.0.1392
-(2026.12.25)**, installed from `LTS/latest`. Start a fresh emulator for a run: the tests
-create and delete their own tables and queues, but a stopped emulator is the only reset.
+CI runs the emulator tests on every pull request, against the version that `EMULATOR_VERSION` pins in
+[`ci.yml`](../.github/workflows/ci.yml) ([what runs where](#what-runs-where)). On your machine, use
+that version, or a newer one if you want to see what changes. Start a fresh emulator for a run: the
+tests create and delete their own tables and queues, but a stopped emulator is the only reset.
 
 What the emulator does differently from DynamoDB, as far as these tests meet it:
 
