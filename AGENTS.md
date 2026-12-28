@@ -10,6 +10,8 @@ GitHub tests every pull request on its own ([`ci.yml`](.github/workflows/ci.yml)
 
 There is one way out for a known fault of the product. When an open issue already names the failing test, you may run the failed jobs again once (`gh run rerun <id> --failed`), and you name that issue in the pull request. If the test fails again, or no open issue names it, the pull request is not done, and you say so in it. A branch that conflicts with its base gets no run at all ([what is tested](docs/testing.md#what-runs-where)), so rebase it at once instead of waiting for `ci`.
 
+**A new button on the card** (`packages/mcp/src/view`) needs a row in `TABLE` of `packages/mcp/test/browser/every-button.test.ts` (what it writes, and what a second press may do) and a state of that test that shows it. The test fails for a button that is in no row, and for a row, an offer or a new place in the code that makes a button that no state shows; it cannot see a button that an existing place draws in a new case, so add the state yourself ([the test](docs/testing.md#the-session-view-turned-on)).
+
 ## Generic skills
 
 These skills are read where they live, in [nikovirtala/skills](https://github.com/nikovirtala/skills), not copied here. Read the skill's `SKILL.md` before the work it covers, and follow it.

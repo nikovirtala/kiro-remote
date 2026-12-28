@@ -87,14 +87,14 @@ jobs:
   # so the files of one runner run one after the other; vitest's --shard spreads the files over
   # runners, and a file that is added is in some shard without a change here.
   browser:
-    name: browser tests (${{ matrix.shard }}/3)
+    name: browser tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       # Every shard's result is worth having.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     env:
       # A browser suite that cannot run fails here instead of being skipped (docs/testing.md).
       KIRO_REMOTE_REQUIRE_SUITES: browser
@@ -136,10 +136,10 @@ jobs:
       # The system libraries are not in the cache, so they are installed on every run.
       - name: Install Chromium's system libraries
         run: pnpm --filter @nikovirtala/kiro-remote-mcp exec playwright install-deps chromium
-      - name: Test the browser project, shard ${{ matrix.shard }} of 3
+      - name: Test the browser project, shard ${{ matrix.shard }} of 4
         env:
           SHARD: ${{ matrix.shard }}
-        run: pnpm --filter @nikovirtala/kiro-remote-mcp exec vitest run --project browser --shard="$SHARD/3"
+        run: pnpm --filter @nikovirtala/kiro-remote-mcp exec vitest run --project browser --shard="$SHARD/4"
 
   # (d) The suites that run on the AWS Emulator. AWS says it needs no account, and the job holds no
   # credentials (docs/testing.md#what-runs-where). The packages with emulator suites run in full: a

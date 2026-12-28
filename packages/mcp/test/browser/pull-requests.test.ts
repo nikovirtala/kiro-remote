@@ -127,6 +127,9 @@ async function trigger(view: FrameLocator, action: Action, text = URL7) {
   if (action === "link" || action === "wait") {
     await openPanel(view);
     await field(view).fill(text);
+    // The panel that opened makes the card taller, and basic-host grows its frame after it: a click
+    // measured before the frame has grown lands where the button was, and presses nothing.
+    await settled(view.owner().page(), view);
     await view.locator(action === "link" ? "#pr-link" : "#pr-wait").click();
   } else {
     await view.locator(`#pulls button[data-act="${action}"]`).click();
@@ -267,6 +270,12 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
 
   afterEach(async () => {
     server.world.github = "on";
+    // A test that failed while its calls were cut, or before a refusal was taken, leaves them: the
+    // next test starts without.
+    for (const tool of Object.values(TOOL)) {
+      server.stopDropping(tool);
+    }
+    server.forgetRefusals();
     // A pull request links to one session: the links of a test that has ended are forgotten, so
     // that the next test's me/tool#7 is not "linked to another session".
     for (const s of server.world.sessions.values()) {
@@ -686,72 +695,6 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     await context.close();
   }, 90_000);
 
-  it("a double click on Unlink unlinks one pull request, at 900 pixels with two links, wherever it lands", async () => {
-    for (const [target, top] of [
-      ["me/tool#2", 3],
-      ["me/tool#1", 3],
-      ["me/tool#2", -3],
-    ] as const) {
-      const id = `dbl-${target}-${top}`.replace(/[#/]/g, "-");
-      session(id, {
-        links: [
-          { repo: "me/tool", number: 1, prState: "open" },
-          { repo: "me/tool", number: 2, prState: "open" },
-        ],
-      });
-      const { page, context, view } = await card(id, { width: 900, height: 900 });
-      await pw(items(view)).toHaveCount(2);
-      const button = row(view, target).locator("button");
-      await button.scrollIntoViewIfNeeded();
-      await settled(page, view);
-      const box = (await button.boundingBox()) as {
-        x: number;
-        y: number;
-        height: number;
-        width: number;
-      };
-      const y = top > 0 ? box.y + top : box.y + box.height + top;
-      await page.mouse.dblclick(box.x + box.width / 2, y);
-      await sleep(1_500);
-      expect(callsOf("unlink", id).map((c) => c.args.pr)).toEqual([target]);
-      await context.close();
-    }
-  }, 90_000);
-
-  it("a double click on Dismiss or Discard presses nothing else", async () => {
-    session("dblplace", { links: [{ repo: "me/tool", number: 1, prState: "open" }] });
-    const { page, context, view } = await card("dblplace", { width: 390, height: 844 });
-    // Dismiss, after a refusal: the field still holds the pull request, and Link is right above.
-    server.refuseNext("kiro_link_pull_request", "forbidden");
-    await trigger(view, "link", "me/tool#7");
-    const dismiss = placeButtons(view).filter({ hasText: "Dismiss" });
-    await pw(dismiss).toBeVisible({ timeout: 8_000 });
-    await dismiss.scrollIntoViewIfNeeded();
-    await settled(page, view);
-    // Both clicks land on the point where Dismiss is as the click begins: the locator measures it
-    // then, and checks that the point hits it, so nothing that moved after `settled` is hit instead.
-    await dismiss.dblclick();
-    await sleep(1_500);
-    await pw(place(view)).toBeHidden();
-    expect(callsOf("link", "dblplace")).toHaveLength(1);
-    expect(callsOf("unlink", "dblplace")).toHaveLength(0);
-    // Discard, after a call with no answer.
-    server.dropNext("kiro_wait_for_pull_request", false, 100);
-    await view.locator("#pr-wait").click();
-    const discard = placeButtons(view).filter({ hasText: "Discard" });
-    await pw(discard).toBeVisible({ timeout: 20_000 });
-    server.stopDropping("kiro_wait_for_pull_request");
-    await discard.scrollIntoViewIfNeeded();
-    await settled(page, view);
-    await discard.dblclick();
-    await sleep(1_500);
-    await pw(place(view)).toBeHidden();
-    expect(callsOf("link", "dblplace")).toHaveLength(1);
-    expect(callsOf("unlink", "dblplace")).toHaveLength(0);
-    expect(pullsOf("dblplace")).toHaveLength(0);
-    await context.close();
-  }, 60_000);
-
   for (const where of [
     { name: "at 900 pixels", opts: { width: 900, height: 900 }, big: false },
     {
@@ -787,6 +730,9 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
         });
       }
       await openPanel(view);
+      // The larger text and the panel make the card taller, and basic-host grows its frame after
+      // it: a click before that lands where the button was.
+      await settled(view.owner().page(), view);
       const trace = partSampler(view);
       // A refusal of two lines, then the unlink; no answer, then Try again.
       server.refuseNext("kiro_unlink_pull_request", "repos not permitted: x");
