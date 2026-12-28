@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MAYYSWVC9PZD2AWFEJ45YR10
+subject: 4ja9xrct
+type: proposed
+at: 2026-12-28T18:32:32Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: Pin the kiro-cli version in one file of the repository
+  template: nygard
+  template_version: 1
