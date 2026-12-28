@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ6JX5GC1APBYE9D5M9PZD8
+subject: qe3v0kb7
+type: closed
+at: 2026-12-28T20:48:31Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Point 1: a running row has no time (rowAge/rowAgeName), tests in render.test.ts and session-page.test.ts, screenshots list-running-*. Points 2, 3, 4: tests that fail on the old code (render.test.ts 101-199 case, fresh.test.ts server clock ahead, session-page.test.ts announce twice and Load more during a refresh). Point 5: design 5.4 names what the quiet time counts from (and the code no longer counts the turn's start). Point 6: askedWords in the page cuts at a whole word and adds an ellipsis. Point 7: .live::before margin. Point 8: opened as pak0p1b9, linked relates-to."
+data:
+  resolution: done
