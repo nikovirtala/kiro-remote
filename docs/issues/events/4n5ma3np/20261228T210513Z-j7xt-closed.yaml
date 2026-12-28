@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ7HFGZ0SFF5JBS2GNFJ7XT
+subject: 4n5ma3np
+type: closed
+at: 2026-12-28T21:05:13Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: kiro-agent@users.noreply.github.com
+reason: "Scripts, workflow and tests are in this pull request. (1) scripts/kiro-cli-latest.mjs finds a newer, served version and scripts/kiro-cli-pr.mjs opens one pull request that changes only packages/bridge/kiro-cli.version, and opens none when Kiro has no newer one (same, older and not-served runs do nothing; packages/core/test/kiro-cli-version.test.ts). (2) The pull request turns on auto-merge with rebase for a minor or patch version, so GitHub merges it when the required check ci is green on its last commit; a red ci leaves it open and names the failing job in its checks; a major version is left to a person. (3) Throwaway draft pull request 105 set the file to 3.99.0, which the install script does not serve: engine check and ci were red (run 52384019144), and it was closed and its branch deleted. What runs for real needs the token, the environment and the auto-merge setting, which only a person can create: they are the steps of the pull request."
+data:
+  resolution: done
