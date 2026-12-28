@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 
-test("the app requires these context keys and no other", () => {
+test("the app requires these context keys and no other (the kiro-cli version is a file, not a key)", () => {
   const app = fileURLToPath(new URL("../bin/app.ts", import.meta.url));
   const { status, stderr } = spawnSync(process.execPath, [app], {
     encoding: "utf8",
@@ -18,6 +18,5 @@ test("the app requires these context keys and no other", () => {
     "publicBaseUrl",
     "cognitoDomainPrefix",
     "allowedRepos",
-    "kiroCliVersion",
   ]);
 }, 30_000);

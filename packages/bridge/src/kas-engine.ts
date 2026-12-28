@@ -1,7 +1,7 @@
 /**
  * The direct KAS engine client used by the Lambda bridge.
  *
- * kiro-cli 3.8.0 runs its ACP agent as a bundled Node server (KAS). kiro-cli
+ * kiro-cli runs its ACP agent as a bundled Node server (KAS). kiro-cli
  * itself cannot start that server inside Lambda (its `prctl(PR_SET_PDEATHSIG)`
  * call fails with EPERM there), so the Lambda image carries the unpacked engine
  * under `/opt/kiro` and this module starts it directly, with the same command
@@ -17,6 +17,15 @@
  * `session/update` notifications), `session/prompt`, and a remote
  * `session/delete`. The turn itself runs in Kiro's cloud sandbox; the engine
  * only relays its updates, so a short-lived engine per command is enough.
+ *
+ * The launch command, the environment and the ACP methods below are an internal, unversioned
+ * interface of kiro-cli, so they are checked for the version in `packages/bridge/kiro-cli.version`
+ * whenever it moves: by reading its engine (`docs/testing.md`, "Moving the version") and by the
+ * engine smoke (`scripts/engine-smoke.sh`, job `engine` of CI), which starts the engine in the
+ * built image with this module's own launch spec and fails when it does not answer as below.
+ * The engine starts trusted unless it is given `--workspace-trust=untrusted`; an untrusted engine
+ * refuses `session/new` for a cloud sandbox, and the smoke would fail on that, so the flag is not
+ * passed and nothing here depends on its default except through that check.
  *
  * The API key travels only in the child env; nothing here logs the env.
  */
@@ -96,7 +105,7 @@ export function kasSpawnSpec(args: {
 /**
  * Whether `err` is Kiro's definite answer that the remote session does not exist.
  *
- * kiro-cli 3.8.0's engine (KAS) loads a remote session with the service's LoadSession call. When
+ * The engine (KAS) of kiro-cli loads a remote session with the service's LoadSession call. When
  * the service answers SpaceNotFoundException or SessionNotFoundException (HTTP 404, the way a
  * session deleted in the Kiro Web console reads) the engine's remote source returns null, and
  * `session/load` throws its SessionNotFoundError: JSON-RPC code -32000, message

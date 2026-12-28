@@ -1,7 +1,8 @@
 /**
- * Pure selection logic for the opt-in production assets wired by bin/app.ts.
+ * Pure selection logic for the production assets wired by bin/app.ts.
  *
- * `-c kiroCliVersion=<ver>` is the SINGLE opt-in trigger for ALL real assets:
+ * The kiro-cli version (read by bin/app.ts from `packages/bridge/kiro-cli.version`,
+ * see [`./kiro-cli-version.ts`](./kiro-cli-version.ts)) selects ALL real assets:
  *   - the real Lambda bridge container image, built from
  *     [`packages/bridge/Dockerfile.lambda`](../../bridge/Dockerfile.lambda) via
  *     `DockerImageCode.fromImageAsset` (needs Docker, happens on the
@@ -10,17 +11,16 @@
  *   - the real bundled API Lambda {@link Code} (esbuild in-process, no Docker;
  *     see [`./api-asset.ts`](./api-asset.ts)).
  *
- * When the flag is ABSENT, every selection stays `undefined` so the construct
- * falls back to its lightweight placeholders and `cdk synth` needs no Docker
- * and no bundler (the constrained CI/sandbox path): the bridge functions then
- * use a placeholder {@link DockerImageCode} that references a not-yet-deployed
- * ECR repo.
+ * When no version is given (the unit tests), every selection stays `undefined`
+ * so the construct falls back to its lightweight placeholders and needs no
+ * Docker and no bundler: the bridge functions then use a placeholder
+ * {@link DockerImageCode} that references a not-yet-deployed ECR repo.
  *
- * Dockerfile.lambda's `KIRO_CLI_VERSION` build ARG has NO default, so the real
- * path must be rejected with a CLEAR error whenever the trigger is present but
- * blank. This module stays pure and side-effect free: the Docker build and the
- * esbuild bundle are provided as factory callbacks so this logic (and its fail-
- * clear behaviour) is unit-testable WITHOUT invoking Docker or esbuild.
+ * Dockerfile.lambda's `KIRO_CLI_VERSION` build ARG has NO default, so a blank
+ * version must be rejected with a CLEAR error. This module stays pure and
+ * side-effect free: the Docker build and the esbuild bundle are provided as
+ * factory callbacks so this logic (and its fail-clear behaviour) is
+ * unit-testable WITHOUT invoking Docker or esbuild.
  */
 
 import type { Code, DockerImageCode } from "aws-cdk-lib/aws-lambda";
@@ -56,8 +56,8 @@ export const BRIDGE_IMAGE_EXCLUDES: readonly string[] = [
 /** The opt-in context inputs resolved by bin/app.ts. */
 export interface AppAssetsInput {
   /**
-   * The raw `-c kiroCliVersion=<ver>` context value (or `undefined` when the
-   * flag is omitted). Any non-undefined value opts into the real assets.
+   * The kiro-cli version (or `undefined` for the placeholder path). Any
+   * non-undefined value selects the real assets.
    */
   kiroCliVersion?: string;
 }
@@ -79,7 +79,7 @@ export interface AppAssetsFactories {
 /** The resolved asset selection passed through to the construct props. When a
  * field is `undefined` the construct uses its placeholder. */
 export interface AppAssets {
-  /** The validated kiro-cli version, when the real path is opted into. */
+  /** The validated kiro-cli version, when the real assets are selected. */
   kiroCliVersion?: string;
   /**
    * A factory that builds the real Lambda bridge image for a given
@@ -93,37 +93,33 @@ export interface AppAssets {
 }
 
 /**
- * Resolve which assets the app should wire from the opt-in `kiroCliVersion`
- * context value.
+ * Resolve which assets the app should wire from the kiro-cli version.
  *
- *   - flag absent (`undefined`) => placeholders (all fields `undefined`); no
+ *   - absent (`undefined`) => placeholders (all fields `undefined`); no
  *     factory is invoked, so synth needs no Docker/bundler.
- *   - flag present but blank/whitespace => throws a descriptive {@link Error}
+ *   - present but blank/whitespace => throws a descriptive {@link Error}
  *     (Dockerfile.lambda's `KIRO_CLI_VERSION` ARG has no default, so an empty
  *     value would produce an unusable image).
- *   - flag present and non-blank => bundles the API code, returns a
+ *   - present and non-blank => bundles the API code, returns a
  *     version-bound Lambda image factory, and returns the trimmed version.
  */
 export function selectAppAssets(input: AppAssetsInput, factories: AppAssetsFactories): AppAssets {
   const raw = input.kiroCliVersion;
 
-  // Flag omitted entirely: placeholder path, build nothing.
+  // No version: placeholder path, build nothing.
   if (raw === undefined) {
     return {};
   }
 
-  // Flag present (the opt-in trigger fired) but blank: fail clearly. The
-  // Dockerfile.lambda ARG has no default so an empty version cannot build a
-  // real image, and silently dropping back to placeholders would hide the
-  // mistake.
+  // A version but blank: fail clearly. The Dockerfile.lambda ARG has no
+  // default so an empty version cannot build a real image, and silently
+  // dropping back to placeholders would hide the mistake.
   const kiroCliVersion = raw.trim();
   if (kiroCliVersion === "") {
     throw new Error(
-      "kiroCliVersion context was supplied but is empty: the real-asset path " +
-        "requires a concrete kiro-cli version (packages/bridge/Dockerfile.lambda's " +
-        "KIRO_CLI_VERSION build arg has no default). Pass a version, e.g. " +
-        "`-c kiroCliVersion=1.2.3`, or omit the flag entirely to use the " +
-        "placeholder path (no Docker, no bundler).",
+      "the kiro-cli version is empty: the real-asset path requires a concrete version " +
+        "(packages/bridge/Dockerfile.lambda's KIRO_CLI_VERSION build arg has no default). " +
+        "It is the one line of packages/bridge/kiro-cli.version.",
     );
   }
 

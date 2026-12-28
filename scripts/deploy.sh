@@ -142,6 +142,11 @@ set -a
 . "$CONFIG_FILE"
 set +a
 
+# KIRO_CLI_VERSION is not a deploy setting any more (packages/bridge/kiro-cli.version): note a
+# leftover one, and keep it from reaching the CDK app's environment.
+LEFTOVER_KIRO_CLI_VERSION="${KIRO_CLI_VERSION:-}"
+unset KIRO_CLI_VERSION
+
 # ---------------------------------------------------------------------------
 # Resolve values.
 # ---------------------------------------------------------------------------
@@ -154,7 +159,6 @@ AWS_ACCOUNT_ID="${AWS_ACCOUNT_ID:-$DEFAULT_AWS_ACCOUNT_ID}"
 AWS_REGION="${AWS_REGION:-$DEFAULT_AWS_REGION}"
 export AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION"
 
-KIRO_CLI_VERSION="${KIRO_CLI_VERSION:-}"
 PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-https://$DEFAULT_DOMAIN}"
 COGNITO_DOMAIN_PREFIX="${COGNITO_DOMAIN_PREFIX:-kiro-remote}"
 ALLOWED_REPOS="${ALLOWED_REPOS:-*/*}"
@@ -178,8 +182,15 @@ if [ -n "${BRIDGE_MODE:-}" ]; then
   unset BRIDGE_MODE
 fi
 
-[ -n "$KIRO_CLI_VERSION" ] || die "KIRO_CLI_VERSION is not set in $CONFIG_FILE.
-It pins the kiro-cli version baked into the bridge image."
+# The kiro-cli version baked into the bridge image is the one line of
+# packages/bridge/kiro-cli.version, read here only to show it in the plan: the CDK app reads the same
+# file. A KIRO_CLI_VERSION in deploy.env or in the environment is a leftover setting and has no effect.
+KIRO_CLI_VERSION_SOURCE="packages/bridge/kiro-cli.version"
+KIRO_CLI_VERSION="$("$SCRIPT_DIR/kiro-cli-version.sh")" || exit 1
+if [ -n "${LEFTOVER_KIRO_CLI_VERSION:-}" ]; then
+  printf 'WARNING: KIRO_CLI_VERSION=%s in %s or the environment is obsolete and ignored (the image is built from kiro-cli %s, the version in %s); remove the line.\n' \
+    "$LEFTOVER_KIRO_CLI_VERSION" "$CONFIG_FILE" "$KIRO_CLI_VERSION" "$KIRO_CLI_VERSION_SOURCE" >&2
+fi
 if [ -n "$DNS_ZONE_NAME" ] && [ -n "$CUSTOM_DOMAIN_NAME" ] && [ -z "$HOSTED_ZONE_ID" ]; then
   die "DNS_ZONE_NAME is set but HOSTED_ZONE_ID is not.
 Without HOSTED_ZONE_ID the custom domain switches to manual-CNAME mode. Set it to
@@ -193,7 +204,6 @@ CDK_ARGS=()
 add_opt() {
   if [ -n "$2" ]; then CDK_ARGS+=( -c "$1=$2" ); fi
 }
-add_opt kiroCliVersion       "$KIRO_CLI_VERSION"
 add_opt publicBaseUrl        "$PUBLIC_BASE_URL"
 add_opt cognitoDomainPrefix  "$COGNITO_DOMAIN_PREFIX"
 add_opt allowedRepos         "$ALLOWED_REPOS"
@@ -280,7 +290,7 @@ log "kiro-remote $MODE plan"
 info "config file:          $CONFIG_FILE"
 info "AWS profile:          $AWS_PROFILE"
 info "account / region:     $AWS_ACCOUNT_ID / $AWS_REGION"
-info "kiro-cli version:     $KIRO_CLI_VERSION"
+info "kiro-cli version:     $KIRO_CLI_VERSION ($KIRO_CLI_VERSION_SOURCE)"
 info "public base URL:      $PUBLIC_BASE_URL"
 info "custom domain:        ${CUSTOM_DOMAIN_NAME:-<none, execute-api domain>}"
 info "DNS zone / zone id:   ${DNS_ZONE_NAME:-<none>} / ${HOSTED_ZONE_ID:-<none>}"
