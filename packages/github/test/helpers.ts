@@ -7,7 +7,12 @@ import {
   type GithubQueueMessage,
   Repository,
 } from "@nikovirtala/kiro-remote-core";
-import { MemoryDdb, MemoryS3, sessionItem } from "@nikovirtala/kiro-remote-core/testing";
+import {
+  MemoryDdb,
+  MemoryS3,
+  StaleReadsDdb,
+  sessionItem,
+} from "@nikovirtala/kiro-remote-core/testing";
 import type { ConsumerDeps } from "../src/consumer.ts";
 import { CollectingMetrics, type Logger } from "../src/log.ts";
 import type { GithubEvent, RouteConfig, RouteLink } from "../src/types.ts";
@@ -166,4 +171,17 @@ export function world(config: Partial<ConsumerDeps["config"]> = {}): World {
       return deliveryId;
     },
   };
+}
+
+/** The world's deps over a table whose reads without ConsistentRead show it as of the last freeze. */
+export function behind(w: World) {
+  const ddb = new StaleReadsDdb(w.ddb);
+  const repo = new Repository({
+    ddb: ddb as never,
+    s3: w.s3 as never,
+    tableName: "t",
+    bucketName: "b",
+    now: () => w.clock.now,
+  });
+  return { ddb, deps: { ...w.deps, repo } };
 }

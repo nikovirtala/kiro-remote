@@ -1762,9 +1762,10 @@ export class Repository {
    * A session's linked PRs, with the PR-side state, oldest first. With `consistent` both reads, the
    * Query of the session's reverse rows and the Get of each PR row, are strongly consistent (a
    * second read unit each, where an eventually consistent one costs half), so that a link or an
-   * unlink that was answered is seen. A decision to delete reads consistently (auto-close does). The
-   * other callers act on the links and leave it out, since a stale answer costs them a late or an
-   * extra turn and not work.
+   * unlink that was answered is seen. A decision to delete reads consistently (auto-close does), and so does
+   * the routing of a webhook event, since a stale answer there drops a merged event for good or
+   * wakes a session that was unlinked. The callers left on the cheaper read, such as `holdMsFor`,
+   * only hold a wake too short, which costs a turn.
    */
   async queryLinks(sessionId: string, opts: { consistent?: boolean } = {}): Promise<PrLinkItem[]> {
     const res = await this.ddb.send(
