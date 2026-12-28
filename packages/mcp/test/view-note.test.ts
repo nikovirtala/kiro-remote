@@ -324,6 +324,23 @@ describe("a note is sent again when the turn id of an entry becomes known or cha
     expect(h.out).toHaveLength(after);
   });
 
+  it("does not send a note with the words of the one before, when an action is told of again", async () => {
+    const h = easy();
+    const t = runner(h.notes);
+    t.r.send("go");
+    t.calls[0]?.answer(ok({ turn: { id: T2 } }));
+    await settle();
+    await h.answerAll();
+    expect(h.out).toHaveLength(1);
+    // The runner tells `onAccepted` again of a click that was taken back and accepted anew.
+    const click = t.r.state.clicks[0];
+    if (click) {
+      h.notes.accepted(click, t.r.state);
+    }
+    await h.answerAll();
+    expect(h.out).toHaveLength(1);
+  });
+
   it("never sends the same words twice in a row, and sends nothing after a refusal", async () => {
     const h = host();
     const t = runner(h.notes);

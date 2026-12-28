@@ -95,7 +95,12 @@ export function classifyFailure(failure: CallFailure): Verdict {
       return { kind: rule.kind, code: rule.code };
     }
   }
-  return { kind: "unconfirmed", code: "unrecognised" };
+  // The server answered with an error that no rule knows: an answer, and not a refusal that the
+  // card can vouch for. Any other error is the host's or the connection's.
+  return {
+    kind: "unconfirmed",
+    code: failure.kind === "tool-error" ? "unknown-error" : "unrecognised",
+  };
 }
 
 /** The verdict for a call that was not answered within the time allowed. */

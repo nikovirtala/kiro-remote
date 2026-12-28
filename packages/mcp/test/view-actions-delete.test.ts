@@ -31,6 +31,7 @@ import {
   S1,
   T1,
   toolError,
+  turn,
 } from "./view-actions-helpers.ts";
 
 const DELETING = toolError(
@@ -59,6 +60,17 @@ describe("what is lost", () => {
       record(["me/tool#1"], ["me/tool#2"]),
     );
     expect(lostOf(card.state)).toEqual({ turn: true, prompts: 2, waits: 1 });
+  });
+
+  it("counts a prompt that is delivered while no turn runs, and not one whose turn has started (bwxxm5dg)", () => {
+    const idle = openCard({ status: "idle", queue: [queued("Q3", "c", { status: "delivered" })] });
+    expect(lostOf(idle.state)).toEqual({ turn: false, prompts: 1, waits: 0 });
+    const started = openCard({
+      status: "idle",
+      turns: [turn("Q3", "c", { status: "completed" })],
+      queue: [queued("Q3", "c", { status: "delivered" })],
+    });
+    expect(lostOf(started.state)?.prompts).toBe(0);
   });
 
   it("counts the prompts that the answer does not list", () => {

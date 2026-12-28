@@ -704,7 +704,12 @@ function onFailed(d: Draft, e: Extract<ActionEvent, { type: "failed" }>): Ignore
       : e.failure.kind === "protocol-error"
         ? e.failure.message
         : null;
-  c.detail = verdict.kind === "refused" && text !== null ? text.slice(0, DETAIL_MAX) : null;
+  // The server's words are kept where the card has none of its own: for a refusal, and for an
+  // error that no rule knows, which is not confirmed but is still an answer of the server's.
+  c.detail =
+    (verdict.kind === "refused" || verdict.code === "unknown-error") && text !== null
+      ? text.slice(0, DETAIL_MAX)
+      : null;
   return null;
 }
 
@@ -863,9 +868,20 @@ function onRead(d: Draft, e: Extract<ActionEvent, { type: "read" }>): void {
   }
 }
 
-/** The prompts that wait in the queue: the ones listed as queued, and the ones that are not listed. */
+/**
+ * The prompts that wait in the queue: the ones listed as queued, and the ones that are not listed.
+ * A prompt that is `delivered` while no turn runs waits too: its turn has not started, and a delete
+ * fails it. While a turn runs it is not counted, since it can be that turn's own prompt, and a
+ * delivered prompt whose turn the read lists has started.
+ */
 function promptsOf(a: ActivityFacts): number {
-  const listed = a.queue.items.filter((q) => q.status === "queued").length;
+  const runs = TURN_RUNS.has(a.session.status);
+  const turns = new Set(a.turns.map((t) => t.id));
+  const listed = a.queue.items.filter(
+    (q) =>
+      q.status === "queued" ||
+      (q.status === "delivered" && !runs && !(typeof q.turnId === "string" && turns.has(q.turnId))),
+  ).length;
   const omitted = a.queue.omitted;
   return listed + (typeof omitted === "number" && omitted > 0 ? omitted : 0);
 }

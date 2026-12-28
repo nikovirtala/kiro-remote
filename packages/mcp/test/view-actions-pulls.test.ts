@@ -553,6 +553,36 @@ describe("what the card says about the click", () => {
     );
   });
 
+  it("says an error that no rule knows as an error, with the server's words, and Try again keeps the key (bwxxm5dg)", () => {
+    const card = openCard();
+    const click = card.click("link", "me/tool#7");
+    const text = "<b>upstream</b> exploded at 12:00";
+    card.fail(click.clickId, toolError(text));
+    const c = card.get(click.clickId);
+    expect(c).toMatchObject({ stage: "unconfirmed", reason: "unknown-error", detail: text });
+    const w = words(card, click.clickId);
+    expect(w).toMatchObject({
+      words:
+        "The server answered with an error, so me/tool#7 may be linked. Try again is safe: it is done once at most.",
+      detail: text,
+      offers: ["retry", "discard"],
+    });
+    expect(w?.words).not.toContain("No answer");
+    const key = card.calls.at(-1)?.arguments.idempotencyKey;
+    expect(key).toBe(c.key);
+    card.retry(click.clickId);
+    expect(card.calls.at(-1)?.arguments.idempotencyKey).toBe(key);
+    // A connection that is lost, and an error of the host's, are still said as no answer, with no
+    // words of the server's.
+    for (const failure of [lost, { kind: "protocol-error", message: "Internal error" } as const]) {
+      const other = openCard();
+      const o = other.click("link", "me/tool#7");
+      other.fail(o.clickId, failure);
+      expect(words(other, o.clickId)).toMatchObject({ detail: null });
+      expect(words(other, o.clickId)?.words).toMatch(/^No answer came/);
+    }
+  });
+
   it("never names a tool or a code", () => {
     const card = openCard({}, record(["me/tool#1"], ["me/tool#2"]));
     const out: string[] = [LINK_MEANS, WAIT_MEANS, CLOSES_ON_MERGE];

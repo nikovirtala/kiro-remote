@@ -788,15 +788,19 @@ a:focus-visible {
 /* Send keeps the height and width of its longest label: that label is drawn, unseen, in the cell
    of the shown one (--send-longest, set by render.ts), so at large text, where the longest wraps
    to two lines and "Send now" to one, the button does not change height and move what is below. */
-#compose-send {
+#compose-send,
+#compose-copy {
   display: inline-grid;
   justify-items: center;
 }
 #compose-send .send-label,
-#compose-send::after {
+#compose-send::after,
+#compose-copy .send-label,
+#compose-copy::after {
   grid-area: 1 / 1;
   align-self: center;
 }
+#compose-copy::after,
 #compose-send::after {
   content: var(--send-longest, "");
   visibility: hidden;
