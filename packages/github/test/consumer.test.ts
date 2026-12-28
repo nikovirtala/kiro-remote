@@ -4,7 +4,7 @@ import { handleQueueMessage, linkFromTrailer, processDelivery } from "../src/con
 import { processRecords } from "../src/lambda/consumer.ts";
 import { WAKE_HEADER_PREFIX } from "../src/render.ts";
 import { autoCloseIfDone } from "../src/wake.ts";
-import { event, fixture, SHA, type World, world } from "./helpers.ts";
+import { behind, event, fixture, SHA, type World, world } from "./helpers.ts";
 
 const SESSION = "01HZX0000000000000000000S1";
 
@@ -22,6 +22,44 @@ async function linked(w: World, session = SESSION) {
 
 const prompts = (w: World) =>
   w.commands.commands.filter((c): c is Extract<Command, { kind: "prompt" }> => c.kind === "prompt");
+
+describe("processDelivery: a link made or removed a moment before its event", () => {
+  it("a PR linked just before its merged event wakes its session and has its state updated", async () => {
+    const w = world();
+    w.seedSession(SESSION);
+    const id = await w.ingest("pull_request", "pull_request.closed.merged", "del-merge-fresh");
+    const { ddb, deps } = behind(w);
+    ddb.freeze();
+    await w.repo.createLink({
+      repo: "octo/repo",
+      number: 7,
+      sessionId: SESSION,
+      linkedBy: "harvest",
+      prState: "open",
+      headSha: SHA,
+    });
+
+    const out = await processDelivery(deps, id);
+
+    expect(out).toMatchObject({ status: "processed" });
+    expect(prompts(w)).toHaveLength(1);
+    expect((await w.repo.getPrLink("octo/repo#7"))?.prState).toBe("merged");
+  });
+
+  it("a PR unlinked just before its merged event wakes nobody", async () => {
+    const w = world();
+    await linked(w);
+    const id = await w.ingest("pull_request", "pull_request.closed.merged", "del-merge-gone");
+    const { ddb, deps } = behind(w);
+    ddb.freeze();
+    await w.repo.deleteLink("octo/repo#7", SESSION);
+
+    await processDelivery(deps, id);
+
+    expect(prompts(w)).toEqual([]);
+    expect(w.commands.commands).toEqual([]);
+  });
+});
 
 describe("processDelivery: wake", () => {
   it("a merge wakes an idle session with ONE prompt turn carrying the trigger", async () => {

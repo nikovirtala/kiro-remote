@@ -253,7 +253,11 @@ export async function processDelivery(
   const numbers = eventPrNumbers(event);
   const links: RouteLink[] = [];
   for (const n of numbers) {
-    const link = repoName ? await deps.repo.getPrLink(`${repoName}#${n}`) : null;
+    // Consistent: a link read as it was before it was made or removed drops the event (a merged PR
+    // stays open for good, and nothing else repairs it) or wakes a session that no longer has it.
+    const link = repoName
+      ? await deps.repo.getPrLink(`${repoName}#${n}`, { consistent: true })
+      : null;
     if (link) {
       links.push(toRouteLink(link));
     }
@@ -621,7 +625,8 @@ async function checkConflict(
   const delays = deps.config.conflictRecheckDelaysSec;
   const maxAttempts = delays.length + 1;
   const fields = { pr: key, base: msg.base, attempt: msg.attempt, deliveryId: msg.deliveryId };
-  const link = await deps.repo.getPrLink(key);
+  // Consistent, as the routing's read is: a link that was just removed must not get a conflict wake.
+  const link = await deps.repo.getPrLink(key, { consistent: true });
   if (!link || (link.prState !== "open" && link.prState !== "unknown")) {
     deps.metrics.count("ConflictChecksSkipped", 1, { reason: "closed" });
     deps.logger.info("conflict_check_skipped", { ...fields, reason: "closed" });

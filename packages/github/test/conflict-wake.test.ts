@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handleQueueMessage, processDelivery } from "../src/consumer.ts";
-import { fixture, type World, world } from "./helpers.ts";
+import { behind, fixture, type World, world } from "./helpers.ts";
 
 const S8 = "01HZX0000000000000000000S8";
 const S9 = "01HZX0000000000000000000S9";
@@ -212,6 +212,24 @@ describe("conflict wake: GitHub has not computed mergeability yet", () => {
     expect(item.deliveryIds).toEqual(["del-merge-7"]);
     expect(w.metrics.sum("ConflictRechecks")).toBe(1);
     expect(rechecks(w)).toHaveLength(1); // no third try needed
+  });
+
+  it("a re-check of a PR that was unlinked a moment ago wakes nobody", async () => {
+    const w = world();
+    const gh = github(w);
+    await link(w, 8, S8);
+    gh.set(8, UNKNOWN);
+    await merged(w, 7, "del-merge-7");
+    const { ddb, deps } = behind(w);
+    ddb.freeze();
+    await w.repo.deleteLink("octo/repo#8", S8);
+    gh.set(8, DIRTY);
+    w.clock.now += 40_000;
+
+    await handleQueueMessage(deps, rechecks(w)[0].message);
+
+    expect(await pending(w, S8)).toEqual([]);
+    expect(w.metrics.sum("ConflictWakes")).toBe(0);
   });
 
   it("gives up after three tries over about two minutes and writes no wake", async () => {
