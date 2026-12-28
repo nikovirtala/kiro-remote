@@ -724,6 +724,23 @@ a:focus-visible {
 .compose.pending {
   visibility: hidden;
 }
+/* Send keeps the height and width of its longest label: that label is drawn, unseen, in the cell
+   of the shown one (--send-longest, set by render.ts), so at large text, where the longest wraps
+   to two lines and "Send now" to one, the button does not change height and move what is below. */
+#compose-send {
+  display: inline-grid;
+  justify-items: center;
+}
+#compose-send .send-label,
+#compose-send::after {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+#compose-send::after {
+  content: var(--send-longest, "");
+  visibility: hidden;
+  pointer-events: none;
+}
 /* As wide as its longest label, so that a label that changes does not move the button. */
 .card.boxed #compose-send,
 .card.boxed #compose-copy {

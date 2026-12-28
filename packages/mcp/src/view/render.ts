@@ -10,7 +10,7 @@
  * rows come in.
  */
 
-import { discussMessage, isDeleting, type Offer, offered } from "./actions/index.ts";
+import { discussMessage, isDeleting, type Offer, offered, sendLabel } from "./actions/index.ts";
 import { composeFacts } from "./compose.ts";
 import { DISCUSS_WORDS, type Discuss, type DiscussWord } from "./discuss.ts";
 import { el, growText, setClass, setText, sync } from "./dom.ts";
@@ -54,6 +54,8 @@ export interface Refs {
   compose: HTMLElement;
   composeText: HTMLTextAreaElement;
   composeSend: HTMLButtonElement;
+  /** The words of Send: the one label that is shown, in a span so that the button can be sized by the longest. */
+  composeLabel: HTMLElement;
   composeCopy: HTMLButtonElement;
   composeHint: HTMLElement;
   composeNote: HTMLElement;
@@ -113,6 +115,7 @@ export function mount(doc: Document): Refs {
     compose: need(doc, "compose"),
     composeText: need(doc, "compose-text"),
     composeSend: need(doc, "compose-send"),
+    composeLabel: need(doc, "compose-send-label"),
     composeCopy: need(doc, "compose-copy"),
     composeHint: need(doc, "compose-hint"),
     composeNote: need(doc, "compose-note"),
@@ -123,6 +126,9 @@ export function mount(doc: Document): Refs {
     moreFrom: null,
     discuss: null,
   };
+  // Send is as high and as wide as its longest label, whichever it shows, so that nothing below it
+  // moves when its label changes, at any text size: the longest is drawn, unseen, in the same cell.
+  refs.composeSend.style.setProperty("--send-longest", JSON.stringify(longestSendLabel()));
   refs.log.addEventListener("scroll", () => {
     refs.stick = atEnd(refs.log);
     if (refs.stick) {
@@ -136,6 +142,13 @@ export function mount(doc: Document): Refs {
     focusHere(refs.log, { preventScroll: true });
   });
   return refs;
+}
+
+/** The longest of the words that Send says. */
+function longestSendLabel(): string {
+  return (["now", "after-turn", "after-queue"] as const)
+    .map(sendLabel)
+    .reduce((a, b) => (b.length > a.length ? b : a));
 }
 
 /**
@@ -714,7 +727,7 @@ export function renderCompose(refs: Refs, s: ViewState): void {
     refs.composeText.readOnly = f.kept;
   }
   refs.composeSend.hidden = !(f.open || pending);
-  setText(refs.composeSend, f.label);
+  setText(refs.composeLabel, f.label);
   refs.composeSend.setAttribute("aria-disabled", f.disabled ? "true" : "false");
   refs.composeCopy.hidden = !f.kept;
   const shown = f.open || pending;
