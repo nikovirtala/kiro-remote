@@ -17,7 +17,11 @@ export type SessionStatus =
 export type TurnStatus = "queued" | "running" | "completed" | "failed" | "refused" | "cancelled";
 
 export interface ViewActivity {
-  session: { status: SessionStatus; deleting: boolean };
+  session: {
+    status: SessionStatus;
+    deleting: boolean;
+    deletedReason?: "external" | "unconfirmed";
+  };
   rows: Array<Step | Said>;
   turns: Turn[];
   queue: { items: Queued[]; omitted: number };
@@ -252,7 +256,15 @@ export function decodeActivity(payload: unknown): ViewActivity {
   }
   const queue = isRecord(payload.queue) ? payload.queue : {};
   return {
-    session: { status: status as SessionStatus, deleting: payload.session.deleting === true },
+    session: {
+      status: status as SessionStatus,
+      deleting: payload.session.deleting === true,
+      // Only a reason the page knows: a server from before the field, or a later one, leaves it out.
+      ...(payload.session.deletedReason === "external" ||
+      payload.session.deletedReason === "unconfirmed"
+        ? { deletedReason: payload.session.deletedReason }
+        : {}),
+    },
     rows: list(payload.rows, decodeRow),
     turns: list(payload.turns, decodeTurn),
     queue: {

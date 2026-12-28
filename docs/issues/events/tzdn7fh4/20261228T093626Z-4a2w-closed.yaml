@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAY0495Z6EZ54MGTTGV94A2W
+subject: tzdn7fh4
+type: closed
+at: 2026-12-28T09:36:26Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "Skill: SKILL.md (Cleaning up, the Tasks paragraph) and references/cloud-sessions.md ('A session that is being deleted') now say that a delete is tried again for up to 24 hours, that the session reads deleting: true meanwhile, and that unconfirmed (deletedReason unconfirmed) means look in Kiro Web. The sentence that the sandbox goes away within a minute is replaced. The description of kiro_delete_session says it in one sentence, and tools/list differs from main in that description alone (tools-list.json and tools-list-apps.json by that sentence; off-reference.json by the sentence and the resource sizes; names and input schemas unchanged). Fixtures regenerated; mcp tests pass (unit 1132, every browser file)."
+data:
+  resolution: done

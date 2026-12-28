@@ -343,3 +343,41 @@ describe("a session of another owner", () => {
     expect(OWNER_SUB).toBe("user-1");
   });
 });
+
+describe("the card says that a delete was not confirmed (zxknrn7e)", () => {
+  const stateFor = (session: Record<string, unknown>) =>
+    answered(
+      opened("s1", null, 0),
+      decodeActivity({
+        session,
+        rows: [],
+        turns: [],
+        queue: { items: [], omitted: 0 },
+        nextCursor: 0,
+        more: false,
+        earlier: false,
+      }),
+      0,
+    );
+
+  it("an unconfirmed delete says that the session may still exist in Kiro Web", () => {
+    const state = stateFor({ status: "deleted", deleting: false, deletedReason: "unconfirmed" });
+    expect(state.session?.deletedReason).toBe("unconfirmed");
+    expect(noticeFor(state, undefined)).toBe(
+      "This session was deleted here, but Kiro never confirmed it. It may still exist in Kiro Web.",
+    );
+  });
+
+  it("a session deleted any other way, or by an older server without the field, keeps its words", () => {
+    for (const session of [
+      { status: "deleted", deleting: false },
+      { status: "deleted", deleting: false, deletedReason: "external" },
+      { status: "deleted" },
+      { status: "deleted", deleting: false, deletedReason: "something-new" },
+    ]) {
+      expect(noticeFor(stateFor(session), undefined), JSON.stringify(session)).toBe(
+        "This session was deleted.",
+      );
+    }
+  });
+});

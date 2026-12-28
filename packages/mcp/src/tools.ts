@@ -449,7 +449,7 @@ export const TOOL_DEFS: readonly ToolDef[] = [
   },
   {
     name: "kiro_delete_session",
-    description: `Permanently delete a session and its cloud sandbox. The call answers at once and does not wait for a turn: a running turn is ended within about a minute and fails with the reason session_deleted, so its work in progress is lost, and work under way may still have reached GitHub. Until the session is deleted, kiro_get_session, kiro_list_sessions and kiro_wait_for_events say deleting: true, and a prompt, a link, a wait or any other change is refused with the reason session_deleting; deleting it again, unlinking a pull request and stopping a wait are accepted. Reading it afterwards answers not found.${IDEMPOTENCY_SENTENCE}`,
+    description: `Permanently delete a session and its cloud sandbox. The call answers at once and does not wait for a turn: a running turn is ended within about a minute and fails with the reason session_deleted, so its work in progress is lost, and work under way may still have reached GitHub. Until the session is deleted, kiro_get_session, kiro_list_sessions and kiro_wait_for_events say deleting: true, and a prompt, a link, a wait or any other change is refused with the reason session_deleting; deleting it again, unlinking a pull request and stopping a wait are accepted. If Kiro does not confirm the delete, it is tried again for up to 24 hours and may end as unconfirmed (deletedReason unconfirmed): the session may then still exist in Kiro Web. Reading it afterwards answers not found.${IDEMPOTENCY_SENTENCE}`,
     action: "delete",
     inputZod: SessionIdWriteSchema,
     annotations: {

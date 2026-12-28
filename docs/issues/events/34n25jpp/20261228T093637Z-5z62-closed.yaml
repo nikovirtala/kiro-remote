@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAY04KTC36N79WRTTKW45Z62
+subject: 34n25jpp
+type: closed
+at: 2026-12-28T09:36:37Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "Both gates are met, with the evidence in the close reasons of phases 1 (ywtyxsg0) and 2 (q4tn3v44): gate 1 on the deployed stack (a session deleted 15.6 s into its first turn was deleted 7 s later, its turn failed with session_deleted, no turn.completed), gate 2 by the passing hour-of-downtime test and confirmed real deletes after 2112a7f. The metrics DeletesUnconfirmed and DeletesResent have no data (never counted), which is reported as that, not as zero. Agents (skill, tool description) and people (the card) are now told what a delete does."
+data:
+  resolution: done

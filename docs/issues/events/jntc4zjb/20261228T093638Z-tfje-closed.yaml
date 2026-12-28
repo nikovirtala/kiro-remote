@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAY04MQJ2B4MSXEMHDDWTFJE
+subject: jntc4zjb
+type: closed
+at: 2026-12-28T09:36:38Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "Checked against each Done when. Kiro's behaviour is measured and written in docs/mcp.md ('What a delete ends': a command is stopped in the middle, work reaches GitHub only for seconds). Followed and detached turns both end: packages/bridge/test/delete-command-mark.test.ts ('a followed turn and a detached one end the same way'); on the deployed stack 7 s (TimeToDeleted 5.7 to 6.9 s on 2026-12-27). The mark shows deleting: true, refuses prompts and keeps the slot (docs/mcp.md, rest-api.md, tests of 1.1 and 1.4). Nothing starts after an accepted delete: packages/bridge/test/mark-turns.test.ts has a launch, a prompt and a wake. An automatic close never ends a running turn: packages/bridge/test/close-for-its-turn.test.ts ('a turn runs'). The turn record, the event log and the task say it: turn failed/session_deleted and turn.failed read on the deployed stack, and the task text 'The session was deleted while the turn ran.' (mcp/test/tasks-deleted-session.test.ts). A failed Kiro call is tried again for 24 hours and then closed as unconfirmed, documented in docs/mcp.md and deploy.md. docs/mcp.md, rest-api.md, deploy.md, github.md, the skill, the tool description and the task message say the same after this change."
+data:
+  resolution: done

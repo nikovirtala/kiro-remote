@@ -84,7 +84,7 @@ If your client supports the MCP Tasks extension, `kiro_launch_session` answers w
 a task for the session's first turn instead of `{ sessionId, turnId }`, and
 `kiro_send_prompt` with a task for the turn instead of `{ turn }`, whatever its
 `whenBusy`. `kiro_delete_session` answers with a task ("The session is being
-deleted.") that completes once the session is deleted, so you know when you can launch again.
+deleted.") that completes once the session is deleted (or unconfirmed, with `unconfirmed: true`), so you know when you can launch again.
 `kiro_wait_for_pull_request` answers with a task that completes when the pull
 request merged or closed and the wake turn it caused has finished, with the
 outcome and that turn's text: wait on one session's merge to start the next. The client
@@ -156,8 +156,11 @@ does not wait for a turn: a turn that is running is ended within about a minute 
 session reads `deleting: true` in `kiro_get_session`, `kiro_list_sessions` and
 `kiro_wait_for_events`, and it refuses a prompt, a link, a wait or any other change with the reason
 `session_deleting`: stop, do not retry. Deleting it again, unlinking and stopping a wait still
-work. Its sandbox goes away within about a minute, and it counts toward your limit until it is
-`deleted`. A user can have at
+work. The session counts toward your limit until it is `deleted`, which takes about a minute when
+Kiro answers. When Kiro does not confirm the delete, the server tries again for up to 24 hours, and
+the session reads `deleting: true` all that time. If Kiro never confirms, the session reads `deleted`
+with `deletedReason: "unconfirmed"` (`kiro_get_session` says "not found ... look for the session in
+Kiro Web"): it may still exist and run in Kiro, so tell the person to delete it in Kiro Web. A user can have at
 most 10 active sessions (`provisioning`, `running` or `idle`), and a launch beyond
 that fails, so free slots you no longer need. Queued prompts of a deleted session
 fail with reason `session_deleted`. Delete only sessions you launched for this task, and not while

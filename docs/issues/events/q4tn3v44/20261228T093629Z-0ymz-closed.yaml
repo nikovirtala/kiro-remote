@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAY04BZGW2VM6BNB60PG0YMZ
+subject: q4tn3v44
+type: closed
+at: 2026-12-28T09:36:29Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+reason: "(1) The hour in which Kiro is down is a passing test: packages/bridge/test/delete-until-confirmed.test.ts (in memory and on the AWS Emulator), part of pnpm check. (2) After the deploy of 2112a7f (19:02 UTC 2026-12-27) real deletes were confirmed on it: session 01MAW7R6H34BBY4AX4N2QY95K7 (auto close, mark 19:29:30.081, status deleted 19:29:32.975, consumer revision 2112a7f) and two more on 3fdc449 on 2026-12-28 07:28 and 07:29 (3.2 s each); none has a deletedReason. The reconcile ran twice after the deploy (reconcile_requested 00:16 and 06:16 on 12-28). No delete_attempt_failed, delete_not_confirmed, delete_unconfirmed or delete_resent line exists in the consumer's log from 12-26 to 12-28. (3) DeletesUnconfirmed, DeletesResent and DeleteNotConfirmed have no data in CloudWatch (list-metrics for namespace KiroRemote shows none): nothing has ever counted them, since the bridge emits a metric only when it counts one. That is not a measured zero. 'Exist and stand at zero' is met in this sense only: no delete has failed to confirm and none was sent again. Open children (92 and 93 closed in this change; 94 and 95 are follow-ups) are not part of its Done when."
+data:
+  resolution: done

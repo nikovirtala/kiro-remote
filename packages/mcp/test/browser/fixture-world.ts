@@ -22,6 +22,8 @@ export interface FixtureSession {
   repos: string[];
   status: SessionStatus;
   deleting: boolean;
+  /** Why a deleted session was deleted, when it was not a plain delete; the activity says so. */
+  deletedReason?: "external" | "unconfirmed";
   /** The caller does not own it: every read says "not found". */
   stranger: boolean;
   links: Array<{ repo: string; number: number; prState: string }>;
@@ -346,10 +348,13 @@ export class World {
     }
   }
 
-  remove(id: string): void {
+  remove(id: string, deletedReason?: "external" | "unconfirmed"): void {
     const s = this.get(id);
     s.status = "deleted";
     s.deleting = false;
+    if (deletedReason) {
+      s.deletedReason = deletedReason;
+    }
   }
 
   /** The answer of `kiro_capabilities`: only the part that the page reads. */
@@ -499,8 +504,16 @@ export class World {
   }
 
   /** The session part of an activity: a server without the state of `jntc4zjb` leaves `deleting` out. */
-  private sessionOf(status: SessionStatus, deleting: boolean): ViewActivity["session"] {
-    return (this.withoutDeleting ? { status } : { status, deleting }) as ViewActivity["session"];
+  private sessionOf(
+    status: SessionStatus,
+    deleting: boolean,
+    deletedReason?: "external" | "unconfirmed",
+  ): ViewActivity["session"] {
+    return (
+      this.withoutDeleting
+        ? { status, ...(deletedReason ? { deletedReason } : {}) }
+        : { status, deleting, ...(deletedReason ? { deletedReason } : {}) }
+    ) as ViewActivity["session"];
   }
 
   /** The answer of `kiro_view_activity`. */
@@ -521,7 +534,7 @@ export class World {
             ended.has(t.status) ? t : { ...t, status: "failed", reason: "session_deleted" },
         );
       return {
-        session: this.sessionOf("deleted", false),
+        session: this.sessionOf("deleted", false, s.deletedReason),
         rows: [],
         turns: left,
         queue: { items: [], omitted: 0 },

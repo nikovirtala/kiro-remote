@@ -726,6 +726,22 @@ describe("by name", () => {
     ]);
   });
 
+  it("a session deleted as unconfirmed or as external says why; a plain delete says nothing (zxknrn7e)", async () => {
+    for (const deletedReason of ["unconfirmed", "external"] as const) {
+      const t = setup({ status: "running", activeTurnId: null });
+      t.patch({ status: "deleted", deletedReason });
+      const a = await readActivity(t.deps, OWNER, "S1", {});
+      expect(a.session).toEqual({ status: "deleted", deleting: false, deletedReason });
+    }
+    // A reason on a session that is not deleted is not carried.
+    const live = setup({ status: "idle" });
+    live.patch({ deletedReason: "unconfirmed" });
+    expect((await readActivity(live.deps, OWNER, "S1", {})).session).toEqual({
+      status: "idle",
+      deleting: false,
+    });
+  });
+
   it("another login and a session that does not exist get the same answer (SV-8)", async () => {
     const t = setup({ status: "idle" });
     await t.append(chunk(null, "x"));
