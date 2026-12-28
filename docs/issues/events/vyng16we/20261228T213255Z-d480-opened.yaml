@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MAZ945Z47FKW7PMKRMX0D480
+subject: vyng16we
+type: opened
+at: 2026-12-28T21:32:55Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: A sweep pass for links whose PR state drifted, and for an event that arrived before its link
+  template: task
+  template_version: 1
