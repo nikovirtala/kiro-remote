@@ -374,5 +374,42 @@ describe.skipIf(reason !== undefined)(
       expect(await server.world.repo.queryLinks("pr-ro")).toEqual([]);
       await context.close();
     }, 40_000);
+
+    it("says that the login may not send prompts, keeps the text, and makes no second call (q6khw73b)", async () => {
+      const w = server.world;
+      w.session("fu-ro", { title: "Read only", status: "running", activeTurnId: "T1" });
+      await w.turn("fu-ro", "T1", "running", { prompt: "Fix the parser" });
+      const { page, context } = await newPage();
+      const view = await open(page, host.url, { sessionId: "fu-ro" });
+      await pw(view.locator("#compose-send")).toHaveText("Send after the running turn", {
+        timeout: 15_000,
+      });
+      await settled(page, view);
+      await view.locator("#compose-text").fill("also update the changelog");
+      await view.locator("#compose-send").click();
+      // The server refuses with insufficient_scope, and the card says it in its own words.
+      await pw(view.locator(".follow .fu-words")).toHaveText(
+        "Not sent. This login may not send prompts.",
+        { timeout: 10_000 },
+      );
+      await pw(view.locator(".follow .fu-text")).toHaveText("also update the changelog");
+      await pw(view.locator(".follow button").filter({ hasText: "Send again" })).toBeVisible();
+      // Two reads later, the one call is still the only one, and nothing waits in the queue.
+      const readsBefore = reads("fu-ro").length;
+      await expect
+        .poll(() => reads("fu-ro").length, { timeout: 12_000 })
+        .toBeGreaterThanOrEqual(readsBefore + 2);
+      const sent = server.calls.filter((c) => c.tool === "kiro_send_prompt");
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.args).toMatchObject({
+        sessionId: "fu-ro",
+        prompt: "also update the changelog",
+      });
+      expect(await w.repo.listQueuedPrompts("fu-ro")).toEqual([]);
+      await pw(view.locator(".follow .fu-words")).toHaveText(
+        "Not sent. This login may not send prompts.",
+      );
+      await context.close();
+    }, 60_000);
   },
 );
