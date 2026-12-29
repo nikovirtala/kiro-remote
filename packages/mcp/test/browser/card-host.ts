@@ -293,7 +293,7 @@ export class Card {
    * Open the card of `tool` for `args`, and wait until the host says that it is ready and has handed
    * the card its opening call.
    *
-   * The Inspector's `autoOpen` can lose that call (docs/testing.md): its function that opens an app
+   * The Inspector's `autoOpen` can lose that call (docs/testing.md, issue 2apy2xbw): its function that opens an app
    * waits one microtask and then sends the input and the result to a renderer that React has not
    * mounted yet, and they are dropped without a word. The page is therefore loaded with the app
    * selected and its form filled in, and the button "Open App" is pressed, which is the Inspector's
@@ -344,7 +344,7 @@ export class Card {
         throw new Error(
           `The MCP Inspector's web client (${INSPECTOR}) did not hand the card its opening call ` +
             `(ui/notifications/tool-input or tool-result) in ${OPENINGS} openings of ${tool}: ` +
-            "the fault is the host's, not the card's (docs/testing.md, 'the Inspector loses the opening call')",
+            "the fault is the host's, not the card's (docs/testing.md, the card host; issue 2apy2xbw)",
         );
       }
       console.warn(
