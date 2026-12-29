@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0GJASFKGTZTCJ0V5QYMFHK
+subject: 1ybh4b5e
+type: commented
+at: 2026-12-29T09:02:13Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+data:
+  text: The alarm on failed launches and turns (ap6e1q0z) counts these refusals. Over 13 Nov to 29 Dec 2026, 9 of 21 failures counted in CloudLaunchFailed and CloudTurnFailed were this limit, and 2 of the 3 mails that the rule would have sent were about it alone. The counts are unchanged there. Once launches wait for a slot, a refusal for the limit no longer ends a launch as failed and drops out of CloudLaunchFailed by itself.
