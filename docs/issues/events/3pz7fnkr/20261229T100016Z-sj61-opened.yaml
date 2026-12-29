@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0KWM8RTB48B3CW8PWPSJ61
+subject: 3pz7fnkr
+type: opened
+at: 2026-12-29T10:00:16Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: "every-button: a second Unlink 180 ms apart writes while the button is off"
+  template: task
+  template_version: 1
