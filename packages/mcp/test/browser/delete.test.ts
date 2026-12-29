@@ -1,6 +1,6 @@
 /**
- * Deleting a session from the card in basic-host, the reference host of ext-apps, against the
- * fixture server (task 3.3): the last line of the page, "Delete this session", opens a box that
+ * Deleting a session from the card in the plain host (card-host.ts: the web client of the MCP
+ * Inspector as it is published, full screen), against the fixture server (task 3.3): the last line of the page, "Delete this session", opens a box that
  * says what is lost and only what is there, Delete now makes one call, and Keep it closes it.
  * Opening changes nothing on the server. Closing it, or a change of what would be lost, closes it,
  * and a tap that comes after that deletes nothing. A double tap on the line, a double tap on Delete
@@ -8,50 +8,59 @@
  * read, a refusal is said, a second card and one opened again show the session as being deleted or
  * deleted and offer nothing, and a server whose activity has no `deleting` offers no delete.
  *
- * It runs when basic-host is built and Playwright has a Chromium, and is skipped, with the reason,
- * when not (docs/testing.md). With KIRO_REMOTE_SCREENSHOTS=<folder> it also writes the screenshots
+ * A test asks for the script that stands between the card and the host only when it is about a
+ * host that behaves in a certain way: a frame of a given width (the touch tests at 320, 390 and
+ * 900 pixels, nothing moving above the line at 390 and at 200% text, the screenshots), or a host
+ * that takes notes for the model (the note that names the delete). Every other test runs in the
+ * plain host.
+ *
+ * It runs when the Inspector is installed and Playwright has a Chromium, and is skipped, with the
+ * reason, when not (docs/testing.md). With KIRO_REMOTE_SCREENSHOTS=<folder> it also writes the screenshots
  * of the task. Real time: the page reads every 3 seconds while a call is out.
  */
 
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect as pw } from "@playwright/test";
-import {
-  type Browser,
-  type BrowserContext,
-  chromium,
-  type FrameLocator,
-  type Page,
-} from "playwright";
+import type { BrowserContext, FrameLocator, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { open, type RunningHost, settled, startBasicHost, whyNotHere } from "./basic-host.ts";
+import { type Card, type CardHost, startCardHost, whyNotHere } from "./card-host.ts";
 import { type FixtureServer, startFixtureServer } from "./fixture-server.ts";
 import type { FixtureSession } from "./fixture-world.ts";
 
-const reason = await whyNotHere();
+const reason = whyNotHere();
 if (reason) {
   console.warn(`The browser test of the delete is skipped: ${reason}`);
 }
 const SHOTS = process.env.KIRO_REMOTE_SCREENSHOTS;
 
 let server: FixtureServer;
-let host: RunningHost;
-let browser: Browser;
+let host: CardHost;
 const opened: BrowserContext[] = [];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The card that a page belongs to, so that a helper can take the page the test already holds. */
+const cards = new WeakMap<Page, Card>();
+const cardOf = (page: Page): Card => cards.get(page) as Card;
+
+/**
+ * A card in the plain host (the Inspector as it is published, full screen), or, for a test that is
+ * about a frame of a given width, in the host with the script that gives it that width.
+ */
 async function newPage(
   opts: { width?: number; height?: number; dark?: boolean; touch?: boolean } = {},
 ): Promise<{ page: Page; context: BrowserContext }> {
-  const context = await browser.newContext({
-    viewport: { width: opts.width ?? 1100, height: opts.height ?? 900 },
-    colorScheme: opts.dark ? "dark" : "light",
-    hasTouch: opts.touch === true,
-  });
-  opened.push(context);
-  return { page: await context.newPage(), context };
+  const sized = opts.width !== undefined || opts.height !== undefined;
+  const made = await host.newCard(sized ? opts : { plain: true, ...opts });
+  opened.push(made.context);
+  cards.set(made.page, made);
+  return { page: made.page, context: made.context };
 }
+
+const open = (page: Page, args: Record<string, unknown>): Promise<FrameLocator> =>
+  cardOf(page).open(args);
+const settled = (page: Page): Promise<void> => cardOf(page).settled();
 
 /** What a session has that a delete would end. */
 interface Has {
@@ -90,9 +99,9 @@ function session(id: string, has: Has = {}, over: Partial<FixtureSession> = {}) 
 /** Open the card on a session and wait for its delete line. */
 async function card(id: string, opts: Parameters<typeof newPage>[0] = {}) {
   const { page, context } = await newPage(opts);
-  const view = await open(page, host.url, { sessionId: id });
+  const view = await open(page, { sessionId: id });
   await pw(view.locator("#del-panel")).toBeVisible({ timeout: 15_000 });
-  await settled(page, view);
+  await settled(page);
   return { page, context, view };
 }
 
@@ -131,6 +140,10 @@ async function touch(page: Page, x: number, y: number, holdMs = 60) {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await cdp.detach();
 }
+
+/** Scroll the card up by `px` and a little more, from where it is (not past its top). */
+const scrollUp = (view: FrameLocator, px: number) =>
+  view.locator("body").evaluate((_, by) => scrollBy(0, -by - 2), px);
 
 interface Box {
   x: number;
@@ -171,11 +184,10 @@ function aimAcross(source: Box, target: Box, shift: number): { x: number; y: num
 const LOST_ALL = "The transcript, one waiting prompt and one wait for a pull request are lost.";
 const STAYS = "What Kiro has pushed to GitHub stays there.";
 
-describe.skipIf(reason !== undefined)("deleting a session in basic-host", () => {
+describe.skipIf(reason !== undefined)("deleting a session in the plain host", () => {
   beforeAll(async () => {
     server = await startFixtureServer();
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url, "modern");
   }, 60_000);
 
   afterEach(async () => {
@@ -188,7 +200,6 @@ describe.skipIf(reason !== undefined)("deleting a session in basic-host", () => 
   });
 
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
@@ -349,7 +360,7 @@ describe.skipIf(reason !== undefined)("deleting a session in basic-host", () => 
     server.world.listAdd("away", 5, { title: "Away" });
     session("away", { prompts: 1 });
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await view.locator("button.srow", { hasText: "Away" }).click();
     await pw(view.locator("#del-panel")).toBeVisible({ timeout: 15_000 });
     await summary(view).click();
@@ -476,14 +487,14 @@ describe.skipIf(reason !== undefined)("deleting a session in basic-host", () => 
     session("again", { turn: true });
     server.world.get("again").deleting = true;
     const during = await newPage();
-    const viewDuring = await open(during.page, host.url, { sessionId: "again" });
+    const viewDuring = await open(during.page, { sessionId: "again" });
     await pw(viewDuring.locator("#status")).toHaveText("Being deleted", { timeout: 15_000 });
     await pw(viewDuring.locator("#notice")).toHaveText("This session is being deleted.");
     await pw(viewDuring.locator("#del")).toBeHidden();
     await pw(viewDuring.locator("#compose")).toBeHidden();
     server.world.remove("again");
     const after = await newPage();
-    const viewAfter = await open(after.page, host.url, { sessionId: "again" });
+    const viewAfter = await open(after.page, { sessionId: "again" });
     await pw(viewAfter.locator("#notice")).toHaveText("This session was deleted.", {
       timeout: 15_000,
     });
@@ -509,7 +520,7 @@ describe.skipIf(reason !== undefined)("deleting a session in basic-host", () => 
     server.world.withoutDeleting = true;
     session("old-server", { prompts: 1 });
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "old-server" });
+    const view = await open(page, { sessionId: "old-server" });
     await pw(view.locator("#compose")).toBeVisible({ timeout: 15_000 });
     await pw(view.locator("#pr-panel")).toBeVisible();
     await sleep(500);
@@ -520,10 +531,12 @@ describe.skipIf(reason !== undefined)("deleting a session in basic-host", () => 
   }, 60_000);
 
   it("moves nothing above it: not when it opens, closes or changes, at 900 and 390 pixels, and with text at 200%", async () => {
-    for (const [name, opts, big] of [
-      ["wide", { width: 900, height: 900 }, false],
-      ["phone", { width: 390, height: 844, touch: true }, false],
-      ["phone-200", { width: 390, height: 844, touch: true }, true],
+    // 900 pixels is only a desktop width: the plain host's full screen (1008 pixels) is one. The
+    // phone is a frame of a given width, which the script gives.
+    for (const [name, opts, big, fits] of [
+      ["wide", {}, false, 1008],
+      ["phone", { width: 390, height: 844, touch: true }, false, 390],
+      ["phone-200", { width: 390, height: 844, touch: true }, true, 390],
     ] as const) {
       const id = `still-${name}`;
       session(id, { turn: true, prompts: 1, waits: 1, links: 1 });
@@ -564,8 +577,12 @@ describe.skipIf(reason !== undefined)("deleting a session in basic-host", () => 
       // The buttons fit the card.
       await summary(view).click();
       for (const b of [now(view), keep(view)]) {
-        const box = await b.boundingBox();
-        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(opts.width);
+        const { right, frame } = await b.evaluate((el) => ({
+          right: el.getBoundingClientRect().right,
+          frame: innerWidth,
+        }));
+        expect(frame).toBe(fits);
+        expect(right).toBeLessThanOrEqual(fits);
       }
       server.world.get(id).queue = [];
     }
@@ -576,14 +593,12 @@ describe.skipIf(reason !== undefined)("deleting a session in basic-host", () => 
 function serve() {
   beforeAll(async () => {
     server = await startFixtureServer();
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url, "modern");
   }, 60_000);
   afterEach(async () => {
     await Promise.all(opened.splice(0).map((c) => c.close().catch(() => undefined)));
   });
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
@@ -604,13 +619,13 @@ describe.skipIf(reason !== undefined)("a tap that is not aimed at Delete now", (
       const { page, context } = await newPage({ width: w.width, height: w.height, touch: true });
       // The card's clock runs an hour on, so that it stops reading and asks for a touch.
       await context.clock.install();
-      const view = await open(page, host.url, { sessionId: id });
+      const view = await open(page, { sessionId: id });
       await pw(view.locator("#del-panel")).toBeVisible({ timeout: 15_000 });
       await summary(view).tap();
       await pw(now(view)).toBeVisible({ timeout: 10_000 });
       await context.clock.fastForward("01:01:00");
       await pw(view.locator("#notice")).toContainText("Touch the card", { timeout: 10_000 });
-      await settled(page, view).catch(() => undefined);
+      await settled(page).catch(() => undefined);
       await now(view).scrollIntoViewIfNeeded();
       await context.clock.resume();
       await sleep(300);
@@ -622,7 +637,7 @@ describe.skipIf(reason !== undefined)("a tap that is not aimed at Delete now", (
         expect(aim, "a point on the line that lifts on Delete now").not.toBeNull();
       }
       const at = aim ?? line;
-      expect(at?.y ?? 0).toBeLessThan(w.height);
+      expect(at?.y ?? 0).toBeLessThan(page.viewportSize()?.height ?? 0);
       await touch(page, at?.x ?? 0, at?.y ?? 0, 120);
       await sleep(800);
       expect(deletesOf(id)).toHaveLength(0);
@@ -641,9 +656,14 @@ describe.skipIf(reason !== undefined)("a tap that is not aimed at Delete now", (
       await summary(view).tap();
       await pw(now(view)).toBeVisible({ timeout: 10_000 });
       await sleep(900);
-      await settled(page, view).catch(() => undefined);
+      await settled(page).catch(() => undefined);
       await now(view).scrollIntoViewIfNeeded();
       await sleep(300);
+      // A card that is scrolled to its end takes back the height of a part above it that goes, by
+      // scrolling, and nothing then moves under the finger. The person has scrolled up a little, as
+      // a frame that grows with the card would show it.
+      await scrollUp(view, (await centre(view.locator("#pr-place"))).height + 6);
+      await sleep(200);
       const place = await centre(view.locator("#pr-place"));
       const dismiss = await centre(view.locator('#pr-place-buttons button[data-act="dismiss"]'));
       // A point on Dismiss that, once the place has gone, is on Delete now; else the middle of it
@@ -652,7 +672,7 @@ describe.skipIf(reason !== undefined)("a tap that is not aimed at Delete now", (
       if (w.width === 320) {
         expect(aimAcross(dismiss, await centre(now(view)), place.height + 6)).not.toBeNull();
       }
-      expect(at.y).toBeLessThan(w.height);
+      expect(at.y).toBeLessThan(page.viewportSize()?.height ?? 0);
       await touch(page, at.x, at.y);
       await sleep(200);
       await touch(page, at.x, at.y);
@@ -674,14 +694,14 @@ describe.skipIf(reason !== undefined)("a tap that is not aimed at Delete now", (
         server.stopDropping("kiro_unlink_pull_request");
         await summary(view).tap();
         await pw(now(view)).toBeVisible({ timeout: 10_000 });
-        await settled(page, view).catch(() => undefined);
+        await settled(page).catch(() => undefined);
         await now(view).scrollIntoViewIfNeeded();
         await sleep(300);
         const place = await centre(view.locator("#pr-place"));
         const button = await centre(now(view));
         // Where Delete now will be once the place has gone.
         const after = { x: button.x, y: button.y - (place.height + 6) };
-        expect(after.y).toBeLessThan(w.height);
+        expect(after.y).toBeLessThan(page.viewportSize()?.height ?? 0);
         const cdp = await page.context().newCDPSession(page);
         // The unlink was carried out after all, elsewhere: the next read settles the click.
         server.world.get(id).links = [];
@@ -715,7 +735,7 @@ describe.skipIf(reason !== undefined)("a tap that is not aimed at Delete now", (
       await now(view).scrollIntoViewIfNeeded();
       await sleep(800);
       const at = await centre(now(view));
-      expect(at.y).toBeLessThan(w.height);
+      expect(at.y).toBeLessThan(page.viewportSize()?.height ?? 0);
       await touch(page, at.x, at.y);
       await pw(view.locator("#status")).toHaveText("Being deleted", { timeout: 10_000 });
       expect(deletesOf(id)).toHaveLength(1);
@@ -785,7 +805,7 @@ describe.skipIf(reason !== undefined)("a box that is opened reads what would be 
     server.world.listAdd("failing", 5, { title: "Failing" });
     session("failing", { prompts: 1 });
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await view.locator("button.srow", { hasText: "Failing" }).click();
     await pw(view.locator("#del-panel")).toBeVisible({ timeout: 15_000 });
     await view.locator("#back").click();
@@ -878,23 +898,21 @@ describe.skipIf(reason !== undefined)("a session that is gone shows no click of 
   }, 60_000);
 
   it("tells the model in its note that the person asked to delete the session", async () => {
+    // A host that takes notes for the model: the script declares it and records what it is handed.
     const id = "01MAPK8SH6V2AHZ7HHZQ9EWZ77";
     session(id);
-    const { page, view } = await card(id);
+    const made = await host.newCard({});
+    opened.push(made.context);
+    const view = await made.open({ sessionId: id });
+    await pw(view.locator("#del-panel")).toBeVisible({ timeout: 15_000 });
+    await made.settled();
     await summary(view).click();
     await pressNow(view);
     await pw(view.locator("#status")).toHaveText("Being deleted", { timeout: 10_000 });
     await pw
       .poll(
         async () =>
-          (
-            (await page.evaluate(
-              () =>
-                ((window as never as { __contexts?: unknown[] }).__contexts ?? []) as Array<{
-                  content?: Array<{ text: string }>;
-                }>,
-            )) ?? []
-          )
+          (await made.contexts())
             .map((c) => (c.content ?? []).map((x) => x.text).join(""))
             .at(-1) ?? "",
         { timeout: 10_000 },
@@ -905,20 +923,18 @@ describe.skipIf(reason !== undefined)("a session that is gone shows no click of 
 
 describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the delete", () => {
   const combos = [
-    { name: "390-light", width: 390, height: 900, dark: false, touch: true },
-    { name: "390-dark", width: 390, height: 900, dark: true, touch: true },
-    { name: "900-light", width: 900, height: 900, dark: false, touch: false },
-    { name: "900-dark", width: 900, height: 900, dark: true, touch: false },
+    { name: "390-light", width: 390, height: 1300, dark: false, touch: true },
+    { name: "390-dark", width: 390, height: 1300, dark: true, touch: true },
+    { name: "900-light", width: 900, height: 1300, dark: false, touch: false },
+    { name: "900-dark", width: 900, height: 1300, dark: true, touch: false },
   ];
 
   beforeAll(async () => {
     server = await startFixtureServer();
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url, "modern");
   }, 60_000);
 
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
@@ -994,13 +1010,13 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
         const id = `${state.name}-${combo.name}`;
         state.make(id);
         const { page, context } = await newPage(combo);
-        const view = await open(page, host.url, { sessionId: id });
+        const view = await open(page, { sessionId: id });
         await pw(view.locator("#fresh")).toContainText("Read", { timeout: 15_000 });
         await pw(view.locator("#del-panel")).toBeVisible({ timeout: 15_000 });
         await state.run(id, view);
         // The host animates the card's height.
         await sleep(1_200);
-        await settled(page, view).catch(() => undefined);
+        await settled(page).catch(() => undefined);
         // The whole page: the delete stands last, under a phone's fold.
         await page.screenshot({
           path: join(SHOTS as string, `${state.name}-${combo.name}.png`),
