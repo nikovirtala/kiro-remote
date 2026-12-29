@@ -1,8 +1,7 @@
 /**
  * The MCP Tasks extension (`io.modelcontextprotocol/tasks`) for this server,
- * in one folder. See tasks-extension.ts: this is a hand-written stand-in for
- * the SDK's `@modelcontextprotocol/server/ext/tasks` (PR #2782, not released)
- * and is meant to be replaced by it.
+ * in one folder. See tasks-extension.ts: the wire is the SDK's
+ * `@modelcontextprotocol/server/ext/tasks`; the stores behind it are ours.
  */
 
 export { TASK_KIND_DEFAULTS, TASK_POLL_INTERVAL_MS, TASK_TTL_MS } from "./constants.ts";

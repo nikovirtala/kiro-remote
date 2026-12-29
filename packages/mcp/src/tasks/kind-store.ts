@@ -5,11 +5,7 @@
  * a kind is one more entry in the table (extensions.ts), not a branch here.
  */
 
-import type {
-  DetailedTaskV2,
-  InputResponsesV2,
-  TaskV2,
-} from "@modelcontextprotocol/ext-tasks/core/v2";
+import type { DetailedTask, InputResponses, Task } from "@modelcontextprotocol/server/ext/tasks";
 import { type CreateTaskParams, TaskNotDurableError, type TaskStore } from "./store.ts";
 import { decodeTaskId, kindOf, type TaskKind } from "./task-id.ts";
 
@@ -30,7 +26,7 @@ export class KindTaskStore implements TaskStore {
   }
 
   /** Create through the kind's store; a kind without one cannot back a task. */
-  async create(params: CreateTaskParams): Promise<TaskV2> {
+  async create(params: CreateTaskParams): Promise<Task> {
     const kind = kindOfContext(params.context);
     const store = kind ? this.#stores[kind] : undefined;
     if (!store) {
@@ -41,11 +37,11 @@ export class KindTaskStore implements TaskStore {
     return store.create(params);
   }
 
-  async get(taskId: string): Promise<DetailedTaskV2 | undefined> {
+  async get(taskId: string): Promise<DetailedTask | undefined> {
     return this.#storeFor(taskId)?.get(taskId);
   }
 
-  async update(taskId: string, inputResponses: InputResponsesV2): Promise<boolean> {
+  async update(taskId: string, inputResponses: InputResponses): Promise<boolean> {
     return (await this.#storeFor(taskId)?.update(taskId, inputResponses)) ?? false;
   }
 

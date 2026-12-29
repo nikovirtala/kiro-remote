@@ -854,10 +854,15 @@ text as the tool result. Claude (web) and Claude Code support the extension.
 Everything here is 2026-07-28 only. A 2025-era client gets the tool results it
 always got, and `tasks/get`, `tasks/update` and `tasks/cancel` answer `-32601`
 on that era. The module is
-[`packages/mcp/src/tasks/`](../packages/mcp/src/tasks), written to the design of
-the SDK's own `ext/tasks`
-([typescript-sdk#2782](https://github.com/modelcontextprotocol/typescript-sdk/pull/2782),
-not released) so that the swap is mechanical.
+[`packages/mcp/src/tasks/`](../packages/mcp/src/tasks). The wire is the SDK's
+`TasksExtension` (`@modelcontextprotocol/server/ext/tasks`): the capability, the
+`-32021` check, `tasks/get`, `tasks/update` and `tasks/cancel`. The module adds
+what is this server's: the `tools/call` middleware that turns a tool's result into
+a task handle, the retention and polling hint of each kind of task, and the stores
+that read a task from the turn records, because the SDK's own store keeps tasks in
+the process and the API function keeps none. The extension is installed through
+the server's `extensions` option, and `tasks/update` takes `inputResponses` as the
+specification requires.
 
 **Which calls return a task.** Two tools, when the request declares the extension
 in its `_meta` client capabilities:

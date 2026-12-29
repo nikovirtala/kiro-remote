@@ -60,6 +60,7 @@ const tasks = (
 ) =>
   modernCall(handler, who, method, {
     taskId,
+    ...(method === "tasks/update" ? { inputResponses: {} } : {}),
     ...extra,
     ...(declared ? { _meta: TASKS_CAPABILITY } : {}),
   });
