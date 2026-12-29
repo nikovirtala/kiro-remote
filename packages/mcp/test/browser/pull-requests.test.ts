@@ -795,91 +795,24 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
   }
   const hostScroll = (page: Page) => page.evaluate(() => Math.round(scrollY));
 
-  it("brings the whole place, with its buttons, into view after a press on a phone with a long list (bwxxm5dg)", async () => {
+  it("never scrolls the page after a press, also when what came of it is below the screen's edge (SV-61)", async () => {
     const id = "farplace";
     const { page, context, view } = await longList(id);
-    server.refuseNext("kiro_unlink_pull_request", "forbidden", id);
-    await row(view, "me/tool#1").locator("button").tap();
-    await pw(words(view)).toContainText("Not unlinked me/tool#1", { timeout: 1_000 });
-    await pw(placeButtons(view)).toHaveText(["Dismiss"]);
-    await expect.poll(() => placeInView(page, view), { timeout: 3_000 }).toBe(true);
-    // The focus is not taken: it is nowhere in the place.
-    expect(
-      await view.locator("body").evaluate(() => !!document.activeElement?.closest("#pr-place")),
-    ).toBe(false);
-    await context.close();
-  }, 60_000);
-
-  it("brings the place into view after a double tap whose second tap wobbles (#106)", async () => {
-    const id = "wobble";
-    const { page, context, view } = await longList(id);
-    server.delayNext("kiro_unlink_pull_request", 1_500, (a) => a.sessionId === id);
+    server.delayNext("kiro_unlink_pull_request", 300, (a) => a.sessionId === id);
     server.refuseNext("kiro_unlink_pull_request", "forbidden", id);
     const button = row(view, "me/tool#1").locator("button");
     await button.scrollIntoViewIfNeeded();
-    // The place is below the screen's edge: only following brings it into view.
-    expect(await placeInView(page, view)).toBe(false);
-    await button.tap();
-    // The second tap, 80 ms later, moves 4 pixels between its touch and its end. Chromium sends a
-    // page no touchmove inside its own slop, and Safari on iOS sends one for any move, so the
-    // touch events are made in the card, as Safari delivers them.
-    await sleep(80);
-    await button.evaluate(async (b) => {
-      const r = b.getBoundingClientRect();
-      const at = (dx: number) =>
-        new Touch({
-          identifier: 7,
-          target: b,
-          clientX: r.left + r.width / 2 + dx,
-          clientY: r.top + r.height / 2 - dx,
-        });
-      const send = (type: string, t: Touch, down: boolean) =>
-        b.dispatchEvent(
-          new TouchEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            touches: down ? [t] : [],
-            targetTouches: down ? [t] : [],
-            changedTouches: [t],
-          }),
-        );
-      send("touchstart", at(0), true);
-      for (const dx of [1, 2, 3, 4]) {
-        await new Promise((ok) => setTimeout(ok, 15));
-        send("touchmove", at(dx), true);
-      }
-      send("touchend", at(4), false);
-    });
-    await pw(words(view)).toContainText("Not unlinked me/tool#1", { timeout: 8_000 });
-    await expect.poll(() => placeInView(page, view), { timeout: 3_000 }).toBe(true);
-    expect(callsOf("unlink", id)).toHaveLength(1);
-    await context.close();
-  }, 60_000);
-
-  it("does not move the page for the answer after a finger that scrolls within the double tap's time (#106)", async () => {
-    const id = "fingerscroll";
-    const { page, context, view } = await longList(id);
-    server.delayNext("kiro_unlink_pull_request", 1_500, (a) => a.sessionId === id);
-    server.refuseNext("kiro_unlink_pull_request", "forbidden", id);
-    await row(view, "me/tool#1").locator("button").tap();
-    // Within PRESS_MS of the tap, a finger that moves 120 pixels: a scroll and not a tap.
-    const box = await view.locator("#pr-summary").boundingBox();
-    const x = (box?.x ?? 0) + 20;
-    const y = Math.max(200, box?.y ?? 0);
-    const cdp = await page.context().newCDPSession(page);
-    const touch = (type: string, points: Array<{ x: number; y: number }>) =>
-      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points } as never);
-    await touch("touchStart", [{ x, y }]);
-    for (let i = 1; i <= 6; i++) {
-      await touch("touchMove", [{ x, y: y + 20 * i }]);
-    }
-    await touch("touchEnd", []);
-    await cdp.detach();
-    await sleep(400);
+    await sleep(300);
     const before = await hostScroll(page);
+    const at = await button.boundingBox();
+    await button.tap();
     await pw(words(view)).toContainText("Not unlinked me/tool#1", { timeout: 8_000 });
-    await sleep(1_000);
+    // The 2 seconds in which a second press may come: nothing moves under the finger.
+    await sleep(2_000);
     expect(await hostScroll(page)).toBe(before);
+    expect((await button.boundingBox())?.y).toBe(at?.y);
+    // The cost, known: the place is below the edge (issue of its own).
+    expect(await placeInView(page, view)).toBe(false);
     await context.close();
   }, 60_000);
 
@@ -897,7 +830,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     server.refuseNext("kiro_unlink_pull_request", "forbidden", id);
     await row(view, "me/tool#1").locator("button").tap();
     await pw(words(view)).toContainText("Unlinking me/tool#1", { timeout: 2_000 });
-    // The press is over, and the card has brought "Unlinking…" into view.
+    // The press is over.
     await sleep(800);
     await meanwhile(page, view);
     await sleep(300);

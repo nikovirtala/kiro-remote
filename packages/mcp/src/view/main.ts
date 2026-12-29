@@ -14,7 +14,6 @@ import {
 } from "@modelcontextprotocol/ext-apps";
 import { parsePr, pullForm } from "./actions/index.ts";
 import { DISCUSS_WORDS, Discuss } from "./discuss.ts";
-import { PlaceFollower } from "./follow-place.ts";
 import { rowTitle } from "./list.ts";
 import { NoteSender } from "./note.ts";
 import {
@@ -192,7 +191,6 @@ async function main(): Promise<void> {
     onSession: (state) => {
       renderSession(refs, state, clock.now(), handlers);
       refs.back.hidden = !views.canLeave;
-      showPlace();
     },
   });
 
@@ -365,31 +363,9 @@ async function main(): Promise<void> {
     renderCompose(refs, follower.state);
   });
 
-  // What came of a press on pull requests is brought into view as the direct result of the press,
-  // and never against the person: see follow-place.ts.
-  const places = new PlaceFollower(document, {
-    card: refs.card,
-    log: refs.log,
-    placeFor: (sessionId, clickId) => {
-      const place = refs.pr.place;
-      return views.screen === "session" &&
-        views.sessionState?.sessionId === sessionId &&
-        !place.hidden &&
-        place.dataset.click === clickId
-        ? place
-        : null;
-    },
-    wordsOf: () => refs.pr.placeWords.textContent ?? "",
-  });
-  const followClick = (clickId: string | undefined) => {
-    const sessionId = views.sessionState?.sessionId;
-    if (clickId && sessionId) {
-      places.start(sessionId, clickId);
-    } else {
-      places.stop();
-    }
-  };
-  const showPlace = () => places.update();
+  // What came of a press on pull requests is drawn where it is: the card never scrolls the page
+  // by itself, since what would move under a finger or a pointer after a press could be another
+  // button that writes (design section 5.5, SV-61).
 
   // Pull requests. The field and its two buttons link and wait; the entries of the list unlink and
   // stop; the entries above it say what became of a click and offer Try again, Discard and Dismiss.
@@ -404,9 +380,6 @@ async function main(): Promise<void> {
       refs.pr.sent = follower.actions.clicks.at(-1)?.id ?? null;
     }
     renderPullForm(refs.pr, follower.state);
-    if (made) {
-      followClick(follower.actions.clicks.at(-1)?.id);
-    }
     return made;
   };
   const isOff = (button: HTMLElement) => button.getAttribute("aria-disabled") === "true";
@@ -469,7 +442,6 @@ async function main(): Promise<void> {
       case "retry":
         if (follower.retry(clickId)) {
           renderPullForm(refs.pr, follower.state);
-          followClick(clickId);
           return;
         }
         break;
