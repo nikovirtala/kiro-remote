@@ -152,6 +152,34 @@ describe.skipIf(reason !== undefined)("the view in the plain host, against the r
       await context.close();
     }
   }, 60_000);
+  it("names the session from the server's 'not found' in a host that hands the card the result and not the arguments", async () => {
+    // A host that sends no `tool-input` (the script keeps it from the card, as the Inspector's
+    // autoOpen does): the card has only the failed result, and must not take it for a call without
+    // a session and list the sessions. The owner is told why for the two deletes (core, notFoundWhy).
+    const w = server.world;
+    w.session("gone-ext", { status: "deleted", deletedReason: "external", title: "Gone" });
+    w.session("gone-unc", { status: "deleted", deletedReason: "unconfirmed", title: "Gone" });
+    for (const [id, check] of [
+      ["nobody", { title: "Session not found", notice: "cannot be found" }],
+      ["gone-ext", { title: null, notice: "This session was deleted." }],
+      ["gone-unc", { title: null, notice: "It may still exist in Kiro Web." }],
+    ] as const) {
+      const made = await host.newCard({ sendsNoInput: true });
+      opened.push(made.context);
+      const lists = server.calls.filter((c) => c.tool === "kiro_list_sessions").length;
+      const view = await made.open({ sessionId: id });
+      await pw(view.locator("#notice")).toContainText(check.notice, { timeout: 15_000 });
+      if (check.title) {
+        await pw(view.locator("#title")).toHaveText(check.title);
+      }
+      await pw(view.locator("#title")).not.toHaveText("Kiro sessions");
+      await pw(view.locator("#sessions")).toBeHidden();
+      expect(server.calls.filter((c) => c.tool === "kiro_list_sessions").length, id).toBe(lists);
+      expect(reads(id).length, id).toBeGreaterThanOrEqual(1);
+      await made.context.close();
+    }
+  }, 90_000);
+
   it("opens without a session, lists the caller's sessions from the real service, opens one and goes back", async () => {
     const w = server.world;
     w.session("l-run", { title: "Follow the build", status: "running", activeTurnId: "T1" });
