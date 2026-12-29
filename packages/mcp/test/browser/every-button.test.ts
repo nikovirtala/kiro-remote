@@ -26,11 +26,14 @@
  * for the others.
  *
  * Whether a button is off is read in the card at the press, not before it: a page script of the
- * test notes `aria-disabled` of the button when each click reaches it. A hold that rightly ends
- * (the record is believed DOUBT_MS after a read that contradicts an accepted click, and Discuss in
- * chat takes a press every HOLD_MS) can end between a look at the button and the press when the
- * runner is slow. A write is wrong when no press found the button on, or when a press found it on
- * where the hold was still due. A failure carries the time of each step, read and call.
+ * test notes `aria-disabled` of the button when each click reaches it, which button it is, and the
+ * pull request it names. A write is wrong when no press found the button on, when a press found it
+ * on where a hold was still due, or when it is for another pull request than the first press
+ * named: that is a press that landed on another row, which moved under a pointer or a finger that
+ * stood still (the card scrolled the page after a press until PR #110). A press that lands on
+ * another button that writes is wrong too. A state with a list longer than the screen presses each
+ * button that writes twice on one spot, 600 ms and 2 seconds apart, with the answers 300 ms late.
+ * A failure carries the time of each step, press and call.
  *
  * It runs when basic-host is built and Playwright has a Chromium, and is skipped, with the reason,
  * when not (docs/testing.md). Real time: a card reads every 3 seconds while a call is out.
@@ -50,7 +53,6 @@ import {
   prClickWords,
 } from "../../src/view/actions/index.ts";
 import { HOLD_MS } from "../../src/view/discuss.ts";
-import { PRESS_MS } from "../../src/view/follow-place.ts";
 import { open, type RunningHost, settled, startBasicHost, whyNotHere } from "./basic-host.ts";
 import { type FixtureServer, startFixtureServer } from "./fixture-server.ts";
 import type { World } from "./fixture-world.ts";
@@ -201,6 +203,11 @@ interface State {
   retries?: Write;
   /** The buttons of the state must be off: the state is the gap in which a button waits for the record. */
   inert?: boolean;
+  /**
+   * The card is longer than the screen: each button that writes is also pressed twice on one
+   * spot, 600 ms and 2 seconds apart, with the answers of writes 300 ms late.
+   */
+  long?: boolean;
 }
 
 const w = () => server.world;
@@ -335,6 +342,23 @@ const STATES: State[] = [
       w().lagNext(c.id, 2);
       await view.locator(`#pulls button[data-pr="${c.pr(1).toLowerCase()}"]`).click();
       await pw(view.locator("#pr-place-words")).toContainText("Unlinked", { timeout: 8_000 });
+    },
+  },
+  {
+    name: "a list of pull requests longer than the screen",
+    long: true,
+    setup: (world, c) =>
+      base(world, c, {
+        links: Array.from({ length: 22 }, (_, i) => i + 1),
+        waits: [40, 41],
+      }),
+    prepare: async (page, view) => {
+      await pw(view.locator("#pulls button")).toHaveCount(24, { timeout: 10_000 });
+      const card = await view.locator("body").evaluate(() => document.documentElement.scrollHeight);
+      const screen = page.viewportSize()?.height ?? 0;
+      if (card <= screen) {
+        throw new Error(`the card is ${card} pixels high and the screen ${screen}: not longer`);
+      }
     },
   },
   {
@@ -624,9 +648,16 @@ const topInCard = (target: Locator) =>
       b.getBoundingClientRect().top -
       (document.getElementById("card") as HTMLElement).getBoundingClientRect().top,
   );
-type Pattern = "double" | "two-180" | "enter" | "space" | "moves";
+type Pattern = "double" | "two-180" | "two-600" | "two-2000" | "enter" | "space" | "moves";
 
-const EXACT: Pattern[] = ["double", "two-180", "enter", "space"];
+const EXACT: Pattern[] = ["double", "two-180", "two-600", "two-2000", "enter", "space"];
+
+/** Two presses on the same spot, this long apart: the second may land on what the first moved there. */
+const PAUSE: Partial<Record<Pattern, number>> = {
+  "two-180": 180,
+  "two-600": 600,
+  "two-2000": 2_000,
+};
 
 interface Plan {
   state: State;
@@ -774,18 +805,7 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
     // where its target was, and the state would not be the one meant.
     await settled(page, view);
     mark("card settled");
-    await view.locator("body").evaluate(() => {
-      const w = window as never as { __lastClick?: number };
-      window.addEventListener("click", () => (w.__lastClick = Date.now()), true);
-    });
     await state.prepare?.(page, view, c);
-    // What a click of the state came to is brought into view by the card, PRESS_MS after the click
-    // and again when its words change (follow-place.ts); the press that is meant is made after that
-    // move, and not while the page is still to be moved by it.
-    const lastClick = await view
-      .locator("body")
-      .evaluate(() => (window as never as { __lastClick?: number }).__lastClick ?? 0);
-    await sleep(Math.max(0, lastClick + PRESS_MS + 400 - Date.now()));
     mark("state prepared");
     if (state.still) {
       await sleep(800);
@@ -819,7 +839,13 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
     // may change it in between (see `inert`), and a slow runner makes that gap long.
     await view.locator("body").evaluate(() => {
       const w = window as never as {
-        __presses?: Array<{ at: number; off: boolean }>;
+        __presses?: Array<{
+          at: number;
+          off: boolean;
+          pr: string | null;
+          target: boolean;
+          name: string;
+        }>;
         __landed?: string[];
       };
       w.__presses = [];
@@ -838,16 +864,48 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
           const t = e.target as Element | null;
           w.__landed?.push(`click on ${t?.tagName}#${t?.id}`);
           const b = t?.closest("button, summary");
-          if (b) {
-            w.__presses?.push({ at: Date.now(), off: b.getAttribute("aria-disabled") === "true" });
+          if (b instanceof HTMLElement) {
+            w.__presses?.push({
+              at: Date.now(),
+              off: b.getAttribute("aria-disabled") === "true",
+              // The pull request that the row's button names, or the one in the field for Link
+              // and Wait: what a press asks for.
+              pr:
+                b.dataset.pr ??
+                (b.id === "pr-link" || b.id === "pr-wait"
+                  ? ((document.getElementById("pr-field") as HTMLInputElement | null)?.value ??
+                    null)
+                  : null),
+              target: b.hasAttribute("data-every-button-target"),
+              // The name this test gives a button (see findButtons), to look it up in TABLE.
+              name: b.id
+                ? `#${b.id}`
+                : `#${b.parentElement?.closest("[id]")?.id ?? ""} ${
+                    b.dataset.act
+                      ? `[data-act=${b.dataset.act}]`
+                      : b.dataset.discuss !== undefined
+                        ? "[data-discuss]"
+                        : `.${b.classList[0]}`
+                  }`,
+            });
           }
         },
         true,
       );
     });
+    // The button that is meant, so that a press that lands on another one is seen.
+    await target.evaluate((b) => b.setAttribute("data-every-button-target", ""));
     // Where the record's gap begins: the write that the state made before the press.
     const gapBegan = writesOf(c.id)[0]?.at;
 
+    if (pattern === "two-600" || pattern === "two-2000") {
+      // The answers of writes come 300 ms late, as from a host that is slow.
+      for (const tool of WRITES) {
+        for (let i = 0; i < 2; i++) {
+          server.delayNext(tool, 300, (a) => a.sessionId === c.id);
+        }
+      }
+    }
     // The first call's answer comes at once, and the reads that follow are slow, as in d3vyprb7.
     for (const tool of ["kiro_get_session", "kiro_view_activity"]) {
       for (let i = 0; i < 3; i++) {
@@ -894,8 +952,10 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
         }
         break;
       case "two-180":
+      case "two-600":
+      case "two-2000":
         await (device === "mouse" ? click() : tap());
-        await sleep(180);
+        await sleep(PAUSE[pattern] ?? 0);
         await (device === "mouse" ? click() : tap());
         break;
       case "enter":
@@ -945,7 +1005,7 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
     }
     mark("the presses are done");
     // The reads that follow the first press are slow, and a second call would come before they end.
-    await sleep(pattern === "two-180" ? 800 : 500);
+    await sleep(PAUSE[pattern] !== undefined ? 800 : 500);
     mark("what was written is counted");
 
     // What was written.
@@ -956,12 +1016,26 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
     const tool = isMessage ? null : meant;
     const own = delta.filter((d) => d.tool === tool);
     const others = delta.filter((d) => d.tool !== tool);
-    const presses = await view
-      .locator("body")
-      .evaluate(
-        () =>
-          (window as never as { __presses?: Array<{ at: number; off: boolean }> }).__presses ?? [],
-      );
+    const presses = await view.locator("body").evaluate(
+      () =>
+        (
+          window as never as {
+            __presses?: Array<{
+              at: number;
+              off: boolean;
+              pr: string | null;
+              target: boolean;
+              name: string;
+            }>;
+          }
+        ).__presses ?? [],
+    );
+    for (const p of presses) {
+      trace.push({
+        at: p.at,
+        what: `press on ${p.target ? "the button" : `another button, ${p.name}`}${p.pr ? ` ${p.pr}` : ""}, ${p.off ? "off" : "on"}`,
+      });
+    }
     const on = presses.filter((p) => !p.off);
     // A message is sent once for presses that come within HOLD_MS of each other (SV-59).
     const messagesAllowed = Math.max(
@@ -972,6 +1046,33 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
       ),
     );
     const problems: string[] = [];
+    // Every write is for what the first press named: a write for another pull request is a press
+    // that landed on another row, which moved under the pointer or the finger.
+    const named = presses[0]?.pr ?? null;
+    const prKey = (pr: unknown) =>
+      String(pr ?? "")
+        .trim()
+        .toLowerCase();
+    if (named !== null) {
+      const wrong = delta.filter(
+        (d) => d.args.pr !== undefined && prKey(d.args.pr) !== prKey(named),
+      );
+      if (wrong.length > 0) {
+        problems.push(
+          `wrote for ${wrong.map((d) => `${d.tool} ${String(d.args.pr)}`).join(", ")} after a press on ${named}`,
+        );
+      }
+    }
+    // A press that landed on another button that writes, and was on: what moved under the pointer
+    // or the finger could write. (One that lands on a button that writes nothing is not a write.)
+    const strays = presses.filter(
+      (p) => !p.target && !p.off && TABLE[p.name] !== undefined && TABLE[p.name]?.writes !== null,
+    );
+    if (strays.length > 0) {
+      problems.push(
+        `a press landed on another button that writes, and it was on: ${strays.map((p) => p.name).join(", ")}`,
+      );
+    }
     if (movedNot) {
       problems.push("the button did not move while content arrived above it");
     }
@@ -1304,6 +1405,13 @@ describe.skipIf(reason !== undefined)("every button of the card in basic-host", 
         const before = done.get(f.name) ?? 0;
         done.set(f.name, before + 1);
         const writes = TABLE[f.name]?.writes !== null;
+        if (state.long && writes) {
+          for (const device of ["mouse", "touch"] as const) {
+            for (const pattern of ["two-600", "two-2000"] as const) {
+              tasks.push(() => run({ state, device, found: f }, pattern));
+            }
+          }
+        }
         if (before > 0 && !state.thorough) {
           // In the second state a double click with a mouse, in the third two taps 180 ms apart.
           if (before === 1) {
