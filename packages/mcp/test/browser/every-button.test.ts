@@ -35,6 +35,9 @@
  * stood still (the card scrolled the page after a press until PR #110). A press that lands on
  * another button that writes is wrong too. A state with a list longer than the screen presses each
  * button that writes twice on one spot, 600 ms and 2 seconds apart, with the answers 300 ms late.
+ * So do the states of 2 and of 4 links whose rows end at the bottom of the frame, at 900 pixels with
+ * a mouse and at 390 with a finger, with the reads 300 ms late too: with follow-place.ts of #110
+ * put back, each of them unlinks the next pull request.
  * A failure carries the time of each step, press and call.
  *
  * It runs when the Inspector is installed and Playwright has a Chromium, and is skipped, with the
@@ -212,6 +215,8 @@ interface State {
    * a finger, with the answers of writes 300 ms late: every button that writes, or these.
    */
   long?: true | string[];
+  /** How late the reads after the first press answer, in milliseconds (default 700). */
+  readsLate?: number;
 }
 
 const w = () => server.world;
@@ -519,6 +524,42 @@ const STATES: State[] = [
       ).toBeVisible({ timeout: 10_000 });
     },
   },
+  // A short list, as a reviewer of #110 pressed it: the card that scrolled what came of an
+  // accepted Unlink into view moved the next row's Unlink under a pointer that stood still, with
+  // two links and with four, at 900 pixels with a mouse too. Answers and reads come 300 ms late.
+  ...[2, 4].map(
+    (n): State => ({
+      name: `${n} links listed`,
+      long: ["#pulls [data-act=unlink]"],
+      readsLate: 300,
+      setup: (world, c) => base(world, c, { links: Array.from({ length: n }, (_, i) => i + 1) }),
+      async prepare(page, view) {
+        await pw(view.locator("#pulls button")).toHaveCount(n, { timeout: 10_000 });
+        // The rows end at the bottom of the screen: what came of a press is said below them, out
+        // of view, and the card must not bring it in. Where the rows stand inside the frame from
+        // the top, the host gives the frame the height that ends under them (a frame of a given
+        // size); where they do not, the person scrolls the card until they end at its bottom.
+        const { bottom, high } = await view.locator("#pulls").evaluate((l) => {
+          scrollTo(0, 0);
+          return { bottom: Math.ceil(l.getBoundingClientRect().bottom + 4), high: innerHeight };
+        });
+        if (bottom <= high) {
+          await page.addStyleTag({
+            content: `iframe[data-card-frame] { height: ${bottom}px !important; }`,
+          });
+          await expect
+            .poll(() => view.locator("body").evaluate(() => innerHeight), { timeout: 5_000 })
+            .toBe(bottom);
+        } else {
+          await view
+            .locator("#pulls")
+            .evaluate((l) => scrollBy(0, l.getBoundingClientRect().bottom - innerHeight + 4));
+        }
+        // What the person did is over before the press.
+        await sleep(500);
+      },
+    }),
+  ),
   {
     name: "a follow-up of five lines typed",
     // After Send the box is empty and one line high again: what is below it comes up.
@@ -957,7 +998,7 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
     // The first call's answer comes at once, and the reads that follow are slow, as in d3vyprb7.
     for (const tool of ["kiro_get_session", "kiro_view_activity"]) {
       for (let i = 0; i < 3; i++) {
-        server.delayNext(tool, 700, (a) => a.sessionId === c.id);
+        server.delayNext(tool, state.readsLate ?? 700, (a) => a.sessionId === c.id);
       }
     }
 
