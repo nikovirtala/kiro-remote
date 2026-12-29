@@ -1,3 +1,4 @@
+import { NOT_FOUND_WHY, SessionNotFoundError } from "@nikovirtala/kiro-remote-core";
 import { describe, expect, it } from "vitest";
 import {
   decodeActivity,
@@ -53,9 +54,26 @@ describe("the session's id comes from the call that opened the page (SV-20)", ()
     // Another failure names no session, and a text that only looks like it is not read.
     expect(openingOf({}, failed("Tool kiro_get_session not found"))).toEqual({});
     expect(openingOf({}, failed("session not found: ../x"))).toEqual({});
+    expect(openingOf({}, failed("session not found: S4 and more"))).toEqual({});
     expect(openingOf({}, { content: [{ type: "text", text: "session not found: S6" }] })).toEqual(
       {},
     );
+  });
+
+  it("from every 'not found' that core makes, with the reason its owner is told, in process and over REST", () => {
+    // core's own error and reasons; test/view-not-found.test.ts reads them from the real service.
+    const texts = [
+      new SessionNotFoundError("S7").message,
+      new SessionNotFoundError("S7", NOT_FOUND_WHY.external).message,
+      new SessionNotFoundError("S7", NOT_FOUND_WHY.unconfirmed).message,
+    ];
+    expect(texts[1]).toBe("session not found: S7 (deleted outside kiro-remote)");
+    for (const text of [...texts, ...texts.map((t) => `REST API error 404: ${t}`)]) {
+      expect(
+        openingOf(undefined, { isError: true, content: [{ type: "text", text }] }),
+        text,
+      ).toEqual({ sessionId: "S7" });
+    }
   });
 
   it("nothing else is read: not a list, not a nested id, not a url", () => {

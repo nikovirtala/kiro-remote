@@ -383,11 +383,17 @@ export function sessionIdOf(v: unknown): string | undefined {
   return typeof v === "string" && /^[\w.:-]{1,128}$/.test(v) ? v : undefined;
 }
 
-/** The id in "session not found: <id>", the text of a failed call that names the session. */
+/**
+ * The id in the server's "not found" of a session, the text of a failed call that names it: core's
+ * `SessionNotFoundError`, "session not found: <id>", with the reason its owner is told in brackets
+ * after it (deleted outside kiro-remote, a delete that Kiro never confirmed), in process or over REST.
+ */
 function notFoundIdOf(outcome: ToolOutcome): string | undefined {
   return outcome.isError && isNotFound(outcome.text)
     ? sessionIdOf(
-        /^(?:REST API error 404: )?session not found: (\S+)$/i.exec(outcome.text.trim())?.[1],
+        /^(?:REST API error 404: )?session not found: ([^\s()]+)(?: \(.*\))?$/i.exec(
+          outcome.text.trim(),
+        )?.[1],
       )
     : undefined;
 }
