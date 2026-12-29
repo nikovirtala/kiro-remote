@@ -8,3 +8,5 @@ minimumReleaseAgeExclude:
 
 allowBuilds:
   esbuild: true
+  # Its postinstall installs the clients of a source checkout and does nothing from node_modules.
+  "@modelcontextprotocol/inspector": false

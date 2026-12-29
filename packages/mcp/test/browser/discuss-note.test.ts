@@ -1,6 +1,6 @@
 /**
- * The card and the conversation know of each other, in basic-host, the reference host of ext-apps,
- * against the fixture server (tasks 2.1 and 2.3):
+ * The card and the conversation know of each other, in the card host (card-host.ts: the web client
+ * of the MCP Inspector), against the fixture server (tasks 2.1 and 2.3):
  *
  * - **Discuss in chat** on an ended turn with text sends the sentence of design section 5.5 with
  *   two ids, once for a click, never without one, whatever the turn's text says, and the button
@@ -9,39 +9,39 @@
  *   session or a person wrote, stops after the host refuses one and is not sent to a host that
  *   does not take it.
  *
- * The copy of basic-host that prepare-basic-host.sh builds records what the card sends it in
- * `window.__messages` and `window.__contexts`, and does what a test sets before the page loads:
- * `window.__hostWithout` takes a capability away, `window.__refuse` answers a request with an error.
+ * The host records what the card sends it (`card.messages()` and `card.contexts()`), and does what a
+ * test sets: `lacks` takes a capability away, `refuses` answers a request with an error and
+ * `neverAnswers` leaves it without an answer.
  *
- * It runs when basic-host is built and Playwright has a Chromium, and is skipped, with the reason,
- * when not (docs/testing.md). With KIRO_REMOTE_SCREENSHOTS=<folder> it also writes the screenshots
+ * It runs when the Inspector is installed and Playwright has a Chromium, and is skipped, with the
+ * reason, when not (docs/testing.md). With KIRO_REMOTE_SCREENSHOTS=<folder> it also writes the screenshots
  * of the button. Real time: the page reads every 3 seconds.
  */
 
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect as pw } from "@playwright/test";
-import {
-  type Browser,
-  type BrowserContext,
-  chromium,
-  type FrameLocator,
-  type Locator,
-  type Page,
-} from "playwright";
+import type { BrowserContext, FrameLocator, Locator, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { open, type RunningHost, settled, startBasicHost, whyNotHere } from "./basic-host.ts";
+import {
+  type Card,
+  type CardHost,
+  type CardOptions,
+  type HostContext,
+  type HostMessage,
+  startCardHost,
+  whyNotHere,
+} from "./card-host.ts";
 import { type FixtureServer, startFixtureServer } from "./fixture-server.ts";
 
-const reason = await whyNotHere();
+const reason = whyNotHere();
 if (reason) {
   console.warn(`The browser test of Discuss in chat and the note is skipped: ${reason}`);
 }
 const SHOTS = process.env.KIRO_REMOTE_SCREENSHOTS;
 
 let server: FixtureServer;
-let host: RunningHost;
-let browser: Browser;
+let host: CardHost;
 const opened: BrowserContext[] = [];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -51,52 +51,28 @@ const BASE32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const id = (n: number) =>
   `01MAPK8SH6V2AHZ7HHZQ9E${BASE32[Math.floor(n / 32) % 32]}${BASE32[n % 32]}Z${BASE32[(n * 7) % 32]}`;
 
-interface HostOptions {
-  width?: number;
-  height?: number;
-  dark?: boolean;
-  touch?: boolean;
-  /** Capabilities the host does not declare. */
-  without?: Array<"message" | "updateModelContext">;
-  /** Requests the host answers with an error. */
-  refuse?: Array<"message" | "updateModelContext">;
-  /** Requests the host never answers. */
-  hold?: Array<"message">;
-}
+type HostOptions = CardOptions;
+
+/** The card that a page belongs to, so that a helper can take the page the test already holds. */
+const cards = new WeakMap<Page, Card>();
+const cardOf = (page: Page): Card => cards.get(page) as Card;
 
 async function newPage(opts: HostOptions = {}): Promise<{ page: Page; context: BrowserContext }> {
-  const context = await browser.newContext({
-    viewport: { width: opts.width ?? 1100, height: opts.height ?? 800 },
-    colorScheme: opts.dark ? "dark" : "light",
-    hasTouch: opts.touch === true,
-  });
-  opened.push(context);
-  await context.addInitScript(
-    ([without, refuse, hold]) => {
-      Object.assign(window, { __hostWithout: without, __refuse: refuse, __hold: hold });
-    },
-    [opts.without ?? [], opts.refuse ?? [], opts.hold ?? []] as const,
-  );
-  return { page: await context.newPage(), context };
+  const made = await host.newCard(opts);
+  opened.push(made.context);
+  cards.set(made.page, made);
+  return { page: made.page, context: made.context };
 }
 
+const open = (page: Page, args: Record<string, unknown>): Promise<FrameLocator> =>
+  cardOf(page).open(args);
+const settled = (page: Page): Promise<void> => cardOf(page).settled();
+const refuse = (page: Page, requests: Array<"message" | "updateModelContext">) =>
+  cardOf(page).refuse(requests);
+
 /** What the host was handed, as it received it. */
-const messagesOf = (page: Page) =>
-  page.evaluate(
-    () =>
-      ((window as never as { __messages?: unknown[] }).__messages ?? []) as Array<{
-        role: string;
-        content: Array<{ type: string; text: string }>;
-      }>,
-  );
-const contextsOf = (page: Page) =>
-  page.evaluate(
-    () =>
-      ((window as never as { __contexts?: unknown[] }).__contexts ?? []) as Array<{
-        content?: Array<{ type: string; text: string }>;
-        structuredContent?: unknown;
-      }>,
-  );
+const messagesOf = (page: Page): Promise<HostMessage[]> => cardOf(page).messages();
+const contextsOf = (page: Page): Promise<HostContext[]> => cardOf(page).contexts();
 const messageTexts = async (page: Page) =>
   (await messagesOf(page)).map((m) => m.content.map((c) => c.text).join(""));
 const noteTexts = async (page: Page) =>
@@ -139,9 +115,9 @@ function session(
 
 async function card(sessionId: string, opts: HostOptions = {}) {
   const { page, context } = await newPage(opts);
-  const view = await open(page, host.url, { sessionId });
+  const view = await open(page, { sessionId });
   await pw(view.locator("#fresh")).toContainText("Read", { timeout: 15_000 });
-  await settled(page, view);
+  await settled(page);
   return { page, context, view };
 }
 
@@ -163,11 +139,10 @@ const says = (view: FrameLocator, n = 0) =>
 const shows = (button: Locator, words: string) =>
   pw(button).toHaveText(words, { useInnerText: true, timeout: 8_000 });
 
-describe.skipIf(reason !== undefined)("Discuss in chat in basic-host", () => {
+describe.skipIf(reason !== undefined)("Discuss in chat in the host", () => {
   beforeAll(async () => {
     server = await startFixtureServer();
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url);
   }, 60_000);
 
   afterEach(async () => {
@@ -175,7 +150,6 @@ describe.skipIf(reason !== undefined)("Discuss in chat in basic-host", () => {
   });
 
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
@@ -332,9 +306,7 @@ describe.skipIf(reason !== undefined)("Discuss in chat in basic-host", () => {
       // After the hold, and after a refusal: the same box, so that a finger is still on it.
       await shows(discuss(view), WORDS.again);
       expect(await box()).toEqual(first);
-      await page.evaluate(() => {
-        Object.assign(window, { __refuse: ["message"] });
-      });
+      await refuse(page, ["message"]);
       await tap();
       await shows(discuss(view), WORDS.refused);
       expect(await box()).toEqual(first);
@@ -449,7 +421,7 @@ describe.skipIf(reason !== undefined)("Discuss in chat in basic-host", () => {
   it("is not offered by a host that does not declare the message capability", async () => {
     const [S, T] = [id(8), id(9)];
     session(S, T);
-    const { page, context, view } = await card(S, { without: ["message"] });
+    const { page, context, view } = await card(S, { lacks: ["message"] });
     await pw(view.locator(".turn .text")).toBeVisible();
     await sleep(3_500);
     await pw(view.locator(".discuss")).toHaveCount(0);
@@ -460,7 +432,7 @@ describe.skipIf(reason !== undefined)("Discuss in chat in basic-host", () => {
   it("says on the button that Claude did not take the message, and a press tries again, for Discuss in chat and for Ask again", async () => {
     const [S, T] = [id(11), id(12)];
     session(S, T);
-    const { page, context, view } = await card(S, { refuse: ["message"] });
+    const { page, context, view } = await card(S, { refuses: ["message"] });
     await discuss(view).click();
     await shows(discuss(view), WORDS.refused);
     await messageCount(page, 1);
@@ -469,17 +441,13 @@ describe.skipIf(reason !== undefined)("Discuss in chat in basic-host", () => {
     await sleep(300);
     expect(await messagesOf(page)).toHaveLength(1);
     await pw(discuss(view)).toHaveAttribute("aria-disabled", "false", { timeout: 5_000 });
-    await page.evaluate(() => {
-      Object.assign(window, { __refuse: [] });
-    });
+    await refuse(page, []);
     await discuss(view).click();
     await shows(discuss(view), WORDS.passed);
     await messageCount(page, 2);
     // Ask again, refused: the button does not go on saying "Passed to Claude".
     await shows(discuss(view), WORDS.again);
-    await page.evaluate(() => {
-      Object.assign(window, { __refuse: ["message"] });
-    });
+    await refuse(page, ["message"]);
     await discuss(view).click();
     await shows(discuss(view), WORDS.refused);
     await messageCount(page, 3);
@@ -489,12 +457,12 @@ describe.skipIf(reason !== undefined)("Discuss in chat in basic-host", () => {
   it("says 'Not confirmed. Ask again', and not that Claude refused, when a host that never answers meets the limit (nsd7ar15)", async () => {
     const [S, T] = [id(13), id(14)];
     session(S, T);
-    const { page: hostPage, context } = await newPage({ hold: ["message"] });
+    const { page: hostPage, context } = await newPage({ neverAnswers: ["message"] });
     // The page's clock, in every frame: the 5 minutes of the real sendMessage are passed at once.
     await hostPage.clock.install();
-    const view = await open(hostPage, host.url, { sessionId: S });
+    const view = await open(hostPage, { sessionId: S });
     await pw(view.locator("#fresh")).toContainText("Read", { timeout: 15_000 });
-    await settled(hostPage, view);
+    await settled(hostPage);
     await discuss(view).click();
     await shows(discuss(view), WORDS.passed);
     await messageCount(hostPage, 1);
@@ -518,12 +486,11 @@ describe.skipIf(reason !== undefined)("Discuss in chat in basic-host", () => {
   }, 60_000);
 });
 
-describe.skipIf(reason !== undefined)("the note for the model in basic-host", () => {
+describe.skipIf(reason !== undefined)("the note for the model in the host", () => {
   beforeAll(async () => {
     server = await startFixtureServer();
     server.world.promptId = (n) => id(100 + n);
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url);
   }, 60_000);
 
   afterEach(async () => {
@@ -531,7 +498,6 @@ describe.skipIf(reason !== undefined)("the note for the model in basic-host", ()
   });
 
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
@@ -556,9 +522,9 @@ describe.skipIf(reason !== undefined)("the note for the model in basic-host", ()
   async function openSession(sessionId: string, opts: HostOptions = {}) {
     server.world.add(sessionId, { title: "Fix the parser", repos: ["me/tool"] });
     const made = await newPage(opts);
-    const view = await open(made.page, host.url, { sessionId });
+    const view = await open(made.page, { sessionId });
     await pw(view.locator("#pr-panel")).toBeVisible({ timeout: 15_000 });
-    await settled(made.page, view);
+    await settled(made.page);
     return { ...made, view };
   }
 
@@ -625,7 +591,7 @@ describe.skipIf(reason !== undefined)("the note for the model in basic-host", ()
 
   it("is sent no more after the host refuses one, and the action stands", async () => {
     const S = id(52);
-    const { page, context, view } = await openSession(S, { refuse: ["updateModelContext"] });
+    const { page, context, view } = await openSession(S, { refuses: ["updateModelContext"] });
     await pr(view, "link", "me/tool#301");
     await notes(page, 1);
     await pw(view.locator("#pulls .pull:not(.gone)")).toHaveCount(1, { timeout: 10_000 });
@@ -644,7 +610,7 @@ describe.skipIf(reason !== undefined)("the note for the model in basic-host", ()
 
   it("is not sent to a host that does not take it, and the actions stand", async () => {
     const S = id(53);
-    const { page, context, view } = await openSession(S, { without: ["updateModelContext"] });
+    const { page, context, view } = await openSession(S, { lacks: ["updateModelContext"] });
     await pr(view, "link", "me/tool#401");
     await pw(view.locator("#pulls .pull:not(.gone)")).toHaveCount(1, { timeout: 10_000 });
     await send(view, "a follow-up");
@@ -670,12 +636,10 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)(
 
     beforeAll(async () => {
       server = await startFixtureServer();
-      host = await startBasicHost(server.url);
-      browser = await chromium.launch();
+      host = await startCardHost(server.url);
     }, 60_000);
 
     afterAll(async () => {
-      await browser?.close();
       await host?.stop();
       await server?.close();
     });
@@ -696,7 +660,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)(
           session(S, T);
           const { page, context, view } = await card(S, {
             ...combo,
-            ...(state === "refused" ? { refuse: ["message" as const] } : {}),
+            ...(state === "refused" ? { refuses: ["message" as const] } : {}),
           });
           await view.locator(".discuss").scrollIntoViewIfNeeded();
           if (state === "offered") {

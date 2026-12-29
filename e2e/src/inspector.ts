@@ -19,8 +19,12 @@ import { mkdtemp as fsMkdtemp, rm as fsRm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** The pinned Inspector release (its CLI flags and env vars were checked against this one). */
-export const INSPECTOR_PACKAGE = "@modelcontextprotocol/inspector@2.16.0";
+/**
+ * The pinned Inspector release (its CLI flags and env vars were checked against this one). It is the
+ * dev dependency of packages/mcp, which runs it offline and in the browser tests; inspector.test.ts
+ * fails when the two differ.
+ */
+export const INSPECTOR_PACKAGE = "@modelcontextprotocol/inspector@2.21.0";
 /** Upper bound for the whole Inspector run, including the browser sign-in. */
 export const INSPECTOR_TIMEOUT_MS = 300_000;
 

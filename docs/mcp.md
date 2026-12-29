@@ -810,7 +810,7 @@ most 680 characters, a limit `skills.test.ts` holds) that names the loop,
   in `tools.ts`, each `whenBusy` value and tool argument is in that tool's schema,
   each link resolves, and nothing deployment-specific is in the text. The Inspector
   checks the served manifest ([testing](testing.md#the-mcp-servers-against-the-inspector-offline)).
-- **Trying it.** `npx @modelcontextprotocol/inspector@2.16.0 --cli <url>/mcp
+- **Trying it.** `npx @modelcontextprotocol/inspector@2.21.0 --cli <url>/mcp
   --transport http --method skills/list --verify` (after signing in),
   `--method skills/get --uri skill://kiro-remote-sessions/SKILL.md`, or
   `--method initialize` for the instructions.

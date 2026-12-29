@@ -4,15 +4,17 @@
  * (the instructions) and `tools/list`, for stdio and for the /mcp handler served
  * on a local port, in each protocol era (`--protocol-era legacy` and `modern`).
  *
- * This is the same Inspector the live harness uses (e2e/src/inspector.ts), at
- * the release that has `--verify` and `--protocol-era`. It is fetched with npx,
- * so the test needs the npm registry, as `pnpm install` does. There is no
- * sign-in: the servers here hold every scope, and the sign-in is the live
- * harness's to prove.
+ * This is the Inspector of this package's dev dependencies, the one the browser
+ * tests run the card in (test/browser/card-host.ts), and the release the live
+ * harness fetches (e2e/src/inspector.ts, which its own test keeps in step).
+ * There is no sign-in: the servers here hold every scope, and the sign-in is
+ * the live harness's to prove. Its home and storage are a folder of its own,
+ * removed afterwards.
  */
 
 import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,8 +23,12 @@ import { INSTRUCTIONS } from "../src/instructions.ts";
 import { TOOL_NAMES } from "../src/tools.ts";
 import { startLocalHttp } from "./local-http.ts";
 
-/** The Inspector release with `--verify` and `--protocol-era`. Keep in step with e2e/src/inspector.ts. */
-const INSPECTOR = "@modelcontextprotocol/inspector@2.16.0";
+const require = createRequire(import.meta.url);
+const INSPECTOR_DIR = dirname(require.resolve("@modelcontextprotocol/inspector/package.json"));
+const INSPECTOR_VERSION = (
+  require("@modelcontextprotocol/inspector/package.json") as { version: string }
+).version;
+const LAUNCHER = join(INSPECTOR_DIR, "clients", "launcher", "build", "index.js");
 const STDIO_SERVER = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "stdio-server.ts");
 
 const storage = mkdtempSync(join(tmpdir(), "kiro-mcp-inspector-"));
@@ -34,16 +40,18 @@ interface Run {
   stderr: string;
 }
 
-/** Run npx without a shell. A non-zero exit is a result, not an exception. */
-function npx(args: string[], timeoutMs: number): Promise<Run> {
+/** Run the Inspector without a shell. A non-zero exit is a result, not an exception. */
+function inspector(args: string[], timeoutMs: number): Promise<Run> {
   return new Promise((resolve) => {
     execFile(
-      "npx",
-      ["--yes", INSPECTOR, ...args],
+      process.execPath,
+      [LAUNCHER, ...args],
       {
         timeout: timeoutMs,
         env: {
           ...process.env,
+          HOME: storage,
+          USERPROFILE: storage,
           MCP_STORAGE_DIR: storage,
           MCP_INSPECTOR_SECRET_STORE: "memory",
         },
@@ -59,16 +67,13 @@ function npx(args: string[], timeoutMs: number): Promise<Run> {
 
 beforeAll(async () => {
   http = await startLocalHttp();
-  // Fetch the Inspector once, with retries, so a slow registry does not fail a case.
-  let last: Run | undefined;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    last = await npx(["--version"], 240_000);
-    if (last.code === 0) {
-      return;
-    }
+  const version = await inspector(["--version"], 60_000);
+  if (version.code !== 0 || !version.stdout.includes(INSPECTOR_VERSION)) {
+    throw new Error(
+      `could not run the Inspector ${INSPECTOR_VERSION}: ${version.stderr.slice(-300)}`,
+    );
   }
-  throw new Error(`could not run ${INSPECTOR}: ${last?.stderr.slice(-300)}`);
-}, 800_000);
+}, 120_000);
 
 afterAll(async () => {
   await http?.close();
@@ -101,7 +106,7 @@ describe.each(cases)("Inspector over %s, %s era", (transport, era) => {
   it("skills/list --verify passes: conformance, sizes and digests", {
     timeout: 120_000,
   }, async () => {
-    const run = await npx(
+    const run = await inspector(
       [
         ...target(transport, era),
         "--method",
@@ -126,7 +131,7 @@ describe.each(cases)("Inspector over %s, %s era", (transport, era) => {
   it("initialize shows the instructions and the Tasks capability", {
     timeout: 120_000,
   }, async () => {
-    const run = await npx(
+    const run = await inspector(
       [...target(transport, era), "--method", "initialize", ...serverCommand(transport)],
       110_000,
     );
@@ -138,7 +143,7 @@ describe.each(cases)("Inspector over %s, %s era", (transport, era) => {
   });
 
   it("tools/list is the same 19 tools", { timeout: 120_000 }, async () => {
-    const run = await npx(
+    const run = await inspector(
       [
         ...target(transport, era),
         "--method",

@@ -1,0 +1,458 @@
+/**
+ * A host for the session card in a browser, for the tests of the card (docs/testing.md).
+ *
+ * `startCardHost(serverUrl)` starts the host once for a file, `host.newCard(options)` makes a
+ * browser context for one card, and `card.open(args)` opens the card of `kiro_show_sessions` for
+ * those arguments and hands back the card's frame. The card then talks to the host as it would in
+ * a client with MCP Apps, and the test reads what the host was handed: `card.messages()` (the
+ * `ui/message` requests) and `card.contexts()` (the `ui/update-model-context` requests).
+ *
+ * A host that does something else is one switch away, and a test turns it on for one card:
+ *
+ * - `lacks: ["message"]` is a host that does not declare that capability (so the card offers none),
+ * - `refuses: ["message"]` answers such a request with an error, as a host whose person says no,
+ * - `neverAnswers: ["message"]` never answers such a request, as a host whose person never decides.
+ *
+ * `card.refuse(...)` and `card.neverAnswer(...)` change the last two while the card is open.
+ *
+ * Nothing in this file's interface says what runs the host: a test file moves to another host by
+ * changing its import. Today it is the web client of the MCP Inspector
+ * (`@modelcontextprotocol/inspector`, a dependency of this package), started on ports that the
+ * system picks, with a token made for the run and a storage folder that is removed afterwards.
+ *
+ * What the Inspector's host does and does not do, found by trying it (docs/testing.md):
+ *
+ * - It answers `ui/message` and shows it, and it does not declare `message`.
+ * - It answers `ui/update-model-context` with "method not found", and does not declare it.
+ * - It declares no safe area, and its frame is a column of 332 pixels unless the card is shown
+ *   full screen, which `open()` does (the host context then says `displayMode: "fullscreen"`).
+ *
+ * A script that the page runs before anything else (`standBetween`) stands between the card and
+ * the host. In the page that holds the host it reads every request the host receives, answers the
+ * model context where the Inspector does not, and answers or swallows a request when a switch says
+ * so. In the card's frame it adds the two capabilities to the host's answer to `ui/initialize` (or
+ * leaves one out). The Inspector is not patched.
+ */
+
+import { type ChildProcess, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { browserReason } from "@nikovirtala/kiro-remote-core/suites";
+import {
+  type Browser,
+  type BrowserContext,
+  chromium,
+  type FrameLocator,
+  type Page,
+} from "playwright";
+
+/** What a host may take from the card, and so what a switch may name. */
+export type HostRequest = "message" | "updateModelContext";
+export type Era = "modern" | "legacy";
+
+export interface CardOptions {
+  /** The card's width and height in pixels. Default: what the host gives a card shown full screen. */
+  width?: number;
+  height?: number;
+  dark?: boolean;
+  touch?: boolean;
+  /** Requests the host does not declare. */
+  lacks?: HostRequest[];
+  /** Requests the host answers with an error. */
+  refuses?: HostRequest[];
+  /** Requests the host never answers. */
+  neverAnswers?: HostRequest[];
+}
+
+/** A `ui/message` request, as the host received it. */
+export interface HostMessage {
+  role: string;
+  content: Array<{ type: string; text: string }>;
+}
+/** A `ui/update-model-context` request, as the host received it. */
+export interface HostContext {
+  content?: Array<{ type: string; text: string }>;
+  structuredContent?: unknown;
+}
+
+export interface Rpc {
+  jsonrpc: "2.0";
+  id?: number | string;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
+const INSPECTOR = "@modelcontextprotocol/inspector";
+const requireHere = createRequire(import.meta.url);
+
+/** The Inspector's launcher, or undefined where the package is not installed. */
+function launcher(): string | undefined {
+  try {
+    const pkg = requireHere.resolve(`${INSPECTOR}/package.json`);
+    const file = join(dirname(pkg), "clients", "launcher", "build", "index.js");
+    return existsSync(file) ? file : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether Playwright has a Chromium to start. */
+function browserAvailable(): boolean {
+  try {
+    return existsSync(chromium.executablePath());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why the browser test cannot run here, or undefined when it can. Where the browser suites are
+ * required (KIRO_REMOTE_REQUIRE_SUITES=browser, set by CI), a reason throws and the file fails.
+ */
+export function whyNotHere(): string | undefined {
+  if (launcher() === undefined) {
+    return browserReason(`${INSPECTOR} is not installed (pnpm install)`);
+  }
+  if (!browserAvailable()) {
+    return browserReason(
+      "Playwright has no Chromium (pnpm --filter @nikovirtala/kiro-remote-mcp exec playwright install chromium)",
+    );
+  }
+  return undefined;
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as { port: number };
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+/**
+ * The script that stands between the card and the host. It runs in every frame of the page, before
+ * the page's own scripts, and acts in the two that matter: the page that holds the host (to read,
+ * answer and swallow what the card sends) and the card's frame (to change what the host declares).
+ * It must not use anything outside its own body: Playwright sends its source to the page.
+ */
+function standBetween(setup: {
+  declare: Record<string, unknown>;
+  lacks: string[];
+  refuses: string[];
+  neverAnswers: string[];
+}): void {
+  const KEYS: Record<string, string> = {
+    "ui/message": "message",
+    "ui/update-model-context": "updateModelContext",
+  };
+  if (window === window.top) {
+    const state = {
+      received: [] as unknown[],
+      refuses: [...setup.refuses],
+      neverAnswers: [...setup.neverAnswers],
+    };
+    Object.assign(window, { __cardHost: state });
+    window.addEventListener(
+      "message",
+      (event) => {
+        const rpc = event.data as { jsonrpc?: string; id?: unknown; method?: string } | null;
+        if (rpc?.jsonrpc !== "2.0" || event.source === window || !event.source) {
+          return;
+        }
+        state.received.push(JSON.parse(JSON.stringify(rpc)));
+        const key = rpc.method === undefined ? undefined : KEYS[rpc.method];
+        if (key === undefined || rpc.id === undefined) {
+          return;
+        }
+        const reply = (body: Record<string, unknown>) =>
+          (event.source as Window).postMessage(
+            { jsonrpc: "2.0", id: rpc.id, ...body },
+            event.origin,
+          );
+        if (state.neverAnswers.includes(key)) {
+          event.stopImmediatePropagation();
+        } else if (state.refuses.includes(key)) {
+          event.stopImmediatePropagation();
+          reply({ error: { code: -32000, message: "refused" } });
+        } else if (key === "updateModelContext") {
+          // The Inspector has no handler for this request. A host that takes it says so with an empty result.
+          event.stopImmediatePropagation();
+          reply({ result: {} });
+        }
+      },
+      true,
+    );
+  } else if (location.protocol === "about:") {
+    window.addEventListener(
+      "message",
+      (event) => {
+        const caps = (
+          event.data as { result?: { hostCapabilities?: Record<string, unknown> } } | null
+        )?.result?.hostCapabilities;
+        if (!caps) {
+          return;
+        }
+        for (const [name, value] of Object.entries(setup.declare)) {
+          if (!setup.lacks.includes(name)) {
+            caps[name] = value;
+          }
+        }
+        for (const name of setup.lacks) {
+          delete caps[name];
+        }
+      },
+      true,
+    );
+  }
+}
+
+export class Card {
+  private connectedIn: Era | undefined;
+
+  constructor(
+    readonly page: Page,
+    readonly context: BrowserContext,
+    private readonly host: CardHost,
+    private readonly options: CardOptions,
+  ) {}
+
+  /** The card's own frame, inside the host's. */
+  get view(): FrameLocator {
+    return this.page.frameLocator("iframe").first().frameLocator("iframe");
+  }
+
+  /** Open the card of `tool` for `args`, and wait until the host says that it is ready. */
+  async open(args: Record<string, unknown>, tool = "kiro_show_sessions"): Promise<FrameLocator> {
+    const page = this.page;
+    // How the host's connection began: `server/discover` in 2026-07-28, `initialize` before it.
+    page.on("request", (request) => {
+      const body = request.postData() ?? "";
+      if (this.connectedIn === undefined && request.url().includes("/api/mcp/")) {
+        if (body.includes('"server/discover"')) {
+          this.connectedIn = "modern";
+        } else if (body.includes('"method":"initialize"')) {
+          this.connectedIn = "legacy";
+        }
+      }
+    });
+    await page.goto(this.host.linkTo(tool, args));
+    const form = page.locator('[data-testid="apps-form"]');
+    await form.and(page.locator("[data-app-status=ready], [data-app-status=error]")).waitFor({
+      timeout: 30_000,
+    });
+    if ((await form.getAttribute("data-app-status")) === "error") {
+      throw new Error(
+        `The host could not show the card: ${await form.getAttribute("data-app-error")}`,
+      );
+    }
+    if (this.connectedIn !== this.host.era) {
+      throw new Error(
+        `The host connected in the ${this.connectedIn} era, and the test asked for ${this.host.era}`,
+      );
+    }
+    // Pressed from the page and not with the mouse: a mouse on the button opens its tooltip, which
+    // turns off pointer events on the whole page, the card's frame included, until the mouse leaves.
+    await page
+      .getByRole("button", { name: "Maximize" })
+      .evaluate((b) => (b as HTMLElement).click());
+    await page.waitForFunction(() => {
+      const frame = document.querySelector("iframe");
+      return (
+        frame !== null &&
+        frame.getBoundingClientRect().width > 700 &&
+        getComputedStyle(frame).pointerEvents !== "none"
+      );
+    });
+    await page
+      .locator("iframe")
+      .first()
+      .evaluate((el) => el.setAttribute("data-card-frame", ""));
+    const { width, height } = this.options;
+    if (width !== undefined || height !== undefined) {
+      await page.addStyleTag({
+        content: `iframe[data-card-frame] {${width ? ` width: ${width}px !important;` : ""}${height ? ` height: ${height}px !important;` : ""} }`,
+      });
+    }
+    return this.view;
+  }
+
+  /** Wait until the card's frame has stopped moving. */
+  async settled(): Promise<void> {
+    const frame = this.page.locator("iframe").first();
+    let last = "";
+    let same = 0;
+    for (let i = 0; i < 100 && same < 3; i++) {
+      const box = await frame.boundingBox();
+      const place = JSON.stringify(box);
+      same = place === last ? same + 1 : 0;
+      last = place;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (same < 3) {
+      throw new Error("the card's frame did not settle");
+    }
+  }
+
+  /** Every request and notification that the host received from the card, in order. */
+  async received(): Promise<Rpc[]> {
+    return this.page.evaluate(
+      () => (window as never as { __cardHost?: { received: Rpc[] } }).__cardHost?.received ?? [],
+    );
+  }
+  /** The `ui/message` requests that the host received, as they arrived. */
+  async messages(): Promise<HostMessage[]> {
+    return (await this.received())
+      .filter((r) => r.method === "ui/message")
+      .map((r) => r.params as unknown as HostMessage);
+  }
+  /** The `ui/update-model-context` requests that the host received, as they arrived. */
+  async contexts(): Promise<HostContext[]> {
+    return (await this.received())
+      .filter((r) => r.method === "ui/update-model-context")
+      .map((r) => r.params as unknown as HostContext);
+  }
+
+  /** From now on the host answers these requests with an error (an empty list: it answers them). */
+  async refuse(requests: HostRequest[]): Promise<void> {
+    await this.page.evaluate((list) => {
+      (window as never as { __cardHost: { refuses: string[] } }).__cardHost.refuses = list;
+    }, requests);
+  }
+  /** From now on the host never answers these requests (an empty list: it answers them). */
+  async neverAnswer(requests: HostRequest[]): Promise<void> {
+    await this.page.evaluate((list) => {
+      (window as never as { __cardHost: { neverAnswers: string[] } }).__cardHost.neverAnswers =
+        list;
+    }, requests);
+  }
+}
+
+export class CardHost {
+  constructor(
+    private readonly base: string,
+    private readonly token: string,
+    private readonly serverUrl: string,
+    readonly era: Era,
+    private readonly browser: Browser,
+    private readonly stopAll: () => Promise<void>,
+  ) {}
+
+  /** The address that opens the card of `tool` at once. */
+  linkTo(tool: string, args: Record<string, unknown>): string {
+    const query = new URLSearchParams({
+      serverUrl: this.serverUrl,
+      transport: "http",
+      autoConnect: this.token,
+      openApp: tool,
+      appArgs: Buffer.from(JSON.stringify(args)).toString("base64url"),
+      autoOpen: this.token,
+    });
+    return `${this.base}/?${query}`;
+  }
+
+  /** A browser context for one card, with the switches of `options`. Open the card with `card.open`. */
+  async newCard(options: CardOptions = {}): Promise<Card> {
+    const context = await this.browser.newContext({
+      viewport: { width: 1600, height: Math.max(1000, (options.height ?? 0) + 300) },
+      colorScheme: options.dark ? "dark" : "light",
+      hasTouch: options.touch === true,
+    });
+    await context.addInitScript(standBetween, {
+      declare: { message: { text: {} }, updateModelContext: { text: {} } },
+      lacks: options.lacks ?? [],
+      refuses: options.refuses ?? [],
+      neverAnswers: options.neverAnswers ?? [],
+    });
+    return new Card(await context.newPage(), context, this, options);
+  }
+
+  stop(): Promise<void> {
+    return this.stopAll();
+  }
+}
+
+/**
+ * Start the host for one file: the Inspector's web client with a browser, for a server at
+ * `serverUrl`, which speaks the `era` that the test asks for (default: 2026-07-28).
+ */
+export async function startCardHost(serverUrl: string, era: Era = "modern"): Promise<CardHost> {
+  const entry = launcher();
+  if (!entry) {
+    throw new Error(`${INSPECTOR} is not installed`);
+  }
+  // Everything the Inspector writes goes into this folder: its catalog, its storage and its home.
+  const home = mkdtempSync(join(tmpdir(), "kiro-card-host-"));
+  // The Inspector opens a server by the id `deep-link` when it is given one in an address, and
+  // reads its era from the catalog under that id: the address cannot say it.
+  const catalog = join(home, "servers.json");
+  writeFileSync(
+    catalog,
+    JSON.stringify({
+      mcpServers: { "deep-link": { type: "streamable-http", url: serverUrl, protocolEra: era } },
+    }),
+  );
+  const token = randomBytes(24).toString("hex");
+  const port = await freePort();
+  let log = "";
+  const child: ChildProcess = spawn(process.execPath, [entry, "--web", "--config", catalog], {
+    env: {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      HOST: "127.0.0.1",
+      CLIENT_PORT: String(port),
+      MCP_SANDBOX_PORT: "0",
+      MCP_APP_ORIGIN_PORT: "0",
+      MCP_AUTO_OPEN_ENABLED: "false",
+      MCP_INSPECTOR_API_TOKEN: token,
+      MCP_STORAGE_DIR: join(home, "storage"),
+      MCP_INSPECTOR_SECRET_STORE: "memory",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout?.on("data", (d: Buffer) => {
+    log += d;
+  });
+  child.stderr?.on("data", (d: Buffer) => {
+    log += d;
+  });
+  let exited = false;
+  child.once("exit", () => {
+    exited = true;
+  });
+  const stopInspector = async () => {
+    if (!exited) {
+      const done = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+      child.kill();
+      await done;
+    }
+    rmSync(home, { recursive: true, force: true });
+  };
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; ; i++) {
+    try {
+      if ((await fetch(`${base}/healthz`)).ok) {
+        break;
+      }
+    } catch {
+      // not up yet
+    }
+    if (exited || i > 150) {
+      await stopInspector();
+      throw new Error(`The Inspector did not start: ${log.slice(-500)}`);
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const browser = await chromium.launch();
+  return new CardHost(base, token, serverUrl, era, browser, async () => {
+    await browser.close().catch(() => undefined);
+    await stopInspector();
+  });
+}

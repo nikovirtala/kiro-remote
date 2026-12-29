@@ -2,8 +2,9 @@ import { defineConfig, mergeConfig } from "vitest/config";
 import baseConfig from "../../vitest.config.ts";
 
 /**
- * Two projects, and each test file is in exactly one. The tests in a browser share basic-host's
- * ports (18080 and its sandbox's), so their files run one after the other; every other file runs
+ * Two projects, and each test file is in exactly one. The tests in basic-host share its ports
+ * (18080 and its sandbox's), so the files in a browser run one after the other (the card host of
+ * card-host.ts takes ports that the system picks); every other file runs
  * beside the rest. `extends: true` adds the base config's `include` (src/**) to a project's own
  * and does not replace it, so the browser project excludes src/ again.
  */

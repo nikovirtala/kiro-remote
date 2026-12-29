@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
   INSPECTOR_PACKAGE,
@@ -74,8 +75,13 @@ describe("inspectorInvocation for the other calls", () => {
     expect(inv.args).toContain("tools/list");
   });
 
-  it("is the release that has --verify and --protocol-era", () => {
-    expect(INSPECTOR_PACKAGE).toBe("@modelcontextprotocol/inspector@2.16.0");
+  it("is the release that packages/mcp runs offline and in the browser tests", () => {
+    const mcp = JSON.parse(
+      readFileSync(new URL("../../packages/mcp/package.json", import.meta.url), "utf8"),
+    ) as { devDependencies: Record<string, string> };
+    const pinned = mcp.devDependencies["@modelcontextprotocol/inspector"];
+    expect(pinned).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(INSPECTOR_PACKAGE).toBe(`@modelcontextprotocol/inspector@${pinned}`);
   });
 });
 
