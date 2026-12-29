@@ -42,7 +42,11 @@ describe("GitHub feature OFF (no githubAppSecretArn)", () => {
   const t = synthStack();
 
   test("deploys nothing for it: no route, functions, queues or schedule", () => {
-    expect(JSON.stringify(t.toJSON())).not.toContain("github");
+    // The alarm's text links this repository's runbook on github.com; it is not the GitHub feature.
+    const resources = Object.values(t.toJSON().Resources as Record<string, { Type: string }>);
+    expect(
+      JSON.stringify(resources.filter((r) => r.Type !== "AWS::CloudWatch::Alarm")),
+    ).not.toContain("github");
     expect(functionsByLogicalIdPart(t, "Github")).toHaveLength(0);
     t.resourceCountIs("AWS::SQS::Queue", 1); // the command FIFO only
     t.resourceCountIs("AWS::Events::Rule", 2); // the caps publisher and the reconcile schedules

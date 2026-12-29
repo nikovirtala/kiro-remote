@@ -43,6 +43,9 @@ interface World {
   alarm: {
     present: boolean;
     denied: boolean;
+    /** Another error of describe-alarms than a refusal, and an answer with no alarm in it. */
+    error?: string;
+    empty?: "list" | "nothing";
     actionsEnabled: boolean;
     actions: string[];
     description: string;
@@ -259,6 +262,9 @@ function fakeAccount(w: World) {
         throw new Error(
           "An error occurred (AccessDenied) when calling the DescribeAlarms operation: User is not authorized to perform: cloudwatch:DescribeAlarms",
         );
+      if (w.alarm.error) throw new Error(w.alarm.error);
+      if (w.alarm.empty === "nothing") return undefined;
+      if (w.alarm.empty === "list") return { MetricAlarms: [] };
       return {
         MetricAlarms: [
           {
@@ -488,6 +494,36 @@ describe("the smoke checks", () => {
       expect(failed(await run(w)).map((r) => r.name)).toEqual([
         "the alarm's description names the kiro-cli version of the deployed commit",
       ]);
+    });
+
+    it("does not turn an error other than a refusal into INFO", async () => {
+      for (const error of [
+        "An error occurred (ThrottlingException) when calling the DescribeAlarms operation: Rate exceeded",
+        "An error occurred (InternalFailure) when calling the DescribeAlarms operation",
+        "Could not connect to the endpoint URL",
+      ]) {
+        const w = healthy();
+        w.alarm.error = error;
+        const rs = await run(w);
+        expect(
+          rs.filter((r) => r.status === "INFO"),
+          error,
+        ).toEqual([]);
+        expect(failed(rs).length, error).toBeGreaterThan(0);
+      }
+    });
+
+    it("fails on an empty answer of describe-alarms, whether the list is empty or there is no answer", async () => {
+      for (const empty of ["list", "nothing"] as const) {
+        const w = healthy();
+        w.alarm.empty = empty;
+        const rs = await run(w);
+        expect(
+          failed(rs).map((r) => r.name),
+          empty,
+        ).toEqual(["the alarm can be read"]);
+        expect(rs.filter((r) => r.status === "INFO")).toEqual([]);
+      }
     });
 
     it("is INFO, not FAIL, while the smoke role may not read alarms (the pipeline stack is deployed by hand)", async () => {

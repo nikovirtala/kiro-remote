@@ -12,6 +12,7 @@ import { NOTIFY_TOPIC_NAME } from "../../pipeline/src/names.ts";
 import { FAILURE_ALARM_LOGICAL_PREFIX } from "../../pipeline/src/smoke/checks.ts";
 import { KiroRemote, type KiroRemoteProps } from "./construct.ts";
 import {
+  FAILURE_ALARM_DOCS_URL,
   FAILURE_METRIC_NAMES,
   FAILURE_METRIC_NAMESPACE,
   FAILURE_METRIC_SERVICE,
@@ -110,8 +111,20 @@ describe("the alarm on failed launches and turns", () => {
     expect(text).toContain("CloudLaunchFailed + CloudTurnFailed");
     expect(text).toMatch(/Kiro itself is down or refusing.*both look the same/);
     expect(text).toContain("revert the commit on main that moved packages/bridge/kiro-cli.version");
+    expect(text).toContain("git log -1 -- packages/bridge/kiro-cli.version");
+    expect(text).toContain(FAILURE_ALARM_DOCS_URL);
+    expect(text).not.toContain("section 'The failure alarm'");
     expect(text).toContain("Nothing was rolled back");
     expect(text.length).toBeLessThanOrEqual(1024); // the longest AlarmDescription CloudWatch takes
+  });
+
+  test("stays under CloudWatch's limit of 1024 characters, whatever the version", () => {
+    for (const version of [undefined, "3.14.0", "10.100.1000", "999999.999999.999999"])
+      expect(failureAlarmDescription(version).length, String(version)).toBeLessThanOrEqual(1024);
+    // The text that CloudFormation gets is the one that was measured.
+    expect(
+      only(synth({ kiroCliVersion: "10.100.1000" })).alarm.Properties.AlarmDescription.length,
+    ).toBeLessThanOrEqual(1024);
   });
 
   test("changes its text with the version, so a deploy or a rollback moves it", () => {
