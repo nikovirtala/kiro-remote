@@ -36,6 +36,10 @@ export const FAILURE_PERIOD = Duration.hours(1);
 /** The construct id of the alarm. The smoke check finds it by the logical id this makes. */
 export const FAILURE_ALARM_ID = "KiroCliFailuresAlarm";
 
+/** The section of the runbook that the mail points to. */
+export const FAILURE_ALARM_DOCS_URL =
+  "https://github.com/nikovirtala/kiro-remote/blob/main/docs/pipeline.md#the-failure-alarm";
+
 /** What the mail says. CloudWatch puts the description in the mail, so the version is in it. */
 export function failureAlarmDescription(kiroCliVersion: string | undefined): string {
   return [
@@ -43,8 +47,8 @@ export function failureAlarmDescription(kiroCliVersion: string | undefined): str
     `Deployed kiro-cli version: ${kiroCliVersion ?? "unknown"}.`,
     "Either this version breaks real turns, or Kiro itself is down or refusing (its limit of 10 active sessions, a monthly usage limit): both look the same here.",
     "Nothing was rolled back, and the pipeline is not frozen.",
-    "To go back, revert the commit on main that moved packages/bridge/kiro-cli.version (one line); the pipeline deploys the revert and this text then names the old version.",
-    "Read docs/pipeline.md, section 'The failure alarm', first.",
+    "To go back, revert the commit on main that moved packages/bridge/kiro-cli.version (one line). Find it with: git log -1 -- packages/bridge/kiro-cli.version. The pipeline deploys the revert and this text then names the old version.",
+    `Read first: ${FAILURE_ALARM_DOCS_URL}`,
   ].join(" ");
 }
 

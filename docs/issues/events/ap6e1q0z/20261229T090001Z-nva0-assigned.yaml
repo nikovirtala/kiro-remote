@@ -10,7 +10,7 @@ actor:
   name: kiro
   email: null
   agent: kiro
-  on_behalf_of: nikovirtala@users.noreply.github.com
+  on_behalf_of: null
 data:
   set:
-    - nikovirtala@users.noreply.github.com
+    - kiro

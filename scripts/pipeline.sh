@@ -5,7 +5,8 @@
 # ARK_AGENT is set.
 #
 #   ./scripts/pipeline.sh bootstrap --connection-arn ARN [--alarm-email EMAIL]
-#                                                       deploy the pipeline stack, once (needs the settings in SSM)
+#                                                       deploy the pipeline stack (needs the settings in SSM); without
+#                                                       --alarm-email it keeps the topic's email subscription
 #   ./scripts/pipeline.sh settings                      copy deploy.env's settings into SSM
 #   ./scripts/pipeline.sh status                        frozen or not, the last good commit, the last runs, the tasks
 #   ./scripts/pipeline.sh freeze "<why>"                stop merges from deploying
@@ -36,6 +37,8 @@ PIPELINE_PACKAGE="@nikovirtala/kiro-remote-pipeline"
 PIPELINE_STACK="KiroRemotePipelineStack"
 # The pipeline's region is fixed (packages/pipeline/src/names.ts, deploy.toml).
 REGION="eu-north-1"
+# The topic of a failed run and of the service's alarm (packages/pipeline/src/names.ts, deploy.toml).
+NOTIFY_TOPIC="kiro-remote-deployment"
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 log() { printf '\n==> %s\n' "$*"; }
@@ -44,6 +47,7 @@ usage() { sed -n '3,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 AWS_PROFILE_FLAG=""
 CONNECTION_ARN=""
 ALARM_EMAIL=""
+ALARM_EMAIL_GIVEN=""
 ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -51,8 +55,8 @@ while [ $# -gt 0 ]; do
     --profile=*) AWS_PROFILE_FLAG="${1#--profile=}" ;;
     --connection-arn) shift; [ $# -gt 0 ] || die "--connection-arn needs an argument"; CONNECTION_ARN="$1" ;;
     --connection-arn=*) CONNECTION_ARN="${1#--connection-arn=}" ;;
-    --alarm-email) shift; [ $# -gt 0 ] || die "--alarm-email needs an argument"; ALARM_EMAIL="$1" ;;
-    --alarm-email=*) ALARM_EMAIL="${1#--alarm-email=}" ;;
+    --alarm-email) shift; [ $# -gt 0 ] || die "--alarm-email needs an argument"; ALARM_EMAIL="$1"; ALARM_EMAIL_GIVEN=1 ;;
+    --alarm-email=*) ALARM_EMAIL="${1#--alarm-email=}"; ALARM_EMAIL_GIVEN=1 ;;
     -h|--help) usage; exit 0 ;;
     *) ARGS+=( "$1" ) ;;
   esac
@@ -107,6 +111,34 @@ case "$COMMAND" in
     # The pipeline refuses to deploy without the REQUIRED settings, so check they are in SSM before it can run once.
     COUNT="$(aws ssm get-parameters-by-path --path /kiro-remote/deployment/settings/ --query 'length(Parameters)' --output text)"
     [ "$COUNT" != "0" ] || die "no settings in SSM yet: run ./scripts/pipeline.sh settings first."
+    # The stack's email subscription follows the context pipelineAlarmEmail: a deploy without it
+    # removes the subscription. So the address is never left to chance: it is given and checked, or
+    # read from the deployed topic with the profile resolved above, or the deploy does not start.
+    EMAIL_PATTERN='^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
+    if [ -n "$ALARM_EMAIL_GIVEN" ]; then
+      [[ "$ALARM_EMAIL" =~ $EMAIL_PATTERN ]] || die "--alarm-email is empty or not an email address; nothing was deployed."
+    fi
+    TOPIC_ARN="arn:aws:sns:$REGION:$ACTUAL_ACCOUNT:$NOTIFY_TOPIC"
+    SUBSCRIBED=""
+    if SUBS_OUT="$(aws sns list-subscriptions-by-topic --topic-arn "$TOPIC_ARN" --query "Subscriptions[?Protocol=='email'].Endpoint" --output text 2>&1)"; then
+      SUBS_OUT="${SUBS_OUT//None/}"
+      read -r -a SUBS <<< "$SUBS_OUT"
+      [ "${#SUBS[@]}" -le 1 ] || die "the topic $NOTIFY_TOPIC has ${#SUBS[@]} email subscriptions: pass --alarm-email to say which one the stack keeps; nothing was deployed."
+      SUBSCRIBED="${SUBS[0]:-}"
+      if [ -n "$SUBSCRIBED" ]; then
+        [[ "$SUBSCRIBED" =~ $EMAIL_PATTERN ]] || die "the topic's email subscription is not an address ('$SUBSCRIBED'); nothing was deployed."
+      fi
+    elif [[ "$SUBS_OUT" == *NotFound* ]]; then
+      log "no topic $NOTIFY_TOPIC yet: this is the first deploy of the stack."
+    else
+      die "could not read the email subscription of the topic $NOTIFY_TOPIC, so the deploy could remove it; nothing was deployed. $SUBS_OUT"
+    fi
+    if [ -z "$ALARM_EMAIL_GIVEN" ] && [ -n "$SUBSCRIBED" ]; then
+      ALARM_EMAIL="$SUBSCRIBED"
+      log "keeping the email subscription of the topic $NOTIFY_TOPIC: $SUBSCRIBED"
+    elif [ -n "$ALARM_EMAIL_GIVEN" ] && [ -n "$SUBSCRIBED" ] && [ "$(printf %s "$ALARM_EMAIL" | tr 'A-Z' 'a-z')" != "$(printf %s "$SUBSCRIBED" | tr 'A-Z' 'a-z')" ]; then
+      log "CHANGING the email subscription of the topic $NOTIFY_TOPIC from $SUBSCRIBED to $ALARM_EMAIL (the new address gets a mail to confirm)."
+    fi
     CONTEXT=( -c "pipelineConnectionArn=$CONNECTION_ARN" )
     [ -z "$ALARM_EMAIL" ] || CONTEXT+=( -c "pipelineAlarmEmail=$ALARM_EMAIL" )
     log "deploy $PIPELINE_STACK ($REGION, account $ACTUAL_ACCOUNT)"

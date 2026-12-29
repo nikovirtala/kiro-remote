@@ -176,7 +176,7 @@ filter message in ["cloud_launch_failed", "cloud_turn_failed", "turn_not_sent"]
 
 **Why nothing rolls back.** The alarm is not a rollback trigger (`rollback_triggers` in `deploy.toml` stays empty) and freezes nothing. An outage of Kiro, its limit of 10 sessions and a monthly usage limit raise the same two metrics as a version that breaks turns, so an automatic rollback would change nothing in those cases and could hide the cause. A person reads the version in the mail and decides ([the decision](adr/decisions/swnfpgv2-move-the-kiro-cli-version-with-a-scheduled-workflow-that.md)). Failures that say nothing about the version are counted too, and some mails will be about them.
 
-**Where it is told.** `KiroRemoteStack` is given the ARN of the pipeline's topic when a run of the pipeline deploys it (`bin/app.ts` derives it from `NOTIFY_TOPIC_NAME` in `packages/pipeline/src/names.ts`, the name `deploy.toml` holds under `[notify]`, and the account of the deploy). A deploy by hand with `scripts/deploy.sh`, or by someone who has no pipeline, has the alarm without an action: the construct takes the ARN as the optional property `failureAlarmTopicArn`. The topic's policy must let CloudWatch alarms of the account publish. `enforceSSL` gives the topic a policy of one Deny, which replaces the default one, so the pipeline stack adds the statement `AllowAlarmsOfThisAccount` (`cloudwatch.amazonaws.com`, `sns:Publish`, this account, and the alarm names `kiro-remote-deploy-pipeline-build-failed` and `KiroRemoteStack-*`). The pipeline stack is deployed by hand ([deploy the pipeline stack](#bootstrap-once-needs-niko), step 5), and the topic is not encrypted with a key.
+**Where it is told.** `KiroRemoteStack` is given the ARN of the pipeline's topic when a run of the pipeline deploys it (`bin/app.ts` derives it from `NOTIFY_TOPIC_NAME` in `packages/pipeline/src/names.ts`, the name `deploy.toml` holds under `[notify]`, and the account of the deploy). A deploy by hand with `scripts/deploy.sh`, or by someone who has no pipeline, has the alarm without an action: the construct takes the ARN as the optional property `failureAlarmTopicArn`. The topic's policy must let CloudWatch alarms of the account publish. `enforceSSL` gives the topic a policy of one Deny, which replaces the default one, so the pipeline stack adds the statement `AllowAlarmsOfThisAccount` (`cloudwatch.amazonaws.com`, `sns:Publish`, this account, and the alarm names `kiro-remote-deploy-pipeline-build-failed` and `KiroRemoteStack-*`). The pipeline stack is deployed by hand ([deploy it again](#deploy-the-pipeline-stack-again)), and the topic is not encrypted with a key.
 
 The smoke check `failure-alarm` shows what a deploy leaves: the alarm exists, its actions are enabled, it tells the topic, its description names the version of the deployed commit, and its state (INFO). It reads the alarm with `cloudwatch:DescribeAlarms`, which the smoke role has once the pipeline stack is deployed. Before that the check reports INFO, and not FAIL, so that a merge before the hand deploy does not roll back and freeze the pipeline.
 
@@ -231,6 +231,16 @@ Merge it. The run deploys it, the smoke stage fails on `FAIL stack a drill`, the
 
 and press **Release change** (or merge anything): the revert deploys, and its smoke checks pass.
 
+### Deploy the pipeline stack again
+
+A change to the pipeline stack (its roles, the topic's policy) is deployed by hand, with the same command as the first time, and a person runs it from `main`:
+
+```sh
+./scripts/pipeline.sh bootstrap --connection-arn arn:aws:codeconnections:eu-north-1:<account>:connection/<id>
+```
+
+The stack's email subscription follows the address it is given, and a deploy without one removes the confirmed subscription. So `bootstrap` never starts without knowing the address. Without `--alarm-email` it reads the email subscription of the deployed topic itself, with the profile it has resolved, keeps it and says so (`keeping the email subscription of the topic ...`); a subscription that is still `PendingConfirmation` is kept too. It stops before deploying when that read fails, when `--alarm-email` is empty or not an address, or when the topic has more than one email subscription. With no topic or no subscription yet (the first deploy) it goes on without an address. An `--alarm-email` that differs from the subscribed address is a change: it says `CHANGING the email subscription ...` and goes on, and the new address gets a mail to confirm. `packages/pipeline/src/pipeline-script.test.ts` runs these cases against the script.
+
 ## Freeze and unfreeze
 
 ```sh
@@ -240,7 +250,7 @@ and press **Release change** (or merge anything): the revert deploys, and its sm
 ./scripts/pipeline.sh dry-run                 # what a run would do now: the flag, the settings, the pending tasks
 ```
 
-A frozen run fails at once and does not notify again. The alarm `kiro-remote-deploy-pipeline-build-failed` publishes to the same topic when a build fails without having told you (an install that failed, an expired connection).
+A frozen run fails at once and does not notify again. The alarm `kiro-remote-deploy-pipeline-build-failed` is meant to publish to the same topic when a build fails without having told you (an install that failed, an expired connection). Until the topic's policy allowed alarms to publish ([the failure alarm](#the-failure-alarm)) it could not: it went to `ALARM` on 25 December 2026 and CloudWatch's action failed with `CloudWatch Alarms is not authorized to perform: SNS:Publish`, so no mail was sent. It publishes once the pipeline stack has been deployed by hand with that policy.
 
 ## Deployment tasks
 
@@ -266,7 +276,7 @@ node packages/pipeline/scripts/smoke.ts              # the checks, with your rea
 
 `scripts/deploy.sh` is unchanged and is the break-glass path: it reads `deploy.env`, refuses without the same required settings, and deploys with your credentials. A deploy by hand does not move the last good commit, so a rollback after it goes to the previous pipeline-approved commit, and it stamps no provenance. Freeze the pipeline first (`./scripts/pipeline.sh freeze "deploying by hand"`) so a merge does not deploy over you, and unfreeze when you are done.
 
-If the pipeline itself is the problem (a bad build spec, a lost connection), fix it and run `./scripts/pipeline.sh bootstrap` again: a plain `cdk deploy` of the pipeline stack, safe to repeat. The ledger table, the log group and the freeze flag survive it.
+If the pipeline itself is the problem (a bad build spec, a lost connection), fix it and run `./scripts/pipeline.sh bootstrap` again ([how it treats the email subscription](#deploy-the-pipeline-stack-again)): a plain `cdk deploy` of the pipeline stack, safe to repeat. The ledger table, the log group and the freeze flag survive it.
 
 ## The roles
 
