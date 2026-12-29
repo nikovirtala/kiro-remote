@@ -1,53 +1,61 @@
 /**
- * The follow-up box in basic-host, the reference host of ext-apps, against the fixture server
+ * The follow-up box in the plain host (card-host.ts: the web client of the MCP Inspector as it is
+ * published, full screen), against the fixture server
  * (task 2.2). One test for each worked example of design section 7 about a follow-up, and one for
  * each rule of the box: what is typed and sent, the keys, one call for one click, what the card
  * says at each step, and what a read every 3 seconds must not take from the person.
  *
- * It runs when basic-host is built and Playwright has a Chromium, and is skipped, with the reason,
- * when not (docs/testing.md). With KIRO_REMOTE_SCREENSHOTS=<folder> it also writes the screenshots
+ * A test asks for the script that stands between the card and the host only when it is about a
+ * frame of a given width (the keys on a phone, the box and the buttons at 320, 390 and with text at
+ * 200%, the screenshots). Every other test runs in the plain host.
+ *
+ * It runs when the Inspector is installed and Playwright has a Chromium, and is skipped, with the
+ * reason, when not (docs/testing.md). With KIRO_REMOTE_SCREENSHOTS=<folder> it also writes the screenshots
  * of the pull request. Real time: the page reads every 3 seconds while a call is out.
  */
 
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect as pw } from "@playwright/test";
-import {
-  type Browser,
-  type BrowserContext,
-  chromium,
-  type FrameLocator,
-  type Page,
-} from "playwright";
+import type { BrowserContext, FrameLocator, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { open, type RunningHost, settled, startBasicHost, whyNotHere } from "./basic-host.ts";
+import { type Card, type CardHost, startCardHost, whyNotHere } from "./card-host.ts";
 import { type FixtureServer, startFixtureServer } from "./fixture-server.ts";
 
-const reason = await whyNotHere();
+const reason = whyNotHere();
 if (reason) {
   console.warn(`The browser test of the follow-up box is skipped: ${reason}`);
 }
 const SHOTS = process.env.KIRO_REMOTE_SCREENSHOTS;
 
 let server: FixtureServer;
-let host: RunningHost;
-let browser: Browser;
+let host: CardHost;
 const opened: BrowserContext[] = [];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The card that a page belongs to, so that a helper can take the page the test already holds. */
+const cards = new WeakMap<Page, Card>();
+const cardOf = (page: Page): Card => cards.get(page) as Card;
+
+/**
+ * A card in the plain host (the Inspector as it is published, full screen), or, for a test that is
+ * about a frame of a given width, in the host with the script that gives it that width.
+ */
 async function newPage(
   opts: { width?: number; height?: number; dark?: boolean; touch?: boolean } = {},
 ): Promise<{ page: Page; context: BrowserContext }> {
-  const context = await browser.newContext({
-    viewport: { width: opts.width ?? 1100, height: opts.height ?? 800 },
-    colorScheme: opts.dark ? "dark" : "light",
-    // A finger is the pointer: `(pointer: coarse)`, where Return adds a line.
-    hasTouch: opts.touch === true,
-  });
-  opened.push(context);
-  return { page: await context.newPage(), context };
+  const sized = opts.width !== undefined || opts.height !== undefined;
+  // A finger is the pointer: `(pointer: coarse)`, where Return adds a line.
+  const made = await host.newCard(sized ? opts : { plain: true, ...opts });
+  opened.push(made.context);
+  cards.set(made.page, made);
+  return { page: made.page, context: made.context };
 }
+
+const open = (page: Page, args: Record<string, unknown>): Promise<FrameLocator> =>
+  cardOf(page).open(args);
+const settled = (page: Page): Promise<void> => cardOf(page).settled();
 
 const sendsOf = (id: string) =>
   server.calls.filter((c) => c.tool === "kiro_send_prompt" && c.args.sessionId === id);
@@ -79,9 +87,9 @@ function session(id: string, over: { running?: boolean; ended?: boolean } = {}) 
 /** Open the card on a session and wait for the box. */
 async function card(id: string, opts: Parameters<typeof newPage>[0] = {}) {
   const { page, context } = await newPage(opts);
-  const view = await open(page, host.url, { sessionId: id });
+  const view = await open(page, { sessionId: id });
   await pw(view.locator("#compose")).toBeVisible({ timeout: 15_000 });
-  await settled(page, view);
+  await settled(page);
   return { page, context, view };
 }
 
@@ -110,11 +118,10 @@ const placesOf = (view: FrameLocator) =>
     return out;
   });
 
-describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
+describe.skipIf(reason !== undefined)("the follow-up box in the plain host", () => {
   beforeAll(async () => {
     server = await startFixtureServer();
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url, "modern");
   }, 60_000);
 
   afterEach(async () => {
@@ -122,7 +129,6 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
   });
 
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
@@ -297,7 +303,7 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
     // The server has the call and has not answered: the host removes the card now.
     await expect.poll(() => sendsOf("away").length, { timeout: 5_000 }).toBe(1);
     await page.goto("about:blank");
-    const again = await open(page, host.url, { sessionId: "away" });
+    const again = await open(page, { sessionId: "away" });
     await pw(again.locator(".turn")).toHaveCount(2, { timeout: 15_000 });
     await pw(again.locator(".turn").nth(1).locator(".asked")).toHaveText(text);
     await pw(again.locator(".turn").nth(1).locator(".ending")).toHaveText("Waiting in the queue");
@@ -531,7 +537,7 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
     w.add("stranger", { title: "Not yours", stranger: true });
     for (const id of ["failed", "deleting", "stranger"]) {
       const { page, context } = await newPage();
-      const view = await open(page, host.url, { sessionId: id });
+      const view = await open(page, { sessionId: id });
       await pw(view.locator("#fresh")).toContainText(/Read|Not read/, { timeout: 15_000 });
       await sleep(500);
       await pw(view.locator("#compose"), id).toBeHidden();
@@ -875,7 +881,7 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
     w.step("longago", "T1", "a");
     w.listAdd("longago", 1, { title: "Answer here", status: "running" });
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     const row = view.getByRole("button", { name: /^Open session Answer here/ });
     await row.click({ timeout: 15_000 });
     await pw(view.locator("#compose")).toBeVisible({ timeout: 15_000 });
@@ -960,7 +966,8 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
 
   for (const where of [
     { name: "on a phone", opts: { width: 390, height: 844, touch: true } },
-    { name: "on a desktop", opts: { width: 900, height: 900 } },
+    // 900 pixels is only a desktop width: the plain host's full screen is one.
+    { name: "on a desktop", opts: {} },
   ]) {
     it(`moves neither the log, the box nor a button, from the first paint, ${where.name}`, async () => {
       const id = `still-${where.name.replace(/\s/g, "")}`;
@@ -977,7 +984,7 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
       server.delayNext("kiro_view_activity", 1_200, (a) => a.sessionId === id);
       server.delayNext("kiro_get_session", 2_400, (a) => a.sessionId === id);
       const { page, context } = await newPage(where.opts);
-      const view = await open(page, host.url, { sessionId: id });
+      const view = await open(page, { sessionId: id });
       const trace = sampler(view);
       await pw(view.locator("#compose")).toBeVisible({ timeout: 15_000 });
       await pw(view.getByRole("link", { name: "me/tool#7" })).toBeVisible({ timeout: 10_000 });
@@ -1061,8 +1068,8 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
     await box(view).fill("first text");
     await sendButton(view).click();
     await pw(view.locator(".follow .fu-words")).toContainText("Not sent.", { timeout: 8_000 });
-    // The refused entry made the card taller: basic-host grows its frame again.
-    await settled(page, view);
+    // The refused entry made the card taller.
+    await settled(page);
     // The mouse goes down, waits, and goes up: nothing may have moved under it.
     const place = (target: ReturnType<FrameLocator["locator"]>) =>
       target.evaluate((el) => Math.round(el.getBoundingClientRect().top + scrollY));
@@ -1126,12 +1133,12 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
     w.listAdd("tolist", 1, { title: "Back to the list" });
     server.dropNext("kiro_send_prompt", false, 100);
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await view
       .getByRole("button", { name: /^Open session Back to the list/ })
       .click({ timeout: 15_000 });
     await pw(view.locator("#compose")).toBeVisible({ timeout: 15_000 });
-    await settled(page, view);
+    await settled(page);
     await box(view).fill("one thing");
     await sendButton(view).click();
     await pw(view.locator("#compose-note")).toContainText("is not confirmed", { timeout: 15_000 });
@@ -1221,7 +1228,7 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
     server.world.say("labels", "T1", "Done.");
     server.world.endTurn("labels", "T1");
     await pw(sendButton(view)).toHaveText("Send now", { timeout: 15_000 });
-    await settled(page, view);
+    await settled(page);
     expect(await measure()).toEqual(before);
     await context.close();
   }, 40_000);
@@ -1235,7 +1242,7 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
         requests.push(r.url());
       }
     });
-    const view = await open(page, host.url, { sessionId: "quiet" });
+    const view = await open(page, { sessionId: "quiet" });
     await pw(view.locator("#compose")).toBeVisible({ timeout: 15_000 });
     await box(view).fill("go");
     await sendButton(view).click();
@@ -1249,20 +1256,18 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)(
   "screenshots of the follow-up box",
   () => {
     const combos = [
-      { name: "390-light", width: 390, height: 900, dark: false, touch: true },
-      { name: "390-dark", width: 390, height: 900, dark: true, touch: true },
-      { name: "900-light", width: 900, height: 900, dark: false, touch: false },
-      { name: "900-dark", width: 900, height: 900, dark: true, touch: false },
+      { name: "390-light", width: 390, height: 1300, dark: false, touch: true },
+      { name: "390-dark", width: 390, height: 1300, dark: true, touch: true },
+      { name: "900-light", width: 900, height: 1300, dark: false, touch: false },
+      { name: "900-dark", width: 900, height: 1300, dark: true, touch: false },
     ];
 
     beforeAll(async () => {
       server = await startFixtureServer();
-      host = await startBasicHost(server.url);
-      browser = await chromium.launch();
+      host = await startCardHost(server.url, "modern");
     }, 60_000);
 
     afterAll(async () => {
-      await browser?.close();
       await host?.stop();
       await server?.close();
     });
@@ -1418,7 +1423,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)(
           const id = `${state.name}-${combo.name}`;
           state.make(id);
           const { page, context } = await newPage(combo);
-          const view = await open(page, host.url, { sessionId: id });
+          const view = await open(page, { sessionId: id });
           await pw(view.locator("#fresh")).toContainText("Read", { timeout: 15_000 });
           if (state.name !== "no-box") {
             await pw(view.locator("#compose")).toBeVisible({ timeout: 15_000 });
