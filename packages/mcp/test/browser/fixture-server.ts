@@ -1,7 +1,8 @@
 /**
  * An MCP server over HTTP that answers the four tools the page uses, from a {@link World}.
- * It is only for the tests of the page: a host (basic-host) connects to it, calls
- * `kiro_show_sessions`, reads the page's resource, and then answers the page's own calls.
+ * It is only for the tests of the page: a host (the card host of card-host.ts, in 2026-07-28)
+ * connects to it, calls `kiro_show_sessions`, reads the page's resource, and then answers the
+ * page's own calls.
  *
  * It counts every call, with the time it arrived, so that a test can say what reached the
  * server while the card was out of sight.
@@ -182,19 +183,6 @@ function toWebRequest(req: IncomingMessage, body: string): Request {
   return new Request("http://fixture.invalid/mcp", { method: "POST", headers, body });
 }
 
-/** The stateless 2025-era leg answers over SSE, one message per event: unwrap it to JSON. */
-function unwrapSse(body: string): string | undefined {
-  const data: string[] = [];
-  for (const event of body.trim().split(/\r?\n\r?\n/)) {
-    const payload = event.split(/\r?\n/).filter((l) => l.startsWith("data:"));
-    if (payload.length !== 1) {
-      return undefined;
-    }
-    data.push((payload[0] ?? "").slice(5).trimStart());
-  }
-  return data.length === 0 ? undefined : data.length === 1 ? data[0] : `[${data.join(",")}]`;
-}
-
 function tryParse(
   text: string,
 ):
@@ -206,13 +194,6 @@ function tryParse(
     return undefined;
   }
 }
-
-const CORS = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-headers":
-    "*, mcp-protocol-version, mcp-method, mcp-name, content-type, accept",
-  "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-};
 
 export async function startFixtureServer(world = new World()): Promise<FixtureServer> {
   const calls: CallRecord[] = [];
@@ -344,15 +325,12 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
     return mcp;
   };
 
-  const handler = createMcpHandler(factory, { legacy: "stateless" });
+  // The hosts of the tests speak 2026-07-28 (card-host.ts): a request of the 2025 era is refused.
+  const handler = createMcpHandler(factory, { legacy: "reject" });
 
   const server: Server = createServer(async (req, res) => {
-    if (req.method === "OPTIONS") {
-      res.writeHead(204, CORS).end();
-      return;
-    }
     if (req.method !== "POST") {
-      res.writeHead(405, { ...CORS, allow: "POST" }).end();
+      res.writeHead(405, { allow: "POST" }).end();
       return;
     }
     const chunks: Buffer[] = [];
@@ -363,7 +341,7 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
       const text = Buffer.concat(chunks).toString("utf8");
       if (text.includes('"x-card-host/reopening"')) {
         reopenings.expect(JSON.parse(text));
-        res.writeHead(200, { ...CORS, "content-type": "application/json" }).end("{}");
+        res.writeHead(200, { "content-type": "application/json" }).end("{}");
         return;
       }
       // The tool and the session of a call, read from the message: a request of 2026-07-28 names
@@ -407,18 +385,11 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
         req.socket.destroy();
         return;
       }
-      let body = await response.text();
-      let type = response.headers.get("content-type") ?? "application/json";
-      if (type.startsWith("text/event-stream")) {
-        const json = unwrapSse(body);
-        if (json !== undefined) {
-          body = json;
-          type = "application/json";
-        }
-      }
-      res.writeHead(response.status, { ...CORS, "content-type": type }).end(body);
+      const body = await response.text();
+      const type = response.headers.get("content-type") ?? "application/json";
+      res.writeHead(response.status, { "content-type": type }).end(body);
     } catch {
-      res.writeHead(500, CORS).end();
+      res.writeHead(500).end();
     }
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

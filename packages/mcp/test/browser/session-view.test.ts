@@ -416,3 +416,45 @@ describe.skipIf(reason !== undefined)(
     }, 60_000);
   },
 );
+
+describe.skipIf(reason !== undefined)(
+  "the view for a client of the 2025 protocol, against the stdio server's factory",
+  () => {
+    // A client of 2025-11-25 that declares MCP Apps in `initialize` gets the card from the server
+    // of `kiro-remote mcp` (stdio), and the 19 from `/mcp` (design section 5.2). The Inspector
+    // speaks that era when its catalog says so, and declares MCP Apps itself.
+    beforeAll(async () => {
+      server = await startRealServer({ scopes: ["sessions:read"], era: "legacy" });
+      host = await startCardHost(server.url, "legacy");
+    }, 60_000);
+
+    afterEach(async () => {
+      await Promise.all(opened.splice(0).map((c) => c.close().catch(() => undefined)));
+    });
+
+    afterAll(async () => {
+      await host?.stop();
+      await server?.close();
+    });
+
+    it("is listed the 21 tools, opens a session and follows a turn to its end", async () => {
+      const w = server.world;
+      w.session("old", { title: "From 2025", status: "running", activeTurnId: "T1" });
+      await w.turn("old", "T1", "running", { prompt: "Fix the parser" });
+      await w.event("old", toolCall("T1", "a", "Fetch notes"));
+      const { card, context } = await newPage();
+      const view = await card.open({ sessionId: "old" });
+      await pw(view.locator("#title")).toHaveText("From 2025", { timeout: 15_000 });
+      expect(server.listed).toHaveLength(21);
+      await pw(view.locator(".row.step")).toHaveCount(1);
+      await w.event("old", chunk("T1", "Done."));
+      await w.turn("old", "T1", "completed", { prompt: "Fix the parser" });
+      w.patch("old", { status: "idle", activeTurnId: null });
+      await pw(view.locator(".row.said .text")).toHaveText("Done.", { timeout: 8_000 });
+      await pw(view.locator(".ending")).toContainText("Finished (", { timeout: 8_000 });
+      await pw(view.locator("#status")).toHaveText("Idle");
+      expect(reads("old").length).toBeGreaterThanOrEqual(2);
+      await context.close();
+    }, 60_000);
+  },
+);
