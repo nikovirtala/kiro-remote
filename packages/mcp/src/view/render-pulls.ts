@@ -316,7 +316,7 @@ function drawPlace(doc: Document, refs: PullRefs, a: ActionsState, more: string)
     click && isPullClick(click) ? prClickWords(click, canRetry(a, click) && !isGone(a)) : null;
   const text = words?.words ?? more;
   refs.place.hidden = text === "";
-  // Which click the place speaks of, so that the page can bring the place of a press into view.
+  // Which click the place speaks of.
   refs.place.dataset.click = words && click ? click.id : "";
   setText(refs.placeWords, text);
   setClass(refs.placeWords, `pc-words ${words ? TONE[words.tone] : "tone-neutral"}`);

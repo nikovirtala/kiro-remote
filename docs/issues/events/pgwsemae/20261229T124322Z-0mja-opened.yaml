@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0X792N7F4DJXP9AWVX0MJA
+subject: pgwsemae
+type: opened
+at: 2026-12-29T12:43:22Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: On a long list, what came of a press on pull requests can be below the edge of the screen
+  template: task
+  template_version: 1

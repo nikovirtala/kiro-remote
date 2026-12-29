@@ -291,6 +291,8 @@ The second step of SV-35 is the open line. Opening it changes nothing on the ser
 
 Closing it, leaving the session, or a change of what would be lost (a turn starts, a prompt is queued, a wait is made or removed) closes it. The card then says, under the line, "What would be lost changed, so the delete was closed. Open it again to read it.", and says it once to a screen reader. A tap that comes after that finds no button, and the rules refuse it (`not-armed`).
 
+**Nothing moves under a press.** The card never moves anything under a finger or a pointer after a press, and so never scrolls the page by itself, even to show what came of the press (SV-61).
+
 **Delete now takes only a press aimed at it.** A touch click lands on what is under the finger when it lifts, and Delete now stands below parts that change height: the notice that goes when a stopped card is touched, the place of a click on pull requests that goes with Dismiss or when a read settles it. So Delete now takes a pointer press only when that press began on Delete now and the card's height has not changed for 700 ms; opening the box starts the 700 ms too. A click from the keyboard (`detail` 0) passes. Nothing shows the wait. An Enter held down presses the line or a button once. The focus stays on the line when it opens and returns to it when the buttons go.
 
 After Delete now the status says "Being deleted", every action goes, and the card then says that the session is deleted. A refusal is said in words with Dismiss, and the line is back. Once the session is deleted, being deleted or not found, no click of the delete is shown, so the card never says "Deleted" above "Not deleted". A call whose answer is lost is not confirmed, with Try again (the same key) and Discard, and the next read says what is so: a session that is being deleted, deleted or not found accepts the click, so a delete by someone else or by a merge ends in the same place. A second card and one opened again read the same and offer nothing.
@@ -387,6 +389,7 @@ It loads nothing from the network and declares no outside address, so the host's
 | SV-58 | The view MUST stop reading when nothing has changed and nobody has touched it for an hour, until it is touched or comes back on screen                                                                  |
 | SV-59 | One click on **Discuss in chat** MUST send one message                                                                                                                                                  |
 | SV-60 | The view MUST NOT say that a message to the conversation was sent or approved                                                                                                                           |
+| SV-61 | After a press the view MUST NOT move anything under a finger or a pointer, and MUST NOT scroll the page by itself                                                                                       |
 
 ## 7. Worked examples
 
