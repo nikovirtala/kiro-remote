@@ -44,6 +44,20 @@ describe("the session's id comes from the call that opened the page (SV-20)", ()
     });
   });
 
+  it("from the server's 'not found' for the session, when a host sends no arguments", () => {
+    const failed = (text: string) => ({ isError: true, content: [{ type: "text", text }] });
+    expect(openingOf(undefined, failed("session not found: S4"))).toEqual({ sessionId: "S4" });
+    expect(openingOf({}, failed("REST API error 404: session not found: S5"))).toEqual({
+      sessionId: "S5",
+    });
+    // Another failure names no session, and a text that only looks like it is not read.
+    expect(openingOf({}, failed("Tool kiro_get_session not found"))).toEqual({});
+    expect(openingOf({}, failed("session not found: ../x"))).toEqual({});
+    expect(openingOf({}, { content: [{ type: "text", text: "session not found: S6" }] })).toEqual(
+      {},
+    );
+  });
+
   it("nothing else is read: not a list, not a nested id, not a url", () => {
     expect(openingOf({}, result({ sessions: [{ id: "S1" }] }))).toEqual({});
     expect(openingOf({ sessionId: 7 }, undefined)).toEqual({});

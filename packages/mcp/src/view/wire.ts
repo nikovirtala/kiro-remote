@@ -383,13 +383,27 @@ export function sessionIdOf(v: unknown): string | undefined {
   return typeof v === "string" && /^[\w.:-]{1,128}$/.test(v) ? v : undefined;
 }
 
+/** The id in "session not found: <id>", the text of a failed call that names the session. */
+function notFoundIdOf(outcome: ToolOutcome): string | undefined {
+  return outcome.isError && isNotFound(outcome.text)
+    ? sessionIdOf(
+        /^(?:REST API error 404: )?session not found: (\S+)$/i.exec(outcome.text.trim())?.[1],
+      )
+    : undefined;
+}
+
 /** What the page takes from the call that opened it: the id, and a title kept for a deleted session. */
 export interface Opening {
   sessionId?: string;
   title?: string;
 }
 
-/** The id from the call's arguments, else from its result. Nothing else is read (SV-20). */
+/**
+ * The id from the call's arguments, else from its result: the session's record, or the server
+ * saying that the session named is not found, for a host that sends no arguments (the MCP
+ * Inspector 2.21 sends no `tool-input` when it opens a card from an address). Nothing else is
+ * read (SV-20).
+ */
 export function openingOf(
   args: Record<string, unknown> | undefined,
   result: ToolResultLike | undefined,
@@ -397,7 +411,8 @@ export function openingOf(
   const opening: Opening = {};
   const fromArgs = sessionIdOf(args?.sessionId);
   const record = result ? decodeSession(outcomeOf(result).payload) : undefined;
-  const sessionId = fromArgs ?? sessionIdOf(record?.id);
+  const sessionId =
+    fromArgs ?? sessionIdOf(record?.id) ?? (result ? notFoundIdOf(outcomeOf(result)) : undefined);
   if (sessionId !== undefined) {
     opening.sessionId = sessionId;
   }
