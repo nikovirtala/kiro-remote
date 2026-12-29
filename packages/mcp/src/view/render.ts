@@ -733,7 +733,9 @@ function entriesAfter(from: HTMLElement): HTMLElement[] {
  * Where the focus goes in the first of `entries` that is still drawn: the text of its follow-up,
  * which takes the focus and does nothing on Enter, so that the next Tab reaches the follow-up's
  * first button; or else the entry itself, which takes the focus from the page only. Null when
- * none is left.
+ * none is left. The entry is then a group named by its head (who began the turn and what was
+ * asked), so that a screen reader says where the focus is: a `section` without a name has a role
+ * that may not be named. A turn that GitHub started after a follow-up is such an entry.
  */
 function entryTarget(entries: HTMLElement[]): HTMLElement | null {
   const entry = entries.find((e) => e.isConnected && e.getClientRects().length > 0);
@@ -745,7 +747,21 @@ function entryTarget(entries: HTMLElement[]): HTMLElement | null {
     return text;
   }
   entry.tabIndex = -1;
+  entry.setAttribute("role", "group");
+  entry.setAttribute("aria-label", entryName(entry));
   return entry;
+}
+
+/** The name of an entry that takes the focus: the words of its head, or what it holds. */
+function entryName(entry: HTMLElement): string {
+  const head = entry.querySelector<HTMLElement>(":scope > .turn-head");
+  const words = head
+    ? Array.from(head.children)
+        .filter((c) => !(c as HTMLElement).hidden)
+        .map((c) => (c.textContent ?? "").trim())
+        .filter((t) => t !== "")
+    : [];
+  return words.length > 0 ? `Turn: ${words.join(", ")}` : "Steps of the session";
 }
 
 export function statusTone(status: string, deleting: boolean): string {

@@ -404,6 +404,35 @@ describe.skipIf(reason !== undefined)("the follow-up box in basic-host", () => {
     return opened;
   }
 
+  it("Dismiss from the keyboard sends the focus to the next entry when it has no follow-up, and that entry has a name (#106)", async () => {
+    const id = "dismiss-name";
+    session(id, { running: true });
+    const { page, context, view } = await card(id);
+    await box(view).fill("also update the changelog");
+    await sendButton(view).click();
+    await pw(view.locator(".follow .fu-words")).toHaveText(WAITING, { timeout: 8_000 });
+    const queued = promptsOf(id).find((p) => p.sessionId === id);
+    server.world.failPrompt(id, queued?.turnId as string, "session_failed");
+    await pw(view.locator(".follow .fu-words")).toHaveText("Did not run: the session failed", {
+      timeout: 8_000,
+    });
+    // A turn that GitHub starts after it: an entry after the follow-up's, with none of its own.
+    server.world.startTurn(id, "T9", "Review the comments on the pull request", "github");
+    await pw(view.locator(".turn").last()).toContainText("Review the comments", {
+      timeout: 10_000,
+    });
+    await view.locator(".follow button", { hasText: "Dismiss" }).focus();
+    await page.keyboard.press("Enter");
+    await pw(view.locator(".follow")).toHaveCount(0);
+    const focused = view.locator(":focus");
+    await pw(focused).toHaveClass(/\bturn\b/);
+    await pw(focused).toHaveAttribute("role", "group");
+    await pw(focused).toHaveAccessibleName(
+      /^Turn: GitHub, Review the comments on the pull request/,
+    );
+    await context.close();
+  }, 40_000);
+
   it("Enter twice on Dismiss of two refused follow-ups sends nothing, with text in the box, and the next Tab reaches the next one's first button (tyjv9mk6)", async () => {
     const id = "dismiss-keys";
     const { page, context, view } = await twoRefused(id);
