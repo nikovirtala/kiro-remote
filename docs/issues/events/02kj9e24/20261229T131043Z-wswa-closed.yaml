@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0YSB4VVJ1E71AWFS24WSWA
+subject: 02kj9e24
+type: closed
+at: 2026-12-29T13:10:43Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Done in PR #110. (1) follow-place.ts and its use in main.ts are gone (0733ac2); design section 5.5 says that the card never moves anything under a finger or a pointer after a press, and SV-61 is that requirement. pull-requests.test.ts 'never scrolls the page after a press, also when what came of it is below the screen's edge (SV-61)' takes the place of the tests that wanted the scroll. (2) every-button.test.ts (ff91e5d) has no wait after a state's click any more; it notes the pull request at each press and in each call, and a write for another pull request than the first press named fails, in every state and for each kind of press, as does a press that lands on another button that writes. The state 'a list of pull requests longer than the screen' presses each button that writes twice on one spot, 600 ms and 2 s apart, with a mouse and a finger, with the answers 300 ms late. With follow-place.ts and main.ts put back it is red: 'two-600 at 390 pixels with touch: wrote for kiro_unlink_pull_request me/tool#62016 after a press on me/tool#62001' and the same for two-2000 (#63016 after #63001); without it, green, and ci is green on ff91e5d. The cost, a result below the screen's edge on a long list, is pgwsemae."
+data:
+  resolution: done
