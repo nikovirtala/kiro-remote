@@ -87,11 +87,10 @@ jobs:
           pnpm -r --filter '!@nikovirtala/kiro-remote-mcp' test
           pnpm --filter @nikovirtala/kiro-remote-mcp exec vitest run --project unit
 
-  # (c) The browser suites, with Chromium: most in basic-host, and those that import
-  # test/browser/card-host.ts in the web client of the MCP Inspector, a dev dependency of mcp that
-  # `pnpm install` takes from the store cache, with no build. basic-host's files share fixed ports
-  # (18080 and 18081), so the files of one runner run one after the other; vitest's --shard spreads
-  # the files over runners, and a file that is added is in some shard without a change here.
+  # (c) The browser suites, with Chromium, in the web client of the MCP Inspector (test/browser/
+  # card-host.ts), a dev dependency of mcp that `pnpm install` takes from the store cache, with no
+  # build. The files of one runner run one after the other; vitest's --shard spreads the files over
+  # runners, and a file that is added is in some shard without a change here.
   browser:
     name: browser tests (${{ matrix.shard }}/4)
     needs: changes
@@ -119,19 +118,7 @@ jobs:
       - name: Find the versions that key the caches
         id: versions
         run: |
-          echo "ext-apps=$(node -p "require('./packages/mcp/node_modules/@modelcontextprotocol/ext-apps/package.json').version")" >>"$GITHUB_OUTPUT"
           echo "playwright=$(node -p "require('./packages/mcp/node_modules/playwright/package.json').version")" >>"$GITHUB_OUTPUT"
-      # basic-host is cloned and built from the ext-apps release that mcp depends on, by these two
-      # scripts: the key names the release and the scripts.
-      - name: Cache basic-host
-        id: basic-host
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: packages/mcp/basic-host
-          key: basic-host-${{ steps.versions.outputs.ext-apps }}-${{ hashFiles('packages/mcp/scripts/prepare-basic-host.sh', 'packages/mcp/scripts/patch-basic-host.mjs') }}
-      - name: Build basic-host
-        if: steps.basic-host.outputs.cache-hit != 'true'
-        run: packages/mcp/scripts/prepare-basic-host.sh
       - name: Cache Chromium
         id: chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

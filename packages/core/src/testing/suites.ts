@@ -4,7 +4,7 @@
  *
  * Locally a suite whose needs are missing is skipped. In CI the workflow sets
  * `KIRO_REMOTE_REQUIRE_SUITES` to the kinds that job must run, and a suite of such a kind that
- * cannot run fails instead of passing silently. The kinds are `browser` (basic-host and a
+ * cannot run fails instead of passing silently. The kinds are `browser` (the MCP Inspector and a
  * Chromium) and `emulator` (the AWS Emulator, switched on with `KIRO_REMOTE_EMULATOR_TEST=1`).
  */
 

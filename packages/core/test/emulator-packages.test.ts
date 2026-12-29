@@ -35,12 +35,7 @@ function listed(): string[] {
 
 function* sources(dir: string): Generator<string> {
   for (const name of readdirSync(dir)) {
-    if (
-      name === "node_modules" ||
-      name === "basic-host" ||
-      name === "dist" ||
-      name.startsWith(".")
-    ) {
+    if (name === "node_modules" || name === "dist" || name.startsWith(".")) {
       continue;
     }
     const path = join(dir, name);

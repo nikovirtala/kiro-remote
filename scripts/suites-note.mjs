@@ -1,30 +1,31 @@
 // The last line of `pnpm check`: which kinds of suites did not run on this machine.
 //
-// The browser suites (packages/mcp/test/browser) need a built basic-host and Playwright's Chromium,
-// and the emulator suites need KIRO_REMOTE_EMULATOR_TEST=1 and a running AWS Emulator. Without
+// The browser suites (packages/mcp/test/browser) need the MCP Inspector (a dev dependency of mcp,
+// from `pnpm install`) and Playwright's Chromium, and the emulator suites need
+// KIRO_REMOTE_EMULATOR_TEST=1 and a running AWS Emulator. Without
 // them vitest skips those suites, and its own summary does not say which kind. CI runs both kinds
 // and fails when one cannot run (docs/testing.md, "What runs where"). This mirrors the checks in
-// packages/mcp/test/browser/basic-host.ts and packages/core/src/testing/suites.ts.
+// packages/mcp/test/browser/card-host.ts and packages/core/src/testing/suites.ts.
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const mcp = fileURLToPath(new URL("../packages/mcp/", import.meta.url));
 const missing = [];
 
-const hostDir = process.env.BASIC_HOST_DIR ?? join(mcp, "basic-host");
 const why = [];
-if (
-  !(
-    existsSync(join(hostDir, "dist", "index.html")) &&
-    existsSync(join(hostDir, "node_modules", ".bin", "tsx"))
-  )
-) {
-  why.push("basic-host is not built");
+const fromMcp = createRequire(join(mcp, "package.json"));
+try {
+  const inspector = dirname(fromMcp.resolve("@modelcontextprotocol/inspector/package.json"));
+  if (!existsSync(join(inspector, "clients", "launcher", "build", "index.js"))) {
+    why.push("the MCP Inspector is not installed");
+  }
+} catch {
+  why.push("the MCP Inspector is not installed");
 }
 try {
-  const { chromium } = createRequire(join(mcp, "package.json"))("playwright");
+  const { chromium } = fromMcp("playwright");
   if (!existsSync(chromium.executablePath())) {
     why.push("no Chromium");
   }

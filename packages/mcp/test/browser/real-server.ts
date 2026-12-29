@@ -8,16 +8,14 @@
  * `/mcp` handler as the API serves it (`createHttpTransportHandler`), for that caller: each request
  * carries its own capabilities, so the handler sees that the host declared MCP Apps.
  *
- * basic-host connects over HTTP and speaks the 2025-11-25 protocol, whose capabilities travel in
- * `initialize` only. `/mcp` answers each request from a new server that never saw it, so it cannot
- * tell that such a host declared MCP Apps and lists it the 19 (row 3 of design section 5.2): the
- * view for a 2025-era host is the stdio server's. So this serves that server's factory behind a
- * small stateful Streamable HTTP front: one server per `initialize`, found again by its session
- * id, as stdio has one per connection. The `/mcp` handler with the view is run by the tests of the
- * bundle (packages/cdk) and by mcp-apps.test.ts, with 2026-07-28 clients.
+ * A host of the 2025-11-25 protocol (`era: "legacy"`, the card host in that era) sends its
+ * capabilities in `initialize` only. `/mcp` answers each request from a new server that never saw
+ * it, so it cannot tell that such a host declared MCP Apps and lists it the 19 (row 3 of design
+ * section 5.2): the view for a 2025-era host is the stdio server's (`kiro-remote mcp`). So this
+ * serves that server's factory behind a small stateful Streamable HTTP front: one server per
+ * `initialize`, found again by its session id, as stdio has one per connection. Nothing of a
+ * message is changed.
  *
- * basic-host's client declares no capabilities, so `initialize` carries the declaration that a
- * host with MCP Apps sends, added here on the way in. Nothing else of a message is changed.
  * It counts the tool calls with the time they arrived.
  */
 
@@ -30,9 +28,6 @@ import { createHttpTransportHandler } from "../../src/http-transport.ts";
 import { createStdioFactory } from "../../src/stdio.ts";
 import { buildWorld, keychainFor, login } from "../view-world.ts";
 import { Reopenings } from "./reopening.ts";
-
-const UI = "io.modelcontextprotocol/ui";
-const PAGE_TYPE = "text/html;profile=mcp-app";
 
 export interface Call {
   method: string;
@@ -53,14 +48,6 @@ export interface RealServer {
   listed: string[];
   close(): Promise<void>;
 }
-
-const CORS = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-headers":
-    "*, mcp-protocol-version, mcp-method, mcp-name, mcp-session-id, content-type, accept",
-  "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-  "access-control-expose-headers": "mcp-session-id",
-};
 
 type Rpc = {
   jsonrpc: "2.0";
@@ -160,7 +147,7 @@ async function startModernFront(
           rpc = undefined;
         }
         if (rpc !== undefined && reopenings.expect(rpc as never)) {
-          res.writeHead(200, { ...CORS, "content-type": "application/json" }).end("{}");
+          res.writeHead(200, { "content-type": "application/json" }).end("{}");
           return;
         }
         if (rpc?.method === "tools/call" && rpc.params) {
@@ -201,7 +188,7 @@ export async function startRealServer(
   opts: {
     scopes?: string[];
     github?: { autoClose: "off" | "after_turn" };
-    /** The protocol of the host: the 2025 one of basic-host (the default) or 2026-07-28. */
+    /** The protocol of the host: 2026-07-28 (the default), or 2025-11-25 for the stdio server's view. */
     era?: "legacy" | "modern";
   } = {},
 ): Promise<RealServer> {
@@ -210,7 +197,7 @@ export async function startRealServer(
   const reopened: Call[] = [];
   const reopenings = new Reopenings();
   const state = { listed: [] as string[] };
-  if (opts.era === "modern") {
+  if (opts.era !== "legacy") {
     const front = await startModernFront(world, calls, reopened, reopenings, state, opts.scopes);
     const { port } = front.address() as AddressInfo;
     return {
@@ -231,22 +218,18 @@ export async function startRealServer(
   const connections = new Map<string, Connection>();
 
   const server: Server = createServer((req, res) => {
-    if (req.method === "OPTIONS") {
-      res.writeHead(204, CORS).end();
-      return;
-    }
     if (req.method === "DELETE") {
       const id = String(req.headers["mcp-session-id"] ?? "");
       void connections
         .get(id)
         ?.close()
         .then(() => connections.delete(id));
-      res.writeHead(200, CORS).end();
+      res.writeHead(200).end();
       return;
     }
     if (req.method !== "POST") {
       // The host asks for a stream the server may push on; this one has none to give.
-      res.writeHead(405, { ...CORS, allow: "POST, DELETE" }).end();
+      res.writeHead(405, { allow: "POST, DELETE" }).end();
       return;
     }
     const chunks: Buffer[] = [];
@@ -255,7 +238,7 @@ export async function startRealServer(
       try {
         const rpc = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Rpc;
         if (reopenings.expect(rpc as never)) {
-          res.writeHead(200, { ...CORS, "content-type": "application/json" }).end("{}");
+          res.writeHead(200, { "content-type": "application/json" }).end("{}");
           return;
         }
         const sent = Date.now();
@@ -274,23 +257,14 @@ export async function startRealServer(
           conn = await connection(world, opts.scopes);
           sessionId = randomUUID();
           connections.set(sessionId, conn);
-          const caps = isRecord(rpc.params?.capabilities) ? rpc.params.capabilities : {};
-          const extensions = isRecord(caps.extensions) ? caps.extensions : {};
-          rpc.params = {
-            ...rpc.params,
-            capabilities: {
-              ...caps,
-              extensions: { ...extensions, [UI]: { mimeTypes: [PAGE_TYPE] } },
-            },
-          };
         }
         if (!conn) {
-          res.writeHead(404, CORS).end();
+          res.writeHead(404).end();
           return;
         }
         if (rpc.id === undefined) {
           conn.send(rpc);
-          res.writeHead(202, CORS).end();
+          res.writeHead(202).end();
           return;
         }
         const answered = conn.answer(rpc.id);
@@ -301,13 +275,12 @@ export async function startRealServer(
         }
         res
           .writeHead(200, {
-            ...CORS,
             "content-type": "application/json",
             "mcp-session-id": sessionId,
           })
           .end(JSON.stringify(answer));
       } catch {
-        res.writeHead(500, CORS).end();
+        res.writeHead(500).end();
       }
     });
   });
