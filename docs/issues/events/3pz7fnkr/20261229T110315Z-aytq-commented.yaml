@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0QFZ32G5PMDZR5A6GWAYTQ
+subject: 3pz7fnkr
+type: commented
+at: 2026-12-29T11:03:15Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: 'Seen again on #109 at f7c23ef (run 52503655108, failed on its first attempt and on its one rerun) and twice on failure-alarm-kiro-cli-version (runs 52487532970, 52502304774). Every run before main at 4781337 passed this test; the commits between the last green run (0caa555) and 4781337 include 24be794 "bring the outcome of a press on pull requests into view". Only the test of the two-180 press in the state "an Unlink that was accepted while the record still lists the pull request" fails. Likely a race of the test, not of the card: `enabled` is read once from aria-disabled before the two presses, and in this state Unlink is off until a read of the record turns it on; a read within the 180 ms makes the second press a legitimate write, which the check "a button that was off wrote" counts as a fault (the exemption for that covers only "moves"). The other line once seen in that state, "Discuss in chat: 0 messages were sent and not one", fits a click at a point measured before the card scrolled the place into view (24be794). Neither #109 nor its files touch every-button.test.ts, the card or basic-host.'
