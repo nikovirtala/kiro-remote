@@ -180,7 +180,7 @@ describe("which changes need the suites", () => {
     const found: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
-        if (["node_modules", "dist", "cdk.out", "basic-host", ".git"].includes(name)) continue;
+        if (["node_modules", "dist", "cdk.out", ".git"].includes(name)) continue;
         const path = join(dir, name);
         if (statSync(path).isDirectory()) walk(path);
         else if (/\.(ts|tsx|mjs|js)$/.test(name)) {
