@@ -236,13 +236,20 @@ function notFoundWhy(item: SessionMetaItem | null, principal: Principal): string
   }
   switch (item.deletedReason) {
     case "external":
-      return "deleted outside kiro-remote";
+      return NOT_FOUND_WHY.external;
     case "unconfirmed":
-      return "its delete was not confirmed by Kiro: look for the session in Kiro Web, it may still be there";
+      return NOT_FOUND_WHY.unconfirmed;
     default:
       return undefined;
   }
 }
+
+/** The reasons that {@link notFoundWhy} gives, by `deletedReason`: the page reads the id before them. */
+export const NOT_FOUND_WHY = {
+  external: "deleted outside kiro-remote",
+  unconfirmed:
+    "its delete was not confirmed by Kiro: look for the session in Kiro Web, it may still be there",
+} as const;
 
 /**
  * {@link loadOwned} for a call that changes the session: a session that is being deleted is refused
