@@ -121,6 +121,50 @@ describe.skipIf(reason !== undefined)("the card in a plain host, against the rea
     }
   }, 60_000);
 
+  it("tells the host its size when it opens, and a new one that follows its content as it grows and shrinks", async () => {
+    // A host whose frame follows the card (Claude) learns the card's height only from these
+    // notifications; a card that stops sending them is cut off there. The Inspector's frame is
+    // fixed, so the test reads what the card sent (its own log) against the height of its content.
+    server.world.session("size-changes", { title: "Sizes", status: "idle", repos: ["me/tool"] });
+    const { card, view } = await plainCard({ sessionId: "size-changes" });
+    await pw(view.locator("#pr-summary")).toBeVisible({ timeout: 15_000 });
+    await card.settled();
+    /** The heights the card has sent the host, in order. */
+    const sent = () =>
+      card
+        .sentByCard()
+        .filter((m) => m.method === "ui/notifications/size-changed")
+        .map((m) => Number((m.params as { height?: unknown } | undefined)?.height));
+    /** The height of the card's content, as a frame that fits it would be. */
+    const content = () =>
+      view.locator("html").evaluate((html) => {
+        const was = html.style.height;
+        html.style.height = "max-content";
+        const height = Math.ceil(html.getBoundingClientRect().height);
+        html.style.height = was;
+        return height;
+      });
+    const reported = async () => {
+      const at = await content();
+      await expect.poll(() => sent().at(-1), { timeout: 5_000 }).toBe(at);
+      return at;
+    };
+    expect(sent().length, "a size after it opens").toBeGreaterThanOrEqual(1);
+    const opened = await reported();
+    // It grows: the pull request part opens.
+    const before = sent().length;
+    await view.locator("#pr-summary").click();
+    await pw(view.locator("#pr-field")).toBeVisible();
+    const grown = await reported();
+    expect(grown).toBeGreaterThan(opened);
+    expect(sent().length).toBeGreaterThan(before);
+    // It shrinks: the part closes again.
+    await view.locator("#pr-summary").click();
+    await pw(view.locator("#pr-field")).toBeHidden();
+    const shrunk = await reported();
+    expect(shrunk).toBeLessThan(grown);
+  }, 60_000);
+
   it("lists the sessions, opens one, follows a running turn to its end and goes back, inline", async () => {
     const w = server.world;
     w.session("l-run", { title: "Follow the build", status: "running", activeTurnId: "T1" });
