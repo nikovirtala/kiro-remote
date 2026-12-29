@@ -25,6 +25,13 @@
  * of its own (delete.test.ts); they are not repeated here, and this test shows that the rule holds
  * for the others.
  *
+ * Whether a button is off is read in the card at the press, not before it: a page script of the
+ * test notes `aria-disabled` of the button when each click reaches it. A hold that rightly ends
+ * (the record is believed DOUBT_MS after a read that contradicts an accepted click, and Discuss in
+ * chat takes a press every HOLD_MS) can end between a look at the button and the press when the
+ * runner is slow. A write is wrong when no press found the button on, or when a press found it on
+ * where the hold was still due. A failure carries the time of each step, read and call.
+ *
  * It runs when basic-host is built and Playwright has a Chromium, and is skipped, with the reason,
  * when not (docs/testing.md). Real time: a card reads every 3 seconds while a call is out.
  */
@@ -36,11 +43,14 @@ import { type Browser, chromium, type FrameLocator, type Locator, type Page } fr
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type Click,
+  DOUBT_MS,
   deleteClickWords,
   followUpWords,
   type Offer,
   prClickWords,
 } from "../../src/view/actions/index.ts";
+import { HOLD_MS } from "../../src/view/discuss.ts";
+import { PRESS_MS } from "../../src/view/follow-place.ts";
 import { open, type RunningHost, settled, startBasicHost, whyNotHere } from "./basic-host.ts";
 import { type FixtureServer, startFixtureServer } from "./fixture-server.ts";
 import type { World } from "./fixture-world.ts";
@@ -573,6 +583,23 @@ const findButtons = (view: FrameLocator): Promise<Found[]> =>
 type Device = "mouse" | "touch";
 
 /**
+ * How many presses count, when a press is taken only if the one before it was `hold` ms ago: the
+ * Discuss button is inert for HOLD_MS after a press, and a runner that stalls between two presses
+ * for longer makes the second a press of its own.
+ */
+function onceEvery(times: number[], hold: number): number {
+  let n = 0;
+  let last = -Infinity;
+  for (const t of times) {
+    if (t - last >= hold) {
+      n += 1;
+      last = t;
+    }
+  }
+  return n;
+}
+
+/**
  * What arrives above a button and moves it in the card, for the press made while it arrives. The
  * log scrolls inside itself and the card has one height while it offers the box, so only two kinds
  * of button can be moved by what a read brings: those in the log, by steps that arrive in the turn
@@ -696,6 +723,12 @@ interface Failure {
 
 async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
   const { state, device, found } = plan;
+  // EVERY_BUTTON_ONLY_PRESS="two-180 mouse" presses in that way only (with EVERY_BUTTON_ONLY and
+  // EVERY_BUTTON_REPEAT, to run one state and press many times).
+  const only = process.env.EVERY_BUTTON_ONLY_PRESS;
+  if (only && !`${pattern} ${device}`.includes(only)) {
+    return null;
+  }
   const n = startRun();
   const c: Ctx = {
     id: sessionId(n),
@@ -710,6 +743,24 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
     hasTouch: device === "touch",
   });
   const page = await context.newPage();
+  // What happened when, for a failure to be read from: the test's own steps, and the calls that
+  // reached the server for this session.
+  const t0 = Date.now();
+  const trace: Array<{ at: number; what: string }> = [];
+  const mark = (what: string) => trace.push({ at: Date.now(), what });
+  const timeline = () =>
+    [
+      ...trace,
+      ...server.calls
+        .filter((call) => call.args.sessionId === c.id && call.at >= t0)
+        .map((call) => ({
+          at: call.at,
+          what: `call ${call.tool}${WRITES.includes(call.tool as Write) ? ` ${JSON.stringify(call.args.pr ?? "")}` : ""}`,
+        })),
+    ]
+      .sort((a, b) => a.at - b.at)
+      .map((e) => `+${e.at - t0}ms ${e.what}`)
+      .join(", ");
   try {
     state.setup?.(w(), c);
     if (pattern === "moves" && moverOf(found.name) === "log") {
@@ -722,7 +773,20 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
     // basic-host grows its frame after the card's first draw: a click before it has grown lands
     // where its target was, and the state would not be the one meant.
     await settled(page, view);
+    mark("card settled");
+    await view.locator("body").evaluate(() => {
+      const w = window as never as { __lastClick?: number };
+      window.addEventListener("click", () => (w.__lastClick = Date.now()), true);
+    });
     await state.prepare?.(page, view, c);
+    // What a click of the state came to is brought into view by the card, PRESS_MS after the click
+    // and again when its words change (follow-place.ts); the press that is meant is made after that
+    // move, and not while the page is still to be moved by it.
+    const lastClick = await view
+      .locator("body")
+      .evaluate(() => (window as never as { __lastClick?: number }).__lastClick ?? 0);
+    await sleep(Math.max(0, lastClick + PRESS_MS + 400 - Date.now()));
+    mark("state prepared");
     if (state.still) {
       await sleep(800);
     }
@@ -730,7 +794,6 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
     // row's button is pressed in the first row only). An index would shift with what a read adds.
     const target = view.locator(found.name).first();
     await pw(target).toBeVisible({ timeout: 5_000 });
-    const enabled = (await target.getAttribute("aria-disabled")) !== "true";
     const isSummary = (await target.evaluate((e) => e.tagName)) === "SUMMARY";
     const before = isSummary ? await isOpen(target) : false;
     if (pattern === "moves" && moverOf(found.name) === "log") {
@@ -747,9 +810,43 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
       }
     }
     const { x, y } = await centre(page, target);
+    mark("the button holds still, the press starts");
 
     const base = writesOf(c.id).length;
     const baseMessages = await messagesCount(page);
+    // What the button said, at the moment each press reached it: the card decides by that and
+    // by nothing earlier. A read of it before the press is not the state at the press: the card
+    // may change it in between (see `inert`), and a slow runner makes that gap long.
+    await view.locator("body").evaluate(() => {
+      const w = window as never as {
+        __presses?: Array<{ at: number; off: boolean }>;
+        __landed?: string[];
+      };
+      w.__presses = [];
+      w.__landed = [];
+      window.addEventListener(
+        "mousedown",
+        (e) => {
+          const t = e.target as Element | null;
+          w.__landed?.push(`down on ${t?.tagName}#${t?.id}`);
+        },
+        true,
+      );
+      window.addEventListener(
+        "click",
+        (e) => {
+          const t = e.target as Element | null;
+          w.__landed?.push(`click on ${t?.tagName}#${t?.id}`);
+          const b = t?.closest("button, summary");
+          if (b) {
+            w.__presses?.push({ at: Date.now(), off: b.getAttribute("aria-disabled") === "true" });
+          }
+        },
+        true,
+      );
+    });
+    // Where the record's gap begins: the write that the state made before the press.
+    const gapBegan = writesOf(c.id)[0]?.at;
 
     // The first call's answer comes at once, and the reads that follow are slow, as in d3vyprb7.
     for (const tool of ["kiro_get_session", "kiro_view_activity"]) {
@@ -759,8 +856,14 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
     }
 
     let movedNot = false;
-    const tap = () => page.touchscreen.tap(x, y);
-    const click = () => page.mouse.click(x, y);
+    const tap = async () => {
+      mark("tap");
+      await page.touchscreen.tap(x, y);
+    };
+    const click = async () => {
+      mark("click");
+      await page.mouse.click(x, y);
+    };
     const key = async (name: string) => {
       await target.focus();
       // Whether a key that repeats is taken: the card must default-prevent each repeat on a row's button.
@@ -782,6 +885,7 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
     switch (pattern) {
       case "double":
         if (device === "mouse") {
+          mark("double click");
           await page.mouse.dblclick(x, y);
         } else {
           await tap();
@@ -839,8 +943,10 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
         break;
       }
     }
+    mark("the presses are done");
     // The reads that follow the first press are slow, and a second call would come before they end.
     await sleep(pattern === "two-180" ? 800 : 500);
+    mark("what was written is counted");
 
     // What was written.
     const delta = writesOf(c.id).slice(base);
@@ -850,6 +956,21 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
     const tool = isMessage ? null : meant;
     const own = delta.filter((d) => d.tool === tool);
     const others = delta.filter((d) => d.tool !== tool);
+    const presses = await view
+      .locator("body")
+      .evaluate(
+        () =>
+          (window as never as { __presses?: Array<{ at: number; off: boolean }> }).__presses ?? [],
+      );
+    const on = presses.filter((p) => !p.off);
+    // A message is sent once for presses that come within HOLD_MS of each other (SV-59).
+    const messagesAllowed = Math.max(
+      1,
+      onceEvery(
+        on.map((p) => p.at),
+        HOLD_MS,
+      ),
+    );
     const problems: string[] = [];
     if (movedNot) {
       problems.push("the button did not move while content arrived above it");
@@ -867,7 +988,7 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
         `${tool} was called with ${new Set(own.map((o) => o.args.idempotencyKey)).size} keys`,
       );
     }
-    if (messages > (isMessage ? 1 : 0)) {
+    if (messages > (isMessage ? messagesAllowed : 0)) {
       problems.push(`${messages} messages were sent to the host`);
     }
     if (found.name.startsWith("#pulls") && (pattern === "enter" || pattern === "space")) {
@@ -878,21 +999,59 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
         problems.push("a key held down on a row's button is taken again and again");
       }
     }
-    if (state.inert && found.name.startsWith("#pulls") && enabled) {
-      problems.push("the button should wait for the record, and it is on");
-    }
-    // The press that was meant does what it says, when the button is on.
-    if (EXACT.includes(pattern) && enabled && !isSummary) {
-      if (tool !== null && own.length !== 1) {
-        problems.push(`${tool} was called ${own.length} times and not once`);
+    // A button that waits for the record is off for DOUBT_MS at least, counted from the write that
+    // made the click: the read that contradicts it is sent after that write, and the read that is
+    // believed DOUBT_MS after that one. A press that found it on before then is a hold that is
+    // missing. One that found it on later is a hold that has rightly ended, and is not judged.
+    if (state.inert && found.name.startsWith("#pulls")) {
+      if (gapBegan === undefined) {
+        problems.push("the state made no write, so there is no gap in the record to press in");
+      } else if (on.some((p) => p.at < gapBegan + DOUBT_MS)) {
+        problems.push(
+          `the button should wait for the record, and a press found it on ${
+            (on.find((p) => p.at < gapBegan + DOUBT_MS)?.at ?? 0) - gapBegan
+          } ms after the write`,
+        );
       }
-      if (isMessage && messages !== 1) {
-        problems.push(`${messages} messages were sent and not one`);
+    }
+    // The press that was meant does what it says, when the button is on at that press.
+    if (EXACT.includes(pattern) && !isSummary) {
+      if (presses.length === 0) {
+        const landed = await view
+          .locator("body")
+          .evaluate(() => (window as never as { __landed?: string[] }).__landed ?? []);
+        const box = await target.boundingBox().catch(() => null);
+        problems.push(
+          `no press reached the button (${landed.join(", ")}); pressed at ${Math.round(x)},${Math.round(y)}, the button is now at ${box ? `${Math.round(box.x)},${Math.round(box.y)}` : "nowhere"}`,
+        );
+      } else if (presses[0]?.off === false) {
+        if (tool !== null && own.length !== 1) {
+          problems.push(`${tool} was called ${own.length} times and not once`);
+        }
+        if (isMessage && messages !== 1) {
+          problems.push(`${messages} messages were sent and not one`);
+        }
       }
     }
-    // (While content arrives, a button that waited for a read may be on again when the press ends.)
-    if (!enabled && pattern !== "moves" && (own.length > 0 || messages > 0)) {
-      problems.push("a button that was off wrote");
+    // Every write is explained by a press that found the button on, and comes after it. (While
+    // content arrives, a button that waited for a read may be on again when the press ends.)
+    if (pattern !== "moves") {
+      const allowed = isMessage
+        ? onceEvery(
+            on.map((p) => p.at),
+            HOLD_MS,
+          )
+        : on.length;
+      const count = isMessage ? messages : own.length;
+      const early =
+        !isMessage && own.some((o, i) => o.at < (on[i]?.at ?? Number.POSITIVE_INFINITY));
+      if (count > allowed || early) {
+        problems.push(
+          presses.length > 0 && on.length === 0
+            ? "a button that was off wrote"
+            : "a write that no press that found the button on explains",
+        );
+      }
     }
     // A summary: a key held down toggles it once. (Two pointer presses on one that is open are not
     // checked: closing it makes the card shorter, basic-host then shrinks its frame and may scroll
@@ -903,7 +1062,9 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
         problems.push("a key held down toggled it more than once, or not at all");
       }
     }
-    return problems.length > 0 ? { where, what: problems.join("; ") } : null;
+    return problems.length > 0
+      ? { where, what: `${problems.join("; ")}. Timeline: ${timeline()}` }
+      : null;
   } catch (err) {
     return {
       where,
@@ -1166,6 +1327,12 @@ describe.skipIf(reason !== undefined)("every button of the card in basic-host", 
           tasks.push(() => run({ state, device: "touch", found: f }, pattern));
         }
       }
+    }
+    // EVERY_BUTTON_REPEAT=<n> presses everything n times, to look for a press that fails now and then.
+    const repeat = Math.max(1, Number(process.env.EVERY_BUTTON_REPEAT ?? 1) || 1);
+    const once = [...all];
+    for (let i = 1; i < repeat; i++) {
+      all.push(...once);
     }
     const results = await pool(AT_ONCE, all);
     // The states that show the list take turns: the list is the world's one.
