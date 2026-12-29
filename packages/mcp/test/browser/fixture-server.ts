@@ -18,6 +18,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { buildSessionsPage } from "../../src/view/build.ts";
 import { NotFound, Refused, World } from "./fixture-world.ts";
+import { Reopenings } from "./reopening.ts";
 
 export const PAGE_URI = "ui://kiro-remote/sessions.html";
 export const APP_MIME = "text/html;profile=mcp-app";
@@ -33,6 +34,12 @@ export interface FixtureServer {
   url: string;
   world: World;
   calls: CallRecord[];
+  /**
+   * The calls of a page that card-host loaded again because the host lost the opening call
+   * (`reopening.ts`). They are not in `calls`, so that a test counts the calls of its own steps
+   * whether or not the card was opened twice.
+   */
+  reopened: CallRecord[];
   /** The calls whose connection was cut, with the arguments they carried. */
   dropped: CallRecord[];
   /** Make the next `count` calls of `tool` fail the way a broken server does. */
@@ -197,6 +204,8 @@ const CORS = {
 
 export async function startFixtureServer(world = new World()): Promise<FixtureServer> {
   const calls: CallRecord[] = [];
+  const reopened: CallRecord[] = [];
+  const reopenings = new Reopenings();
   const dropped: CallRecord[] = [];
   const failures = new Map<string, number>();
   const delays: Array<{
@@ -291,7 +300,11 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
     mcp.server.setRequestHandler("tools/call", async (req) => {
       const args = (req.params.arguments ?? {}) as Record<string, unknown>;
       // A call counts when it arrives, not when the server gets to it.
-      calls.push({ tool: req.params.name, args, at: Date.now() });
+      (reopenings.take(req.params.name, args) ? reopened : calls).push({
+        tool: req.params.name,
+        args,
+        at: Date.now(),
+      });
       const at = delays.findIndex((d) => d.tool === req.params.name && d.when(args));
       if (at >= 0) {
         const [delay] = delays.splice(at, 1);
@@ -336,6 +349,11 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
     }
     try {
       const text = Buffer.concat(chunks).toString("utf8");
+      if (text.includes('"x-card-host/reopening"')) {
+        reopenings.expect(JSON.parse(text));
+        res.writeHead(200, { ...CORS, "content-type": "application/json" }).end("{}");
+        return;
+      }
       const named = /"method"\s*:\s*"tools\/call"[\s\S]*?"name"\s*:\s*"([^"]+)"/.exec(text)?.[1];
       const sessionOf = /"sessionId"\s*:\s*"([^"]*)"/.exec(text)?.[1];
       const dropKey =
@@ -389,6 +407,7 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
     url: `http://127.0.0.1:${port}/mcp`,
     world,
     calls,
+    reopened,
     dropped,
     page,
     failNext: (tool, count, sessionId) => failures.set(key(tool, sessionId), count),

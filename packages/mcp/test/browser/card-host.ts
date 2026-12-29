@@ -57,6 +57,7 @@ import {
   type FrameLocator,
   type Page,
 } from "playwright";
+import { REOPENING } from "./reopening.ts";
 
 /** What a host may take from the card, and so what a switch may name. */
 export type HostRequest = "message" | "updateModelContext";
@@ -103,6 +104,10 @@ export interface Rpc {
 }
 
 const INSPECTOR = "@modelcontextprotocol/inspector";
+/** How many times `card.open` loads the page when the host hands the card neither input nor result. */
+const OPENINGS = 3;
+/** How long, once the card is ready, the host has to send its input or result: it sends the input at once. */
+const HANDED_WITHIN_MS = 3_000;
 const requireHere = createRequire(import.meta.url);
 
 /** The Inspector's launcher, or undefined where the package is not installed. */
@@ -237,6 +242,10 @@ function standBetween(setup: {
 export class Card {
   private connectedIn: Era | undefined;
   private readonly sent: Rpc[] = [];
+  /** What the host sent the card about its opening call (`ui/notifications/tool-input` and `tool-result`). */
+  private handed: string[] = [];
+  /** How many times the page was loaded to open the card: more than one when the host lost the opening call. */
+  openings = 0;
 
   constructor(
     readonly page: Page,
@@ -244,6 +253,17 @@ export class Card {
     private readonly host: CardHost,
     private readonly options: CardOptions,
   ) {
+    // The host's own transport (the Inspector's bundle) logs what it sends the card, as the card's does:
+    // this is how `open` knows that the host handed the card its opening call. Reading changes nothing.
+    page.on("console", (message) => {
+      const text = message.text();
+      if (text.startsWith("Sending message") && message.location().url !== "about:srcdoc") {
+        const method = /\bmethod: (ui\/notifications\/tool-(?:input|result))\b/.exec(text)?.[1];
+        if (method !== undefined) {
+          this.handed.push(method);
+        }
+      }
+    });
     // The card's own transport (ext-apps) logs each message it sends: reading the log changes nothing.
     page.on("console", (message) => {
       if (
@@ -269,7 +289,19 @@ export class Card {
     return this.page.frameLocator("iframe").first().frameLocator("iframe");
   }
 
-  /** Open the card of `tool` for `args`, and wait until the host says that it is ready. */
+  /**
+   * Open the card of `tool` for `args`, and wait until the host says that it is ready and has handed
+   * the card its opening call.
+   *
+   * The Inspector's `autoOpen` can lose that call (docs/testing.md): its function that opens an app
+   * waits one microtask and then sends the input and the result to a renderer that React has not
+   * mounted yet, and they are dropped without a word. The page is therefore loaded with the app
+   * selected and its form filled in, and the button "Open App" is pressed, which is the Inspector's
+   * own way: the renderer is mounted by the same click that calls the function. Should the host still
+   * hand the card neither `tool-input` nor `tool-result` (read from the host's own log, never from
+   * what the card shows, so that a card that is at fault still fails), the page is loaded again, up to
+   * `OPENINGS` times in all, with a line in the log each time.
+   */
   async open(args: Record<string, unknown>, tool = "kiro_show_sessions"): Promise<FrameLocator> {
     const page = this.page;
     // How the host's connection began: `server/discover` in 2026-07-28, `initialize` before it.
@@ -283,11 +315,42 @@ export class Card {
         }
       }
     });
-    await page.goto(this.host.linkTo(tool, args));
     const form = page.locator('[data-testid="apps-form"]');
-    await form.and(page.locator("[data-app-status=ready], [data-app-status=error]")).waitFor({
-      timeout: 30_000,
-    });
+    for (let attempt = 1; ; attempt++) {
+      this.handed = [];
+      this.openings++;
+      if (this.openings > 1) {
+        await this.host.sayReopening(tool, args);
+      }
+      await page.goto(this.host.linkTo(tool, args));
+      await page.locator('[data-testid="open-app"]:not([disabled])').waitFor({ timeout: 30_000 });
+      // Pressed from the page and not with the mouse, as the button of "Maximize" below.
+      await page.locator('[data-testid="open-app"]').evaluate((b) => (b as HTMLElement).click());
+      await form.and(page.locator("[data-app-status=ready], [data-app-status=error]")).waitFor({
+        timeout: 30_000,
+      });
+      if ((await form.getAttribute("data-app-status")) === "error") {
+        break;
+      }
+      // The host sends the input as soon as the card is ready, and the result when the call returns.
+      const until = Date.now() + HANDED_WITHIN_MS;
+      while (this.handed.length === 0 && Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      if (this.handed.length > 0) {
+        break;
+      }
+      if (attempt >= OPENINGS) {
+        throw new Error(
+          `The MCP Inspector's web client (${INSPECTOR}) did not hand the card its opening call ` +
+            `(ui/notifications/tool-input or tool-result) in ${OPENINGS} openings of ${tool}: ` +
+            "the fault is the host's, not the card's (docs/testing.md, 'the Inspector loses the opening call')",
+        );
+      }
+      console.warn(
+        `card-host: the Inspector handed the card no tool-input and no tool-result (opening ${attempt} of ${OPENINGS}, ${tool}); opening the page again`,
+      );
+    }
     if ((await form.getAttribute("data-app-status")) === "error") {
       throw new Error(
         `The host could not show the card: ${await form.getAttribute("data-app-error")}`,
@@ -417,7 +480,7 @@ export class CardHost {
     private readonly stopAll: () => Promise<void>,
   ) {}
 
-  /** The address that opens the card of `tool` at once. */
+  /** The address that selects the card of `tool` with `args` filled in; `card.open` presses the button that opens it. */
   linkTo(tool: string, args: Record<string, unknown>): string {
     const query = new URLSearchParams({
       serverUrl: this.serverUrl,
@@ -425,9 +488,21 @@ export class CardHost {
       autoConnect: this.token,
       openApp: tool,
       appArgs: Buffer.from(JSON.stringify(args)).toString("base64url"),
-      autoOpen: this.token,
     });
     return `${this.base}/?${query}`;
+  }
+
+  /**
+   * Tell the servers of this folder that the next call of `tool` with `args` is the one of a page
+   * that is loaded again, so that they keep it out of `calls` (`reopened` has it). A server that
+   * does not know the message answers with an error, which is no matter.
+   */
+  async sayReopening(tool: string, args: Record<string, unknown>): Promise<void> {
+    await fetch(this.serverUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method: REOPENING, params: { tool, args } }),
+    }).catch(() => undefined);
   }
 
   /** A browser context for one card, with the switches of `options`. Open the card with `card.open`. */

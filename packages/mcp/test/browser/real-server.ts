@@ -29,6 +29,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createHttpTransportHandler } from "../../src/http-transport.ts";
 import { createStdioFactory } from "../../src/stdio.ts";
 import { buildWorld, keychainFor, login } from "../view-world.ts";
+import { Reopenings } from "./reopening.ts";
 
 const UI = "io.modelcontextprotocol/ui";
 const PAGE_TYPE = "text/html;profile=mcp-app";
@@ -46,6 +47,8 @@ export interface RealServer {
   /** The service behind it: write a session's history here while a card follows it. */
   world: ReturnType<typeof buildWorld>;
   calls: Call[];
+  /** The calls of a page that card-host loaded again (`reopening.ts`): kept out of `calls`. */
+  reopened: Call[];
   /** The names of the tools that the host was last listed. */
   listed: string[];
   close(): Promise<void>;
@@ -137,6 +140,8 @@ function toolsOf(body: string): string[] | undefined {
 async function startModernFront(
   world: ReturnType<typeof buildWorld>,
   calls: Call[],
+  reopened: Call[],
+  reopenings: Reopenings,
   state: { listed: string[] },
   scopes?: string[],
 ): Promise<Server> {
@@ -154,11 +159,16 @@ async function startModernFront(
         } catch {
           rpc = undefined;
         }
+        if (rpc !== undefined && reopenings.expect(rpc as never)) {
+          res.writeHead(200, { ...CORS, "content-type": "application/json" }).end("{}");
+          return;
+        }
         if (rpc?.method === "tools/call" && rpc.params) {
-          calls.push({
+          const args = isRecord(rpc.params.arguments) ? rpc.params.arguments : {};
+          (reopenings.take(String(rpc.params.name), args) ? reopened : calls).push({
             method: rpc.method,
             tool: String(rpc.params.name),
-            args: isRecord(rpc.params.arguments) ? rpc.params.arguments : {},
+            args,
             at: Date.now(),
           });
         }
@@ -197,14 +207,17 @@ export async function startRealServer(
 ): Promise<RealServer> {
   const world = buildWorld(opts.github ? { github: opts.github } : {});
   const calls: Call[] = [];
+  const reopened: Call[] = [];
+  const reopenings = new Reopenings();
   const state = { listed: [] as string[] };
   if (opts.era === "modern") {
-    const front = await startModernFront(world, calls, state, opts.scopes);
+    const front = await startModernFront(world, calls, reopened, reopenings, state, opts.scopes);
     const { port } = front.address() as AddressInfo;
     return {
       url: `http://127.0.0.1:${port}/mcp`,
       world,
       calls,
+      reopened,
       get listed() {
         return state.listed;
       },
@@ -241,12 +254,17 @@ export async function startRealServer(
     req.on("end", async () => {
       try {
         const rpc = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Rpc;
+        if (reopenings.expect(rpc as never)) {
+          res.writeHead(200, { ...CORS, "content-type": "application/json" }).end("{}");
+          return;
+        }
         const sent = Date.now();
         if (rpc.method === "tools/call" && rpc.params) {
-          calls.push({
+          const args = isRecord(rpc.params.arguments) ? rpc.params.arguments : {};
+          (reopenings.take(String(rpc.params.name), args) ? reopened : calls).push({
             method: rpc.method,
             tool: String(rpc.params.name),
-            args: isRecord(rpc.params.arguments) ? rpc.params.arguments : {},
+            args,
             at: sent,
           });
         }
@@ -300,6 +318,7 @@ export async function startRealServer(
     url: `http://127.0.0.1:${port}/mcp`,
     world,
     calls,
+    reopened,
     get listed() {
       return state.listed;
     },
