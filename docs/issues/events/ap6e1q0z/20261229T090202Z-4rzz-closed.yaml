@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0GJ00JPJ2PM8QZNFGA4RZZ
+subject: ap6e1q0z
+type: closed
+at: 2026-12-29T09:02:02Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: nikovirtala@users.noreply.github.com
+reason: "An alarm on CloudLaunchFailed + CloudTurnFailed is in KiroRemoteStack (construct, packages/cdk/src/failure-alarm.ts): at least 2 failures within one hour, missing data not breaching, as docs/pipeline.md 'The failure alarm' states. Its description, which the mail carries, names the deployed kiro-cli version (read from packages/bridge/kiro-cli.version at synth). Nothing rolls back or freezes on it: rollback_triggers stays empty and the docs say why (an outage of Kiro looks the same). A synth test and the smoke check 'failure-alarm' show the alarm, its actions and its topic. The alarm reaches the owner after the pipeline stack is deployed by hand (topic policy), listed in the pull request."
+data:
+  resolution: done
