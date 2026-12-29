@@ -1,0 +1,19 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MB1H6N0VP3CCGSEDHB17A295
+subject: t01wmfmm
+type: scoped
+at: 2026-12-29T18:32:33Z
+actor:
+  kind: human
+  name: Niko Virtala
+  email: niko.virtala@hey.com
+  agent: null
+  on_behalf_of: null
+data:
+  set:
+    - packages/api/src/mcp-seam.ts
+    - packages/mcp/src/extensions.ts
+    - packages/mcp/src/server.ts
+    - packages/mcp/src/tasks/**
