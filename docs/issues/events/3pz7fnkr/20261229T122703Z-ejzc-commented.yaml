@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0W9CMSXCJB3RZC0A49EJZC
+subject: 3pz7fnkr
+type: commented
+at: 2026-12-29T12:27:03Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: 'Correction to my comment above: this is a fault of the card, not a race of the test. The card scrolls by itself 450 ms after a press (follow-place.ts brings the outcome of a press on pull requests into view), and the second click of the two-180 press then lands on another row and unlinks another pull request. That is what "a button that was off wrote" saw, and why it began with 24be794. My reading that a read turned the button on within the 180 ms was wrong. #110 takes that scrolling out. The plain host of #109 sees the same fault: after a press on a long list the card scrolled itself from 459 to 1714 (inline) and 359 to 1285 (full screen), and its test turns red on main and green without the scrolling.'
