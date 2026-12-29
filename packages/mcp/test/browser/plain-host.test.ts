@@ -233,7 +233,7 @@ describe.skipIf(reason !== undefined)("the card in a plain host, against the rea
   }, 90_000);
 
   for (const display of DISPLAYS) {
-    it(`can reach every part inside the frame, which it scrolls, and brings what came of a press into view, ${display}`, async () => {
+    it(`can reach every part inside the frame, which it scrolls, moves nothing under the pointer after a press, and lets the person scroll to what came of it, ${display}`, async () => {
       const w = server.world;
       const id = `reach-${display}`;
       w.session(id, { title: "A long session", status: "idle", repos: ["me/tool"] });
@@ -275,33 +275,59 @@ describe.skipIf(reason !== undefined)("the card in a plain host, against the rea
       await view.locator("#del-keep").click();
       await pw(view.locator("#del-now")).toBeHidden();
 
-      // What came of a press comes into view: a link the server refuses, said at the end of the part.
+      // What came of a press, a link the server refuses, is said at the end of the part, below the
+      // frame's bottom. Nothing moves under the pointer after the press, and the person reaches
+      // the outcome by scrolling the card.
       await view.locator("#pr-field").scrollIntoViewIfNeeded();
       await view.locator("#pr-field").fill("someone/else#3");
-      await pw(view.locator("#pr-link")).toHaveAttribute("aria-disabled", "false", {
-        timeout: 10_000,
-      });
-      // The end of the part, where the outcome is said, is below the frame's bottom at the press.
+      const link = view.locator("#pr-link");
+      await pw(link).toHaveAttribute("aria-disabled", "false", { timeout: 10_000 });
       expect(
         await view
           .locator("#pulls")
           .evaluate((l) => l.getBoundingClientRect().bottom > innerHeight),
       ).toBe(true);
-      await view.locator("#pr-link").click();
+      /** The card's scroll, and whether the button pressed is still what is under its centre. */
+      const underThePointer = () =>
+        link.evaluate((b) => {
+          const r = b.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return {
+            scrollY: Math.round(scrollY),
+            top: Math.round(r.top),
+            same: hit === b || b.contains(hit),
+          };
+        });
+      const before = await underThePointer();
+      expect(before.same).toBe(true);
+      await link.click();
       const place = view.locator("#pr-place");
       await pw(view.locator("#pr-place-words")).toContainText("Not linked someone/else#3", {
         timeout: 10_000,
       });
-      await expect
-        .poll(
-          () =>
-            place.evaluate((p) => {
-              const r = p.getBoundingClientRect();
-              return r.top >= 0 && r.bottom <= innerHeight + 0.5;
-            }),
-          { timeout: 3_000 },
-        )
-        .toBe(true);
+      // Watched for 1.5 seconds after the outcome is drawn.
+      for (let i = 0; i < 15; i++) {
+        expect(await underThePointer()).toEqual(before);
+        await sleep(100);
+      }
+      const inView = () =>
+        place.evaluate((p) => {
+          const r = p.getBoundingClientRect();
+          return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 0.5;
+        });
+      expect(await inView()).toBe(false);
+      // A wheel over the card, as a person scrolls it.
+      const box = await card.page.locator("iframe").first().boundingBox();
+      await card.page.mouse.move(
+        (box?.x ?? 0) + (box?.width ?? 0) / 2,
+        (box?.y ?? 0) + (box?.height ?? 0) / 2,
+      );
+      for (let i = 0; i < 60 && !(await inView()); i++) {
+        await card.page.mouse.wheel(0, 120);
+        await sleep(50);
+      }
+      expect(await inView()).toBe(true);
+      await pw(view.locator("#pr-place-words")).toContainText("Not linked someone/else#3");
     }, 90_000);
   }
 });
