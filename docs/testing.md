@@ -27,7 +27,7 @@ Three places run tests, and they run different sets.
 
 - Job `lint, build and verify`: `pnpm lint`, `pnpm build`, and `adr verify` and `issues verify` with the full history, against the base branch on a pull request.
 - Job `tests`: every package, and the unit project of mcp.
-- Jobs `browser tests (n/4)`: the browser project of mcp in basic-host and Chromium. The files share ports and run one after another on a runner, so they are spread over four. Add a runner when the slowest job passes 8 minutes. A new button of the card needs a row in `TABLE` of `packages/mcp/test/browser/every-button.test.ts` and a state of that test that shows it.
+- Jobs `browser tests (n/4)`: the browser project of mcp with Chromium, most files in basic-host and those that import `test/browser/card-host.ts` in the MCP Inspector. The files share ports and run one after another on a runner, so they are spread over four. Add a runner when the slowest job passes 8 minutes. A new button of the card needs a row in `TABLE` of `packages/mcp/test/browser/every-button.test.ts` and a state of that test that shows it.
 - Job `emulator suites`: the packages in its `EMULATOR_PACKAGES` (core, bridge, api and github) with `KIRO_REMOTE_EMULATOR_TEST=1`, against a started [AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-linux.html), which needs no account and no credentials. A name in that list that matches no package fails the job, and `packages/core/test/emulator-packages.test.ts` fails when a package outside the list has a file that asks for the emulator (`emulatorEnabled()` or `KIRO_REMOTE_EMULATOR_TEST`).
 - Job `what changed`: whether something that goes into the bridge image changed (`scripts/image-changed.sh`: the Dockerfile's `COPY` sources, the version file `packages/bridge/kiro-cli.version` among them, and the engine smoke's own files, but not test files). It says yes on every push to `main`.
 - Job `engine check (kiro-cli, linux/arm64)`: only when `what changed` said yes. On a GitHub-hosted arm runner it runs `scripts/engine-smoke.sh`: [builds the bridge image and starts the engine in it](#building-the-bridge-image-and-the-engine-smoke). It installs kiro-cli from Kiro's servers, which is why a pull request that does not touch the image does not run it.
@@ -58,7 +58,8 @@ has no `ci` run, so it shows `ci` as expected and cannot be merged until its nex
 
 `KIRO_REMOTE_REQUIRE_SUITES` is the one switch. It holds the kinds of suite that must run, `browser`,
 `emulator` or both, separated by a comma. It is read where the suites decide to skip:
-`whyNotHere()` in `packages/mcp/test/browser/basic-host.ts` (basic-host, Chromium, free ports) and
+`whyNotHere()` in `packages/mcp/test/browser/basic-host.ts` (basic-host, Chromium, free ports) and in
+`packages/mcp/test/browser/card-host.ts` (the Inspector, Chromium), and
 `emulatorEnabled()` (`KIRO_REMOTE_EMULATOR_TEST=1`), both from `packages/core/src/testing/suites.ts`.
 Where a kind is required and cannot run, the test file throws as it loads, and the job is red. With
 the emulator required and running, a missing emulator fails the first call a test makes to it.
@@ -422,8 +423,8 @@ The tests create and delete their own table and refuse to run unless
 ## The MCP servers against the Inspector (offline)
 
 `packages/mcp/test/inspector.test.ts` runs the MCP Inspector CLI
-(`@modelcontextprotocol/inspector@2.16.0`, fetched with `npx`, so it needs the
-npm registry) against the real servers on this machine: the stdio server
+(`@modelcontextprotocol/inspector@2.21.0`, the dev dependency of mcp that
+`pnpm install` brings) against the real servers on this machine: the stdio server
 (`test/fixtures/stdio-server.ts`) and the `/mcp` handler served on a local port
 (`test/local-http.ts`, the API's seam over `node:http`), each in `--protocol-era
 legacy` and `modern`. Per case it runs `skills/list --verify` (SEP-2640
@@ -435,7 +436,7 @@ To serve `/mcp` locally and point any client at it:
 
 ```bash
 mise exec -- node packages/mcp/test/local-http.ts   # prints http://127.0.0.1:<port>/mcp
-npx @modelcontextprotocol/inspector@2.16.0 --cli <that url> --transport http \
+pnpm --filter @nikovirtala/kiro-remote-mcp exec mcp-inspector --cli <that url> --transport http \
   --protocol-era modern --method skills/list --verify
 ```
 
@@ -643,7 +644,7 @@ the exit code non-zero.
 
 - A deployed stack.
 - Node 26 with `npx` and network access. The first run downloads
-  `@modelcontextprotocol/inspector@2.16.0`.
+  `@modelcontextprotocol/inspector@2.21.0`.
 - A desktop browser for the sign-ins.
 - Port 6276 free on `127.0.0.1`. It is the Inspector CLI's fixed OAuth
   callback.
@@ -907,7 +908,7 @@ The view (the two tools of [`docs/mcp.md`](mcp.md#the-session-view-two-more-tool
 
 `delete.test.ts` is the delete of a session in basic-host against the fixture server: the last line of the page, what the box says with and without a running turn, a waiting prompt, a wait and a link, Keep it, Delete now below the line, a change of what would be lost closing the box, a lost answer settled by the next read and one not confirmed with Try again, a refusal, `session_deleting` said as that for a follow-up and a pull request, a second card and one opened again, a server without `deleting`, a failed session, nothing above the line moving at 900 pixels, at 390 and at 390 with text at 200%, and, with touch at 320, 390 and 900, no delete for a tap that is not aimed at Delete now (the page that jumps when a stopped card is touched, a double tap on Dismiss, a read that settles an unlink with a finger down or a tap just after) and one for an aimed tap and for Enter held down. An opened box reads first: a wait and a turn made elsewhere are named, an answer that takes 3 seconds leaves Reading with Keep it alone, and failing reads offer no Delete now. A session deleted elsewhere shows no click of the delete, and the note for the model names the delete. With `KIRO_REMOTE_SCREENSHOTS` it takes five states at 390 and 900 pixels in both colour schemes.
 
-The browser tests (`session-page.test.ts`, `discuss-note.test.ts`, `every-button.test.ts`, `follow-up.test.ts`, `pull-requests.test.ts`, `delete.test.ts` and `session-view.test.ts`) share basic-host's ports,
+The browser tests in basic-host (`session-page.test.ts`, `every-button.test.ts`, `follow-up.test.ts`, `pull-requests.test.ts`, `delete.test.ts` and `session-view.test.ts`) share basic-host's ports,
 so vitest runs the files of `test/browser` one after the other. They are run as above:
 
 ```bash

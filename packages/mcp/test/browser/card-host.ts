@@ -207,6 +207,11 @@ function standBetween(setup: {
         for (const name of setup.lacks) {
           delete caps[name];
         }
+        // What the card was told, for `card.declared()`, under a key that the card never reads.
+        Object.defineProperty(window, Symbol.for("kiro-card-host.declared"), {
+          value: JSON.parse(JSON.stringify(caps)),
+          configurable: true,
+        });
       },
       true,
     );
@@ -302,9 +307,34 @@ export class Card {
 
   /** Every request and notification that the host received from the card, in order. */
   async received(): Promise<Rpc[]> {
-    return this.page.evaluate(
-      () => (window as never as { __cardHost?: { received: Rpc[] } }).__cardHost?.received ?? [],
+    const received = await this.page.evaluate(
+      () => (window as never as { __cardHost?: { received: Rpc[] } }).__cardHost?.received,
     );
+    if (received === undefined) {
+      // A host that was not listening received nothing, and "nothing was sent" would then pass.
+      throw new Error("the host's page has no record of what it received: the script is not there");
+    }
+    return received;
+  }
+
+  /**
+   * The capabilities that the host declared to the card in its answer to `ui/initialize`, as the
+   * card received them. It throws before that answer has come, so that a test of a host without a
+   * capability shows that the host was asked.
+   */
+  async declared(): Promise<Record<string, unknown>> {
+    const declared = await this.view
+      .locator("html")
+      .evaluate(
+        () =>
+          (window as never as Record<symbol, Record<string, unknown> | undefined>)[
+            Symbol.for("kiro-card-host.declared")
+          ],
+      );
+    if (declared === undefined) {
+      throw new Error("the card has not been answered its ui/initialize");
+    }
+    return declared;
   }
   /** The `ui/message` requests that the host received, as they arrived. */
   async messages(): Promise<HostMessage[]> {
@@ -450,7 +480,13 @@ export async function startCardHost(serverUrl: string, era: Era = "modern"): Pro
     }
     await new Promise((r) => setTimeout(r, 100));
   }
-  const browser = await chromium.launch();
+  let browser: Browser;
+  try {
+    browser = await chromium.launch();
+  } catch (err) {
+    await stopInspector();
+    throw err;
+  }
   return new CardHost(base, token, serverUrl, era, browser, async () => {
     await browser.close().catch(() => undefined);
     await stopInspector();

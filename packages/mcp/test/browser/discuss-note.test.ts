@@ -73,6 +73,8 @@ const refuse = (page: Page, requests: Array<"message" | "updateModelContext">) =
 /** What the host was handed, as it received it. */
 const messagesOf = (page: Page): Promise<HostMessage[]> => cardOf(page).messages();
 const contextsOf = (page: Page): Promise<HostContext[]> => cardOf(page).contexts();
+/** What the host declared to the card when it answered `ui/initialize`. */
+const declaredTo = (page: Page): Promise<Record<string, unknown>> => cardOf(page).declared();
 const messageTexts = async (page: Page) =>
   (await messagesOf(page)).map((m) => m.content.map((c) => c.text).join(""));
 const noteTexts = async (page: Page) =>
@@ -422,6 +424,11 @@ describe.skipIf(reason !== undefined)("Discuss in chat in the host", () => {
     const [S, T] = [id(8), id(9)];
     session(S, T);
     const { page, context, view } = await card(S, { lacks: ["message"] });
+    // The host was asked, and answered without `message` and with the rest.
+    const declared = await declaredTo(page);
+    expect(declared).not.toHaveProperty("message");
+    expect(declared).toHaveProperty("updateModelContext");
+    expect(declared).toHaveProperty("openLinks");
     await pw(view.locator(".turn .text")).toBeVisible();
     await sleep(3_500);
     await pw(view.locator(".discuss")).toHaveCount(0);
@@ -611,6 +618,11 @@ describe.skipIf(reason !== undefined)("the note for the model in the host", () =
   it("is not sent to a host that does not take it, and the actions stand", async () => {
     const S = id(53);
     const { page, context, view } = await openSession(S, { lacks: ["updateModelContext"] });
+    // The host was asked, and answered without `updateModelContext` and with the rest.
+    const declared = await declaredTo(page);
+    expect(declared).not.toHaveProperty("updateModelContext");
+    expect(declared).toHaveProperty("message");
+    expect(declared).toHaveProperty("openLinks");
     await pr(view, "link", "me/tool#401");
     await pw(view.locator("#pulls .pull:not(.gone)")).toHaveCount(1, { timeout: 10_000 });
     await send(view, "a follow-up");
