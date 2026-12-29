@@ -57,9 +57,10 @@ export interface ListedFixture {
   updatedAt: string;
 }
 
+/** The server's words for a session that is not the caller's or is gone: core's `SessionNotFoundError`. */
 export class NotFound extends Error {
-  constructor() {
-    super("Session not found");
+  constructor(id: string) {
+    super(`session not found: ${id}`);
   }
 }
 
@@ -237,7 +238,7 @@ export class World {
   send(id: string, prompt: string, key: string): { turn: { id: string; status: string } } {
     const s = this.sessions.get(id);
     if (!s || s.stranger || s.status === "deleted") {
-      throw new NotFound();
+      throw new NotFound(id);
     }
     const before = this.answers.get(`${id}:${key}`);
     if (before) {
@@ -465,7 +466,7 @@ export class World {
   record(id: string): object {
     const s = this.sessions.get(id);
     if (!s || s.stranger || s.status === "deleted") {
-      throw new NotFound();
+      throw new NotFound(id);
     }
     const lag = this.lagging.get(id);
     if (lag) {
@@ -495,7 +496,7 @@ export class World {
   show(id: string): object {
     const s = this.sessions.get(id);
     if (!s || s.stranger) {
-      throw new NotFound();
+      throw new NotFound(id);
     }
     if (s.status === "deleted") {
       return { session: { id: s.id, title: s.showTitle ?? s.title, status: "deleted" } };
@@ -520,7 +521,7 @@ export class World {
   activity(id: string, after: number | undefined, asked: string[] = []): ViewActivity {
     const s = this.sessions.get(id);
     if (!s || s.stranger) {
-      throw new NotFound();
+      throw new NotFound(id);
     }
     const last = s.events.at(-1)?.seq ?? 0;
     if (s.status === "deleted") {
