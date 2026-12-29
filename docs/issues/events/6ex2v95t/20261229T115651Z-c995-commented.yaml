@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0TJ3BVTEDMG098HQJZC995
+subject: 6ex2v95t
+type: commented
+at: 2026-12-29T11:56:51Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "Counted on 2026-12-28, after the delete plan was finished: 45 pull requests were merged from #55 to #99, and 29 of them changed program code. Together they added about 17,900 lines of code, 47,200 lines of tests and 10,500 lines of plans, issues and decisions. Decided from it: (1) all tests run in GitHub on every pull request, and prompts expect passing checks: done with #101. (2) A plan lives in one place, and a board only shows it: designed in ark as a kind of its own (docs/design/plan-kind.md there), to be built after the single package. (3) A skill for safe buttons isn't needed: agents without it passed every point, so one shared browser test took its place (#102). (4) Agents don't merge reviewed pull requests yet: not before reviews are records in ark. Still to do for this issue: the waiting times and the review rounds, before the events of the first sessions are deleted around 2027-01-20."

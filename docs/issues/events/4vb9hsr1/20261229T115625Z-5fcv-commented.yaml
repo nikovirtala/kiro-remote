@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0TH9K3TCAQNB1VM5J85FCV
+subject: 4vb9hsr1
+type: commented
+at: 2026-12-29T11:56:25Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "Moved from under Phase 2 (zzva1hq9) to relates-to: it is a follow-up found in task 2.2 (9zya5q1n), and not a task of the plan, so it does not hold the phase open or count among its tasks. The phase is where it was found."
