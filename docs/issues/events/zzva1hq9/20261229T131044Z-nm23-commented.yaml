@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0YSC2K4EF4WP2TK2S2NM23
+subject: zzva1hq9
+type: commented
+at: 2026-12-29T13:10:44Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "A correction to the close. It named every-button.test.ts (one press is one call) among the evidence. At that time the test stepped over a fault of the card that was live since #106: after an accepted Unlink the card scrolled the page, and the next click could unlink another pull request. PR #110 first took the failed run on main for a race in the test, which was wrong; a fresh reviewer found the fault. It is issue 02kj9e24, repaired in #110, where the test now sees it. The phase stays closed: the fault is an issue of its own."
