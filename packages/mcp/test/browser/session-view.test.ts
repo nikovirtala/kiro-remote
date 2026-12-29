@@ -1,12 +1,11 @@
 /**
- * The whole view in basic-host, the reference host of ext-apps, against the real server: the
- * factory of `kiro-remote mcp`, with its 21 tools and its page, over the real core service on
- * memory (real-server.ts). Only the store is a fake. The host lists the tools,
- * `kiro_show_sessions` opens the page it names, and the page follows the session through
- * `kiro_view_activity`. basic-host speaks the 2025 protocol, so it is served the stdio server's
- * factory and not `/mcp`, which cannot see that such a host declared MCP Apps (real-server.ts).
+ * The whole view in the plain host (the MCP Inspector as it is published, card-host.ts with
+ * `plain: true`) against the real server: the `/mcp` handler as the API serves it, with its 21
+ * tools and its page, over the real core service on memory (real-server.ts). Only the store is a
+ * fake. The host lists the tools, `kiro_show_sessions` opens the page it names, and the page
+ * follows the session through `kiro_view_activity`, in the 2026-07-28 protocol.
  *
- * It runs when basic-host is built and Playwright has a Chromium, and is skipped, with the
+ * It runs when the Inspector is installed and Playwright has a Chromium, and is skipped, with the
  * reason, when not (docs/testing.md). With KIRO_REMOTE_SCREENSHOTS=<folder> it also writes a
  * screenshot of the card. Real time: the page reads every 3 seconds while a turn runs.
  */
@@ -14,33 +13,33 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect as pw } from "@playwright/test";
-import { type Browser, type BrowserContext, chromium } from "playwright";
+import type { BrowserContext } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { chunk, toolCall, toolUpdate } from "../view-world.ts";
-import { open, type RunningHost, settled, startBasicHost, whyNotHere } from "./basic-host.ts";
+import { type Card, type CardHost, startCardHost, whyNotHere } from "./card-host.ts";
 import { type RealServer, startRealServer } from "./real-server.ts";
 
-const reason = await whyNotHere();
+const reason = whyNotHere();
 if (reason) {
   console.warn(`The browser test of the whole view is skipped: ${reason}`);
 }
 const SHOTS = process.env.KIRO_REMOTE_SCREENSHOTS;
 
 let server: RealServer;
-let host: RunningHost;
-let browser: Browser;
+let host: CardHost;
 const opened: BrowserContext[] = [];
 
+/** A card in the plain host (the Inspector as it is published), for a session or the list. */
 async function newPage() {
-  const context = await browser.newContext({ viewport: { width: 1100, height: 800 } });
-  opened.push(context);
-  return { page: await context.newPage(), context };
+  const card: Card = await host.newCard({ plain: true });
+  opened.push(card.context);
+  return { card, page: card.page, context: card.context };
 }
 
 const reads = (id: string, tool = "kiro_view_activity") =>
   server.calls.filter((c) => c.tool === tool && c.args?.sessionId === id);
 
-describe.skipIf(reason !== undefined)("the view in basic-host, against the real server", () => {
+describe.skipIf(reason !== undefined)("the view in the plain host, against the real server", () => {
   beforeAll(async () => {
     // The login may read and write: a follow-up needs `sessions:write` (a login that may only read is refused, below).
     // The deployment has the GitHub feature and deletes a session after its post-merge turn, so
@@ -48,9 +47,9 @@ describe.skipIf(reason !== undefined)("the view in basic-host, against the real 
     server = await startRealServer({
       scopes: ["sessions:read", "sessions:write"],
       github: { autoClose: "after_turn" },
+      era: "modern",
     });
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url, "modern");
   }, 60_000);
 
   afterEach(async () => {
@@ -58,15 +57,15 @@ describe.skipIf(reason !== undefined)("the view in basic-host, against the real 
   });
 
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
 
-  it("lists the 21 tools to a host that declares MCP Apps", async () => {
-    const { page, context } = await newPage();
-    await page.goto(host.url);
-    await pw(page.locator("select").last()).toContainText("kiro_show_sessions");
+  it("lists the 21 tools to a host that opens the card", async () => {
+    server.world.session("tools", { title: "Tools", status: "idle" });
+    const { card, context } = await newPage();
+    const view = await card.open({ sessionId: "tools" });
+    await pw(view.locator("#title")).toHaveText("Tools", { timeout: 15_000 });
     expect(server.listed).toHaveLength(21);
     expect(server.listed.slice(19)).toEqual(["kiro_show_sessions", "kiro_view_activity"]);
     await context.close();
@@ -82,8 +81,8 @@ describe.skipIf(reason !== undefined)("the view in basic-host, against the real 
     await w.event("run", toolUpdate("T1", "a", "completed"));
     await w.event("run", toolCall("T1", "b", "Run Command", "npm test -- --run parser"));
 
-    const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "run" });
+    const { card, page, context } = await newPage();
+    const view = await card.open({ sessionId: "run" });
     await expect
       .poll(() => view.locator("#title").textContent(), { timeout: 15_000 })
       .toBe("Fix the parser");
@@ -137,11 +136,13 @@ describe.skipIf(reason !== undefined)("the view in basic-host, against the real 
   it("shows a session that is not found, for another login's and for a missing one, and reads no more", async () => {
     server.world.session("theirs", { createdBy: "user-2", title: "Not yours" });
     for (const id of ["theirs", "nobody"]) {
-      const { page, context } = await newPage();
-      const view = await open(page, host.url, { sessionId: id });
+      const { card, page, context } = await newPage();
+      const view = await card.open({ sessionId: id });
       await pw(view.locator("#title")).toHaveText("Session not found", { timeout: 15_000 });
       await pw(view.locator("#notice")).toContainText("cannot be found");
+      // Neither the host's page nor the card's own holds the other login's title.
       expect(await page.content()).not.toContain("Not yours");
+      expect(await view.locator("html").innerHTML()).not.toContain("Not yours");
       if (SHOTS && id === "theirs") {
         await page.screenshot({ path: join(SHOTS, "view-not-found.png") });
       }
@@ -160,8 +161,8 @@ describe.skipIf(reason !== undefined)("the view in basic-host, against the real 
     w.session("l-gone", { title: "Already deleted", status: "deleted" });
     w.session("l-other", { createdBy: "user-2", title: "Somebody else's" });
 
-    const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const { card, page, context } = await newPage();
+    const view = await card.open({});
     await pw(view.locator("#title")).toHaveText("Kiro sessions", { timeout: 15_000 });
     const open1 = view.getByRole("button", { name: /^Open session Follow the build\. Running/ });
     await pw(open1).toHaveCount(1);
@@ -189,12 +190,12 @@ describe.skipIf(reason !== undefined)("the view in basic-host, against the real 
     const w = server.world;
     w.session("fu-real", { title: "Answer here", status: "running", activeTurnId: "T1" });
     await w.turn("fu-real", "T1", "running", { prompt: "Fix the parser" });
-    const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "fu-real" });
+    const { card, context } = await newPage();
+    const view = await card.open({ sessionId: "fu-real" });
     await pw(view.locator("#compose-send")).toHaveText("Send after the running turn", {
       timeout: 15_000,
     });
-    await settled(page, view);
+    await card.settled();
     const text = `   He said "stop" and 'go' \u{1F600}  \n<b>second</b> line   `;
     await view.locator("#compose-text").fill(text);
     await view.locator("#compose-send").click();
@@ -218,10 +219,10 @@ describe.skipIf(reason !== undefined)("the view in basic-host, against the real 
     const w = server.world;
     w.session("fu-gone", { title: "Gone soon", status: "running", activeTurnId: "T1" });
     await w.turn("fu-gone", "T1", "running", { prompt: "Work" });
-    const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "fu-gone" });
+    const { card, context } = await newPage();
+    const view = await card.open({ sessionId: "fu-gone" });
     await pw(view.locator("#compose")).toBeVisible({ timeout: 15_000 });
-    await settled(page, view);
+    await card.settled();
     await view.locator("#compose-text").fill("one more thing");
     await view.locator("#compose-send").click();
     await pw(view.locator(".follow .fu-words")).toContainText("Sent.", { timeout: 10_000 });
@@ -236,10 +237,10 @@ describe.skipIf(reason !== undefined)("the view in basic-host, against the real 
   it("links, unlinks, waits for and stops waiting for a pull request on the real server, which the record then shows", async () => {
     const w = server.world;
     w.session("pr-real", { title: "Pull requests", status: "idle", repos: ["me/tool"] });
-    const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "pr-real" });
+    const { card, context } = await newPage();
+    const view = await card.open({ sessionId: "pr-real" });
     await pw(view.locator("#pr-panel")).toBeVisible({ timeout: 15_000 });
-    await settled(page, view);
+    await card.settled();
     // The rows that the record has now: a row that leaves it stays, in grey, with no button.
     const items = view.locator("#pulls .pull:not(.gone)");
     await view.locator("#pr-summary").click();
@@ -342,9 +343,12 @@ describe.skipIf(reason !== undefined)(
   "the view against the real server, for a login that may only read",
   () => {
     beforeAll(async () => {
-      server = await startRealServer({ scopes: ["sessions:read"], github: { autoClose: "off" } });
-      host = await startBasicHost(server.url);
-      browser = await chromium.launch();
+      server = await startRealServer({
+        scopes: ["sessions:read"],
+        github: { autoClose: "off" },
+        era: "modern",
+      });
+      host = await startCardHost(server.url, "modern");
     }, 60_000);
 
     afterEach(async () => {
@@ -352,17 +356,16 @@ describe.skipIf(reason !== undefined)(
     });
 
     afterAll(async () => {
-      await browser?.close();
       await host?.stop();
       await server?.close();
     });
 
     it("says that the login does not have the right to link, and the record is as it was", async () => {
       server.world.session("pr-ro", { title: "Read only", status: "idle", repos: ["me/tool"] });
-      const { page, context } = await newPage();
-      const view = await open(page, host.url, { sessionId: "pr-ro" });
+      const { card, context } = await newPage();
+      const view = await card.open({ sessionId: "pr-ro" });
       await pw(view.locator("#pr-panel")).toBeVisible({ timeout: 15_000 });
-      await settled(page, view);
+      await card.settled();
       await view.locator("#pr-summary").click();
       await view.locator("#pr-field").fill("me/tool#7");
       await view.locator("#pr-link").click();
@@ -379,12 +382,12 @@ describe.skipIf(reason !== undefined)(
       const w = server.world;
       w.session("fu-ro", { title: "Read only", status: "running", activeTurnId: "T1" });
       await w.turn("fu-ro", "T1", "running", { prompt: "Fix the parser" });
-      const { page, context } = await newPage();
-      const view = await open(page, host.url, { sessionId: "fu-ro" });
+      const { card, context } = await newPage();
+      const view = await card.open({ sessionId: "fu-ro" });
       await pw(view.locator("#compose-send")).toHaveText("Send after the running turn", {
         timeout: 15_000,
       });
-      await settled(page, view);
+      await card.settled();
       await view.locator("#compose-text").fill("also update the changelog");
       await view.locator("#compose-send").click();
       // The server refuses with insufficient_scope, and the card says it in its own words.
