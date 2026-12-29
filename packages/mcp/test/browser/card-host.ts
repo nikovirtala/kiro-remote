@@ -76,6 +76,8 @@ export interface CardOptions {
   width?: number;
   height?: number;
   dark?: boolean;
+  /** The person asks the system for less motion (`prefers-reduced-motion: reduce`). */
+  reduced?: boolean;
   touch?: boolean;
   /** Requests the host does not declare. */
   lacks?: HostRequest[];
@@ -524,6 +526,7 @@ export class CardHost {
           ? { width: 1100, height: 800 }
           : { width: 1600, height: Math.max(1000, (options.height ?? 0) + 300) },
       colorScheme: options.dark ? "dark" : "light",
+      reducedMotion: options.reduced ? "reduce" : "no-preference",
       hasTouch: options.touch === true,
     });
     if (!options.plain) {
