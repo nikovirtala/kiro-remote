@@ -1,6 +1,6 @@
 /**
- * Pull requests on the card in basic-host, the reference host of ext-apps, against the fixture
- * server (task 2.4): a closed panel below the footer, the field and its two buttons, the rows with
+ * Pull requests on the card in the plain host (card-host.ts: the web client of the MCP Inspector as
+ * it is published, full screen), against the fixture server (task 2.4): a closed panel below the footer, the field and its two buttons, the rows with
  * a way to unlink and to stop, and what becomes of each of the four clicks: accepted by the call's
  * answer, accepted by a read, refused, and not confirmed with Try again and Discard. One click on
  * pull requests at a time, said in one place at the end of the part. Then what the reviews of #94
@@ -9,49 +9,57 @@
  * goes where Enter changes nothing, one line says when nothing wakes the session, and a session
  * being deleted offers no Try again.
  *
- * It runs when basic-host is built and Playwright has a Chromium, and is skipped, with the reason,
- * when not (docs/testing.md). With KIRO_REMOTE_SCREENSHOTS=<folder> it also writes the screenshots
+ * A test asks for the script that stands between the card and the host only when it is about a
+ * frame of a given width (390 pixels, with long names and with text at 200%, and the page-scroll
+ * tests on a phone). Every other test runs in the plain host.
+ *
+ * It runs when the Inspector is installed and Playwright has a Chromium, and is skipped, with the
+ * reason, when not (docs/testing.md). With KIRO_REMOTE_SCREENSHOTS=<folder> it also writes the screenshots
  * of the pull request. Real time: the page reads every 3 seconds while a call is out.
  */
 
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect as pw } from "@playwright/test";
-import {
-  type Browser,
-  type BrowserContext,
-  chromium,
-  type FrameLocator,
-  type Page,
-} from "playwright";
+import type { BrowserContext, FrameLocator, Locator, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { open, type RunningHost, settled, startBasicHost, whyNotHere } from "./basic-host.ts";
+import { type Card, type CardHost, startCardHost, whyNotHere } from "./card-host.ts";
 import { type FixtureServer, startFixtureServer } from "./fixture-server.ts";
 
-const reason = await whyNotHere();
+const reason = whyNotHere();
 if (reason) {
   console.warn(`The browser test of the pull requests is skipped: ${reason}`);
 }
 const SHOTS = process.env.KIRO_REMOTE_SCREENSHOTS;
 
 let server: FixtureServer;
-let host: RunningHost;
-let browser: Browser;
+let host: CardHost;
 const opened: BrowserContext[] = [];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The card that a page belongs to, so that a helper can take the page the test already holds. */
+const cards = new WeakMap<Page, Card>();
+const cardOf = (page: Page): Card => cards.get(page) as Card;
+
+/**
+ * A card in the plain host (the Inspector as it is published, full screen), or, for a test that is
+ * about a frame of a given width, in the host with the script that gives it that width.
+ */
 async function newPage(
   opts: { width?: number; height?: number; dark?: boolean; touch?: boolean } = {},
 ): Promise<{ page: Page; context: BrowserContext }> {
-  const context = await browser.newContext({
-    viewport: { width: opts.width ?? 1100, height: opts.height ?? 800 },
-    colorScheme: opts.dark ? "dark" : "light",
-    hasTouch: opts.touch === true,
-  });
-  opened.push(context);
-  return { page: await context.newPage(), context };
+  const sized = opts.width !== undefined || opts.height !== undefined;
+  // A finger is the pointer: `(pointer: coarse)`, where Return adds a line.
+  const made = await host.newCard(sized ? opts : { plain: true, ...opts });
+  opened.push(made.context);
+  cards.set(made.page, made);
+  return { page: made.page, context: made.context };
 }
+
+const open = (page: Page, args: Record<string, unknown>): Promise<FrameLocator> =>
+  cardOf(page).open(args);
+const settled = (page: Page): Promise<void> => cardOf(page).settled();
 
 type Action = "link" | "unlink" | "wait" | "stop";
 const TOOL: Record<Action, string> = {
@@ -97,9 +105,9 @@ function sessionFor(id: string, action: Action) {
 /** Open the card on a session and wait for the closed panel. */
 async function card(id: string, opts: Parameters<typeof newPage>[0] = {}) {
   const { page, context } = await newPage(opts);
-  const view = await open(page, host.url, { sessionId: id });
+  const view = await open(page, { sessionId: id });
   await pw(view.locator("#pr-panel")).toBeVisible({ timeout: 15_000 });
-  await settled(page, view);
+  await settled(page);
   return { page, context, view };
 }
 
@@ -127,9 +135,9 @@ async function trigger(view: FrameLocator, action: Action, text = URL7) {
   if (action === "link" || action === "wait") {
     await openPanel(view);
     await field(view).fill(text);
-    // The panel that opened makes the card taller, and basic-host grows its frame after it: a click
-    // measured before the frame has grown lands where the button was, and presses nothing.
-    await settled(view.owner().page(), view);
+    // The panel that opened makes the card taller: a click measured before the card has held
+    // still lands where the button was, and presses nothing.
+    await settled(view.owner().page());
     await view.locator(action === "link" ? "#pr-link" : "#pr-wait").click();
   } else {
     await view.locator(`#pulls button[data-act="${action}"]`).click();
@@ -261,11 +269,10 @@ const movers = (traces: Array<Record<string, number[]>>) => {
   return [...seen].filter(([, at]) => at.size > 1).map(([name, at]) => [name, [...at]]);
 };
 
-describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
+describe.skipIf(reason !== undefined)("the pull requests in the plain host", () => {
   beforeAll(async () => {
     server = await startFixtureServer();
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url, "modern");
   }, 60_000);
 
   afterEach(async () => {
@@ -285,7 +292,6 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
   });
 
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
@@ -696,7 +702,8 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
   }, 90_000);
 
   for (const where of [
-    { name: "at 900 pixels", opts: { width: 900, height: 900 }, big: false },
+    // 900 pixels is only a desktop width: the plain host's full screen is one.
+    { name: "at 900 pixels", opts: {}, big: false },
     {
       name: "at 390 pixels with long names",
       opts: { width: 390, height: 844, touch: true },
@@ -730,9 +737,9 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
         });
       }
       await openPanel(view);
-      // The larger text and the panel make the card taller, and basic-host grows its frame after
-      // it: a click before that lands where the button was.
-      await settled(view.owner().page(), view);
+      // The larger text and the panel make the card taller: a click before it has held still lands
+      // where the button was.
+      await settled(view.owner().page());
       const trace = partSampler(view);
       // A refusal of two lines, then the unlink; no answer, then Try again.
       server.refuseNext("kiro_unlink_pull_request", "repos not permitted: x");
@@ -773,12 +780,12 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     }, 120_000);
   }
 
-  /** Where the place is in the host's window, and whether all of it can be seen there. */
-  const placeInView = async (page: Page, view: FrameLocator) => {
-    const box = await place(view).boundingBox();
-    const height = page.viewportSize()?.height ?? 0;
-    return box !== null && box.y >= 0 && box.y + box.height <= height;
-  };
+  /** Whether all of the place can be seen in the card's frame, as the frame is. */
+  const placeInView = (view: FrameLocator) =>
+    place(view).evaluate((p) => {
+      const r = p.getBoundingClientRect();
+      return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 0.5;
+    });
 
   /** A phone-sized card on a session with 14 links, so that the place is below the screen's edge. */
   async function longList(id: string) {
@@ -793,7 +800,16 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     await pw(items(opened.view)).toHaveCount(14, { timeout: 10_000 });
     return opened;
   }
-  const hostScroll = (page: Page) => page.evaluate(() => Math.round(scrollY));
+  /**
+   * Where the page that holds the host is scrolled, where the card's own document is, and where a
+   * button of the card is on the page. The host's frame is fixed, so what the card could move by
+   * itself is its own scroll, and the page's stays where it is.
+   */
+  const scrolled = async (page: Page, view: FrameLocator, button: Locator) => ({
+    page: await page.evaluate(() => Math.round(scrollY)),
+    card: await view.locator("body").evaluate(() => Math.round(scrollY)),
+    button: Math.round((await button.boundingBox())?.y ?? Number.NaN),
+  });
 
   it("never scrolls the page after a press, also when what came of it is below the screen's edge (SV-61)", async () => {
     const id = "farplace";
@@ -803,22 +819,20 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     const button = row(view, "me/tool#1").locator("button");
     await button.scrollIntoViewIfNeeded();
     await sleep(300);
-    const before = await hostScroll(page);
-    const at = await button.boundingBox();
+    const before = await scrolled(page, view, button);
     await button.tap();
     await pw(words(view)).toContainText("Not unlinked me/tool#1", { timeout: 8_000 });
     // The 2 seconds in which a second press may come: nothing moves under the finger.
     await sleep(2_000);
-    expect(await hostScroll(page)).toBe(before);
-    expect((await button.boundingBox())?.y).toBe(at?.y);
+    expect(await scrolled(page, view, button)).toEqual(before);
     // The cost, known: the place is below the edge (issue of its own).
-    expect(await placeInView(page, view)).toBe(false);
+    expect(await placeInView(view)).toBe(false);
     await context.close();
   }, 60_000);
 
   /**
    * A press whose answer, a refusal, comes `ms` later, then what the person does while it is out.
-   * When the answer has come, the page must be where the person left it.
+   * When the answer has come, the card must be where the person left it.
    */
   async function pressThen(
     id: string,
@@ -828,29 +842,36 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     const { page, context, view } = await longList(id);
     server.delayNext("kiro_unlink_pull_request", ms, (a) => a.sessionId === id);
     server.refuseNext("kiro_unlink_pull_request", "forbidden", id);
-    await row(view, "me/tool#1").locator("button").tap();
+    const button = row(view, "me/tool#1").locator("button");
+    await button.tap();
     await pw(words(view)).toContainText("Unlinking me/tool#1", { timeout: 2_000 });
     // The press is over.
     await sleep(800);
     await meanwhile(page, view);
     await sleep(300);
-    const before = await hostScroll(page);
+    const before = await scrolled(page, view, button);
     await pw(words(view)).toContainText("Not unlinked me/tool#1", { timeout: ms + 8_000 });
     await sleep(1_000);
-    expect(await hostScroll(page)).toBe(before);
+    expect(await scrolled(page, view, button)).toEqual(before);
     await context.close();
   }
 
   it("does not move the page for the answer after a script or the scrollbar has scrolled it (bwxxm5dg)", async () => {
-    await pressThen("scrolledby", 3_000, async (page) => {
+    await pressThen("scrolledby", 3_000, async (page, view) => {
       await page.evaluate(() => scrollTo(0, 0));
+      // The scrollbar of the card's own frame.
+      await view.locator("body").evaluate(() => scrollTo(0, 0));
     });
   }, 60_000);
 
   it("does not move the page for the answer after a wheel has scrolled it (bwxxm5dg)", async () => {
-    await pressThen("wheeled", 3_000, async (page, view) => {
-      const box = await row(view, "me/tool#1").boundingBox();
-      await page.mouse.move((box?.x ?? 0) + 5, Math.max(5, box?.y ?? 0));
+    await pressThen("wheeled", 3_000, async (page) => {
+      // A wheel over the card, as a person scrolls it.
+      const frame = await page.locator("iframe").first().boundingBox();
+      await page.mouse.move(
+        (frame?.x ?? 0) + (frame?.width ?? 0) / 2,
+        (frame?.y ?? 0) + (frame?.height ?? 0) / 2,
+      );
       await page.mouse.wheel(0, -300);
     });
   }, 60_000);
@@ -1061,7 +1082,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     session("slowcaps", one);
     server.delayNext("kiro_capabilities", 3_000);
     let p = await newPage();
-    let view = await open(p.page, host.url, { sessionId: "slowcaps" });
+    let view = await open(p.page, { sessionId: "slowcaps" });
     await pw(items(view)).toHaveCount(1, { timeout: 15_000 });
     await pw(view.locator("#pr-wake")).toBeHidden();
     await pw(view.locator("#pr-panel")).toBeVisible({ timeout: 8_000 });
@@ -1072,7 +1093,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     session("off", one);
     const before = capabilityCalls().length;
     p = await newPage();
-    view = await open(p.page, host.url, { sessionId: "off" });
+    view = await open(p.page, { sessionId: "off" });
     await pw(view.locator("#fresh")).toContainText("Read", { timeout: 15_000 });
     await pw(items(view)).toHaveCount(1);
     await pw(view.locator("#pr-panel")).toBeHidden();
@@ -1087,7 +1108,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     // unlink" only where there is a link.
     session("failed", { ...one, status: "failed", closesOnMerge: true });
     p = await newPage();
-    view = await open(p.page, host.url, { sessionId: "failed" });
+    view = await open(p.page, { sessionId: "failed" });
     await pw(view.locator("#status")).toHaveText("Failed", { timeout: 15_000 });
     await pw(view.locator("#pr-panel")).toBeHidden();
     await pw(view.locator("#pr-wake")).toHaveText(
@@ -1098,7 +1119,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     await p.context.close();
     session("failedwait", { status: "failed", waits: [{ repo: "me/other", number: 2 }] });
     p = await newPage();
-    view = await open(p.page, host.url, { sessionId: "failedwait" });
+    view = await open(p.page, { sessionId: "failedwait" });
     await pw(view.locator("#pr-wake")).toHaveText(
       "This session failed, so nothing here wakes it.",
       {
@@ -1109,7 +1130,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
 
     session("deleting", { ...one, deleting: true });
     p = await newPage();
-    view = await open(p.page, host.url, { sessionId: "deleting" });
+    view = await open(p.page, { sessionId: "deleting" });
     await pw(view.locator("#status")).toHaveText("Being deleted", { timeout: 15_000 });
     await pw(items(view)).toHaveCount(1);
     await pw(view.locator("#pr-panel")).toBeHidden();
@@ -1124,7 +1145,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     server.world.add("stranger", { stranger: true });
     for (const id of ["deleted", "stranger", "nobody"]) {
       const g = await newPage();
-      const gv = await open(g.page, host.url, { sessionId: id });
+      const gv = await open(g.page, { sessionId: id });
       await pw(gv.locator("#notice")).toBeVisible({ timeout: 15_000 });
       await pw(gv.locator("#prs")).toBeHidden();
       await g.context.close();
@@ -1135,7 +1156,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     session("nocaps", { links: [{ repo: "me/tool", number: 1, prState: "open" }] });
     server.world.github = "missing";
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "nocaps" });
+    const view = await open(page, { sessionId: "nocaps" });
     await pw(view.locator("#fresh")).toContainText("Read", { timeout: 15_000 });
     await pw(view.locator("#pr-panel")).toBeHidden();
     await pw(view.locator("#pr-wake")).toHaveText(
@@ -1155,7 +1176,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     session("nocaps2");
     server.failNext("kiro_capabilities", 1);
     const second = await newPage();
-    const view2 = await open(second.page, host.url, { sessionId: "nocaps2" });
+    const view2 = await open(second.page, { sessionId: "nocaps2" });
     await pw(view2.locator("#pr-wake")).toContainText("could not find out", { timeout: 15_000 });
     await view2.locator("#refresh").click();
     await pw(view2.locator("#pr-panel")).toBeVisible({ timeout: 8_000 });
@@ -1188,7 +1209,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
       repos: ["me/tool", "me/another-repository-with-a-long-name", "me/docs"],
     });
     const { context, view } = await newPage({ width: 390, height: 844, touch: true }).then(
-      async (p) => ({ ...p, view: await open(p.page, host.url, { sessionId: id }) }),
+      async (p) => ({ ...p, view: await open(p.page, { sessionId: id }) }),
     );
     const trace = sampler(view);
     await pw(view.locator("#pr-panel")).toBeVisible({ timeout: 15_000 });
@@ -1253,7 +1274,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
     server.world.listAdd("fromlist", 1, { title: "From the list" });
     const before = capabilityCalls().length;
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator("#title")).toHaveText("Kiro sessions", { timeout: 15_000 });
     await pw(view.locator("#prs")).toBeHidden();
     expect(capabilityCalls().length).toBe(before);
@@ -1336,7 +1357,7 @@ describe.skipIf(reason !== undefined)("the pull requests in basic-host", () => {
         requests.push(r.url());
       }
     });
-    const view = await open(page, host.url, { sessionId: "quiet" });
+    const view = await open(page, { sessionId: "quiet" });
     await pw(view.locator("#pr-panel")).toBeVisible({ timeout: 15_000 });
     await trigger(view, "link", "me/tool#7");
     await expectEffect(view, "link");
@@ -1351,20 +1372,18 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)(
   "screenshots of the pull requests",
   () => {
     const combos = [
-      { name: "390-light", width: 390, height: 900, dark: false, touch: true },
-      { name: "390-dark", width: 390, height: 900, dark: true, touch: true },
-      { name: "900-light", width: 900, height: 900, dark: false, touch: false },
-      { name: "900-dark", width: 900, height: 900, dark: true, touch: false },
+      { name: "390-light", width: 390, height: 1300, dark: false, touch: true },
+      { name: "390-dark", width: 390, height: 1300, dark: true, touch: true },
+      { name: "900-light", width: 900, height: 1300, dark: false, touch: false },
+      { name: "900-dark", width: 900, height: 1300, dark: true, touch: false },
     ];
 
     beforeAll(async () => {
       server = await startFixtureServer();
-      host = await startBasicHost(server.url);
-      browser = await chromium.launch();
+      host = await startCardHost(server.url, "modern");
     }, 60_000);
 
     afterAll(async () => {
-      await browser?.close();
       await host?.stop();
       await server?.close();
     });
@@ -1526,7 +1545,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)(
           const id = `${state.name}-${combo.name}`;
           state.make(id);
           const { page, context } = await newPage(combo);
-          const view = await open(page, host.url, { sessionId: id });
+          const view = await open(page, { sessionId: id });
           await pw(view.locator("#fresh")).toContainText("Read", { timeout: 15_000 });
           if (state.name !== "nothing-wakes-it") {
             await pw(view.locator("#pr-panel")).toBeVisible({ timeout: 15_000 });
@@ -1534,7 +1553,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)(
           await state.run(id, view);
           // The host animates the card's height.
           await sleep(1_200);
-          await settled(page, view).catch(() => undefined);
+          await settled(page).catch(() => undefined);
           // The whole page: the pull requests stand below the footer, under a phone's fold.
           await page.screenshot({
             path: join(SHOTS as string, `${state.name}-${combo.name}.png`),
