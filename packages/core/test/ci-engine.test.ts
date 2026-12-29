@@ -30,6 +30,7 @@ const GREEN = {
   BROWSER: "success",
   EMULATOR: "success",
   CHANGES: "success",
+  SUITES_NEEDED: "true",
 };
 
 function verdict(env: Record<string, string>) {
@@ -116,6 +117,10 @@ describe("the workflow", () => {
       expect(ci, variable).toContain(`${variable}: \${{ ${expression} }}`);
       expect(script, variable).toContain(`\${${variable}:-}`);
     }
+    expect(ci).toContain("SUITES_NEEDED: ${{ needs.changes.outputs.suites }}");
+    expect(readFileSync(join(root, "scripts/ci-verdict.sh"), "utf8")).toContain(
+      "${SUITES_NEEDED:-}",
+    );
     expect(ci).toContain("scripts/ci-verdict.sh");
   });
 
@@ -132,7 +137,7 @@ describe("the workflow", () => {
     expect(changes).toContain("fetch-depth: 2");
     expect(changes).toContain("git diff --name-only --no-renames HEAD^1 HEAD");
     expect(changes).toContain("scripts/image-changed.sh");
-    expect(changes).toMatch(/else\n\s+image=true/);
+    expect(changes).toMatch(/else\n\s+image=true\n\s+suites=true/);
     // A failing git diff must fail the job, not read as "nothing changed".
     expect(changes).toContain("set -euo pipefail");
   });

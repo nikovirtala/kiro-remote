@@ -25,13 +25,14 @@ Three places run tests, and they run different sets.
 
 **A pull request, and every push to `main`:** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 
+- Job `lint, build and verify` always runs, and so does `ci`. The jobs `tests`, `browser tests` and `emulator suites` run on every push to `main`, and on a pull request unless it changes only documents and records ([documents and records](#documents-and-records)).
 - Job `lint, build and verify`: `pnpm lint`, `pnpm build`, and `adr verify` and `issues verify` with the full history, against the base branch on a pull request.
 - Job `tests`: every package, and the unit project of mcp.
 - Jobs `browser tests (n/4)`: the browser project of mcp with Chromium, most files in basic-host and those that import `test/browser/card-host.ts` in the MCP Inspector. The files share ports and run one after another on a runner, so they are spread over four. Add a runner when the slowest job passes 8 minutes. A new button of the card needs a row in `TABLE` of `packages/mcp/test/browser/every-button.test.ts` and a state of that test that shows it.
 - Job `emulator suites`: the packages in its `EMULATOR_PACKAGES` (core, bridge, api and github) with `KIRO_REMOTE_EMULATOR_TEST=1`, against a started [AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-linux.html), which needs no account and no credentials. A name in that list that matches no package fails the job, and `packages/core/test/emulator-packages.test.ts` fails when a package outside the list has a file that asks for the emulator (`emulatorEnabled()` or `KIRO_REMOTE_EMULATOR_TEST`).
-- Job `what changed`: whether something that goes into the bridge image changed (`scripts/image-changed.sh`: the Dockerfile's `COPY` sources, the version file `packages/bridge/kiro-cli.version` among them, and the engine smoke's own files, but not test files). It says yes on every push to `main`.
+- Job `what changed`: whether the suites are needed (`scripts/suites-needed.sh`), and whether something that goes into the bridge image changed (`scripts/image-changed.sh`: the Dockerfile's `COPY` sources, the version file `packages/bridge/kiro-cli.version` among them, and the engine smoke's own files, but not test files). It says yes on every push to `main`.
 - Job `engine check (kiro-cli, linux/arm64)`: only when `what changed` said yes. On a GitHub-hosted arm runner it runs `scripts/engine-smoke.sh`: [builds the bridge image and starts the engine in it](#building-the-bridge-image-and-the-engine-smoke). It installs kiro-cli from Kiro's servers, which is why a pull request that does not touch the image does not run it.
-- Job `ci` is green when the first four and `what changed` are, and the engine check passed or wasn't needed (`what changed` said no, so it was skipped). It is red when the engine check failed or was cancelled, or was needed and did not run: a skipped job is not a success where the job was needed (`scripts/ci-verdict.sh`, tested in `packages/core/test/ci-engine.test.ts`).
+- Job `ci` is green when `lint, build and verify` and `what changed` succeeded, when `tests`, `browser tests` and `emulator suites` each passed or were not needed (`what changed` said the suites are not needed, so they were skipped), and when the engine check passed or wasn't needed. It is red when one of them failed or was cancelled, or was needed and did not run, and when `what changed` gave no answer: a skipped job is not a success where the job was needed (`scripts/ci-verdict.sh`, tested in `packages/core/test/ci-engine.test.ts` and `ci-suites.test.ts`).
 - Nothing is skipped in silence. The browser and emulator jobs set `KIRO_REMOTE_REQUIRE_SUITES`, and a suite that cannot run there fails. Job `tests` skips both kinds on purpose, since the other jobs run them.
 - No job runs the screenshot suites. They run only with `KIRO_REMOTE_SCREENSHOTS=<folder>` (see the sections on the browser tests below), and are skipped in every job.
 
@@ -43,6 +44,34 @@ Three places run tests, and they run different sets.
 
 A pull request is done when its `ci` check is green on its last commit. Anyone, an agent included, can
 leave the browser and emulator suites to CI and need not run them first.
+
+### Documents and records
+
+A pull request that changes only documents and records gets a green `ci` from `lint, build and verify`
+alone, in about a minute: `what changed` says the suites are not needed, and the three suite jobs are
+skipped. `scripts/suites-needed.sh` reads the changed names, as the workflow lists them with
+`git diff --name-only --no-renames HEAD^1 HEAD`, and says `false` only when every one is on its list:
+
+- `AGENTS.md`, `README.md`, `SECURITY.md`, `LICENSE`;
+- the Markdown files directly in `docs/`, `docs/design/` and `docs/plan/`;
+- the Markdown, YAML and TOML files anywhere under `docs/adr/` and `docs/issues/` (the decision log and the issue log, which `lint, build and verify` reads).
+
+Everything else needs the suites: a file of a kind nobody listed, a Markdown file somewhere else, and an
+empty list of changes (nothing is known to be safe). A push to `main` runs everything. `--no-renames`
+matters: a file moved from `packages/` into `docs/` lists its old name too, which is code.
+
+A file that a test or a build reads is not a document, because the job that reads it is skipped when
+only documents changed. These are read, and so are not listed (survey of the tests, sources and scripts):
+
+- `tasks/README.md`, read by `packages/pipeline/src/tasks.test.ts`, and the files of `tasks/`;
+- `packages/mcp/skills/` (Markdown), served by the MCP server and embedded in the API bundle: `packages/mcp/test/skills*.test.ts`, `packages/cdk/src/api-bundle.test.ts`;
+- `.github/workflows/`, read by `packages/core/test/ci-engine.test.ts`, `emulator-packages.test.ts` and `kiro-cli-version.test.ts`;
+- `deploy.toml`, `deploy.env.example` and `packages/bridge/kiro-cli.version`, read by `packages/pipeline` and `packages/cdk` tests;
+- JSON fixtures and schemas under `packages/*/test/` and `packages/core/schemas/`.
+
+No test reads a file in `docs/` or the top-level documents above. If one starts to, take that file off the
+list in `scripts/suites-needed.sh` (or the test fails first, since `ci-suites.test.ts` checks that no test
+reads a listed file). A new kind of document goes on the list in the same script, with a test case.
 
 **What is tested.** On a pull request GitHub checks out `refs/pull/<n>/merge`: the last commit of the
 branch merged into its base as the base is at the time of the run. That one commit is tested, and a
@@ -101,7 +130,7 @@ mise exec -- pnpm --filter @nikovirtala/kiro-remote-cdk test
 
 ## DynamoDB paths against the AWS Emulator
 
-CI runs the emulator tests on every pull request, against the version that `EMULATOR_VERSION` pins in
+CI runs the emulator tests on every push to `main` and on every pull request that changes more than documents and records, against the version that `EMULATOR_VERSION` pins in
 [`ci.yml`](../.github/workflows/ci.yml) ([what runs where](#what-runs-where)). On your machine, use
 that version, or a newer one if you want to see what changes. Start a fresh emulator for a run: the
 tests create and delete their own tables and queues, but a stopped emulator is the only reset.

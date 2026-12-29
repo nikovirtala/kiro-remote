@@ -1,9 +1,11 @@
 name: CI
 
-# Every pull request is tested here, and every push to main. On a pull request GitHub checks out
-# refs/pull/<n>/merge: the tip of the branch merged into its base as the base is now. Only that
-# commit is tested, never each commit of the branch. A branch that conflicts with its base has no
-# merge commit and gets no run at all. The deploy pipeline runs `pnpm check` again before it
+# Every pull request is checked here, and every push to main. Lint, build and verify always run. The
+# suites (tests, browser tests, emulator suites) run on every push to main, and on a pull request
+# unless it changes only documents and records (job `changes`, scripts/suites-needed.sh). On a pull
+# request GitHub checks out refs/pull/<n>/merge: the tip of the branch merged into its base as the
+# base is now. Only that commit is checked, never each commit of the branch. A branch that conflicts
+# with its base has no merge commit and gets no run at all. The deploy pipeline runs `pnpm check` again before it
 # deploys (docs/pipeline.md). What runs where: docs/testing.md#what-runs-where.
 on:
   pull_request:
@@ -63,9 +65,11 @@ jobs:
 
   # (b) The tests of every package, and of the unit project of mcp. The browser suites are job (c)
   # and the emulator suites job (d): vitest skips both kinds here, which is meant, and neither is
-  # required by this job.
+  # required by this job. Jobs (b), (c) and (d) run when job `changes` says the suites are needed.
   test:
     name: tests
+    needs: changes
+    if: ${{ needs.changes.outputs.suites == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -90,6 +94,8 @@ jobs:
   # the files over runners, and a file that is added is in some shard without a change here.
   browser:
     name: browser tests (${{ matrix.shard }}/4)
+    needs: changes
+    if: ${{ needs.changes.outputs.suites == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -148,6 +154,8 @@ jobs:
   # suite there that has a fake and an emulator backend runs both.
   emulator:
     name: emulator suites
+    needs: changes
+    if: ${{ needs.changes.outputs.suites == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -217,18 +225,21 @@ jobs:
         if: ${{ failure() }}
         run: tail -n 100 "$RUNNER_TEMP/emulator.log"
 
-  # (e) Does the change touch what goes into the bridge image? The engine check (f) installs kiro-cli
-  # from Kiro's servers, so it runs only when the image's inputs changed (scripts/image-changed.sh,
-  # checked against the Dockerfile by packages/core/test/ci-engine.test.ts), and on every push to
-  # main. On a pull request the checkout is the merge commit, whose first parent is the base, so
-  # this lists what the pull request changes. --no-renames: git would print only the new name of a
-  # renamed file, and a file renamed out of an input path is a change of that path.
+  # (e) What does the change need? Whether the suites are needed (scripts/suites-needed.sh: not for a
+  # change of documents and records only), and whether it touches what goes into the bridge image.
+  # The engine check (f) installs kiro-cli from Kiro's servers, so it runs only when the image's
+  # inputs changed (scripts/image-changed.sh, checked against the Dockerfile by
+  # packages/core/test/ci-engine.test.ts), and on every push to main. On a pull request the checkout
+  # is the merge commit, whose first parent is the base, so this lists what the pull request
+  # changes. --no-renames: git would print only the new name of a renamed file, and a file renamed
+  # out of an input path (or into docs/ out of packages/) is a change of that path.
   changes:
     name: what changed
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       image: ${{ steps.image.outputs.image }}
+      suites: ${{ steps.image.outputs.suites }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -242,11 +253,15 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             git diff --name-only --no-renames HEAD^1 HEAD | tee "$RUNNER_TEMP/changed.txt"
             image="$(scripts/image-changed.sh < "$RUNNER_TEMP/changed.txt")"
+            suites="$(scripts/suites-needed.sh < "$RUNNER_TEMP/changed.txt")"
           else
             image=true
+            suites=true
           fi
           echo "the bridge image's inputs changed: $image"
+          echo "the suites are needed: $suites"
           echo "image=$image" >>"$GITHUB_OUTPUT"
+          echo "suites=$suites" >>"$GITHUB_OUTPUT"
 
   # (f) The engine check: build the bridge image for linux/arm64, on a GitHub-hosted arm runner so
   # nothing is emulated, from the kiro-cli version in packages/bridge/kiro-cli.version, and start
@@ -274,9 +289,10 @@ jobs:
         run: scripts/engine-smoke.sh
 
   # The one check that the ruleset `main` requires to merge (docs/testing.md). Its verdict is
-  # scripts/ci-verdict.sh: green only when every job above succeeded, except that the engine check
-  # (f) may have been skipped when it was not needed. A job that was skipped when it was needed, or
-  # cancelled, is not a success, and neither is one that failed.
+  # scripts/ci-verdict.sh: green only when every job above succeeded, except that the suites (b, c, d)
+  # may have been skipped when the change was documents and records only, and the engine check (f)
+  # when it was not needed. A job that was skipped when it was needed, or cancelled, is not a
+  # success, and neither is one that failed.
   ci:
     name: ci
     if: ${{ always() }}
@@ -296,4 +312,5 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           ENGINE: ${{ needs.engine.result }}
           IMAGE_CHANGED: ${{ needs.changes.outputs.image }}
+          SUITES_NEEDED: ${{ needs.changes.outputs.suites }}
         run: scripts/ci-verdict.sh
