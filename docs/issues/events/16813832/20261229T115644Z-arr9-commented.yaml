@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0THWAS0PVAM0WV8DK1ARR9
+subject: "16813832"
+type: commented
+at: 2026-12-29T11:56:44Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "Where the gate stands on 2026-12-29: every task is closed, and no open issue holds the phase open but the gate. Proven by tests: the card, in basic-host against the fixture server, packages/mcp/test/browser/delete.test.ts 'deletes with one call, says Being deleted, takes every action away, and then says that it is deleted', with the box's words for a running turn and the taps that must delete nothing. The backend on the deployed stack, by the live harness's step e2e/src/run.test.ts '(l) rest-delete-turn deletes during a running command: deleting at once, a prompt refused, deleted within a minute, the turn failed' and the gate of the delete plan (34n25jpp: deleted 7 s after a delete 15.6 s into a turn). Only the person can show: in Claude, on a session whose turn runs, that Delete now in the card says Being deleted at once and Deleted within a minute. That joins Claude's card and the deployed backend through Claude as the host, which no test here does."

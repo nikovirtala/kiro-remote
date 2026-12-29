@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0THVDNV1YF4R2XQJCT51BN
+subject: zzva1hq9
+type: commented
+at: 2026-12-29T11:56:43Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "Where the gate stands on 2026-12-29: every task is closed, and no open issue holds the phase open but the gate (the follow-ups 4vb9hsr1, q6khw73b and 120pp15w are closed and now relate to the phase). Proven by tests, in basic-host against the real server (packages/mcp/test/browser/session-view.test.ts): 'sends a follow-up from the card to the real server: the text arrives byte for byte, and the card shows it once' (the queued prompt is the typed text, byte for byte), 'links, unlinks, waits for and stops waiting for a pull request on the real server, which the record then shows', and a login that may only read refused for both. Against the fixture server: follow-up.test.ts, pull-requests.test.ts, every-button.test.ts (one press is one call), and discuss-note.test.ts 'follows a follow-up, a link, a wait, an unlink and a stop, in the words of the design' for the note to the model. The tool's description tells the model to read the view's note or the session before it acts: mcp-apps.test.ts 'tells the model to read the view's saved state or the session before it acts on that session (SV-54)'. Only the person can show: in Claude, that a follow-up typed in the card runs in Kiro as a turn word for word, that a pull request linked and waited for from the card is on the session in Kiro, and that the model, asked to go on with that session, looks at the note or the session before it acts. Whether Claude passes the note on and what the model does with it are not in any test's reach."

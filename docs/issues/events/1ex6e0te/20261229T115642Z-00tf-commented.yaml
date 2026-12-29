@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0THTH93HV7CS5Y832Y00TF
+subject: 1ex6e0te
+type: commented
+at: 2026-12-29T11:56:42Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "Where the gate stands on 2026-12-29: every task is closed, and no open issue holds the phase open but the gate. Proven by tests: the second condition in full, by packages/mcp/test/mcp-apps.test.ts 'a client that does not declare MCP Apps is answered the same bytes: initialize, server/discover, tools/list, resources/list, over /mcp and stdio (SV-2)' against off-reference.json, with rows 1 to 4 of design section 5.2, and live by e2e/src/view-client.test.ts and the mcp-view step of the harness ('lists 21 tools to a client that declares MCP Apps and 19 to one that does not'). The card following a turn to its end with no call by the model, in basic-host against the real server: packages/mcp/test/browser/session-view.test.ts 'opens a session, follows a turn that runs, and shows how it ended' (only kiro_show_sessions, kiro_capabilities, kiro_get_session and kiro_view_activity are called), and session-page.test.ts. Only the person can show: in Claude on the desktop and in Claude on iOS, that 'Show me that session' makes the model call kiro_show_sessions once, Claude shows one card, the card follows a running turn to its end, and the model makes no further call while it does. That is Claude's behaviour as a host and the model's, which basic-host cannot stand in for."
