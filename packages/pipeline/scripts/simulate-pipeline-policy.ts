@@ -302,6 +302,17 @@ const SMOKE_CASES: RoleCase[] = [
   allow(SMOKE, "cloudwatch:GetMetricStatistics", "*", "how often a function ran, as a count"),
   deny(SMOKE, "cloudwatch:PutMetricData", "*", "it writes no metric"),
   deny(SMOKE, "cloudwatch:GetMetricData", "*", "only the one read the sweep check makes"),
+  allow(
+    SMOKE,
+    "cloudwatch:DescribeAlarms",
+    "*",
+    "the failure alarm's actions, description and state",
+  ),
+  deny(SMOKE, "cloudwatch:SetAlarmState", "*", "it cannot raise an alarm: that sends the mail"),
+  deny(SMOKE, "cloudwatch:PutMetricAlarm", "*", "it changes no alarm"),
+  deny(SMOKE, "cloudwatch:DeleteAlarms", "*", "or delete one"),
+  deny(SMOKE, "cloudwatch:DisableAlarmActions", "*", "or switch its actions off"),
+  deny(SMOKE, "sns:Publish", "*", "it tells no topic"),
   deny(SMOKE, "sqs:ReceiveMessage", COMMAND_QUEUE, "never a command"),
   ...["GetItem", "Query", "Scan", "BatchGetItem"].map((a) =>
     deny(SMOKE, `dynamodb:${a}`, SESSIONS, "the sessions table holds session data"),

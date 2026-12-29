@@ -23,6 +23,7 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 const config = loadConfig(path.join(ROOT, "deploy.toml"));
+const deployTomlText = fs.readFileSync(path.join(ROOT, "deploy.toml"), "utf8");
 const script = fs.readFileSync(path.join(ROOT, "scripts", "deploy.sh"), "utf8");
 const example = fs.readFileSync(path.join(ROOT, "deploy.env.example"), "utf8");
 
@@ -67,9 +68,11 @@ describe("deploy.toml and the pipeline stack", () => {
     expect(r.target.output).toBe("cdk.out");
   });
 
-  it("pass no rollback trigger until the service has alarms (a missing alarm would fail the deploy)", () => {
-    // When alarms are added, the deploy role needs cloudwatch:DescribeAlarms and DescribeAlarmHistory.
+  it("pass no rollback trigger: the stack's alarm on failed launches and turns only notifies, since an outage of Kiro raises it as a bad kiro-cli version does", () => {
     expect(config.raw.target.rollback_triggers).toEqual([]);
+    // A trigger would also need cloudwatch:DescribeAlarms and DescribeAlarmHistory for the deploy role.
+    expect(deployTomlText).toMatch(/^rollback_triggers = \[\]$/m);
+    expect(deployTomlText).not.toContain("has no CloudWatch alarms");
   });
 });
 

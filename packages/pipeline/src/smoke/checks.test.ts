@@ -5,6 +5,7 @@
  * AWS call a check makes is an action the role is granted, and a read-only one.
  */
 
+import { readFileSync } from "node:fs";
 import {
   type AwsRunner,
   dryRunChecks,
@@ -14,11 +15,13 @@ import {
 import * as cdk from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { afterEach, describe, expect, it } from "vitest";
-import { REGION } from "../names.ts";
+import { NOTIFY_TOPIC_NAME, REGION } from "../names.ts";
 import { readPipelineContext } from "../pipeline-config.ts";
 import { PipelineStack, smokeStatements } from "../pipeline-stack.ts";
 import {
   CHECKS,
+  FAILURE_ALARM_LOGICAL_PREFIX,
+  KIRO_CLI_VERSION_FILE,
   parseResourceAttributes,
   ROOT_REDIRECT_URL,
   UNAUTHENTICATED_MCP_PROBES,
@@ -31,7 +34,20 @@ const GITHUB_QUEUE_URL =
   "https://sqs.eu-north-1.amazonaws.com/1/KiroRemoteStack-KiroRemoteGithubQueue";
 const OTEL = `vcs.ref.head.revision=${COMMIT},vcs.repository.url.full=https://github.com/nikovirtala/kiro-remote,deployment.environment.name=production,service.version=${COMMIT}`;
 
+const KIRO_CLI_VERSION = readFileSync(KIRO_CLI_VERSION_FILE, "utf8").trim();
+const FAILURE_ALARM = "KiroRemoteStack-KiroRemoteKiroCliFailuresAlarm-AbC";
+const TOPIC_ARN = `arn:aws:sns:eu-north-1:827333031966:${NOTIFY_TOPIC_NAME}`;
+
 interface World {
+  /** The alarm on failed launches and turns, as `describe-alarms` returns it; `denied` is a smoke role that may not read alarms. */
+  alarm: {
+    present: boolean;
+    denied: boolean;
+    actionsEnabled: boolean;
+    actions: string[];
+    description: string;
+    state: string;
+  };
   /** The reconcile schedule: absent when a deploy lost it. */
   reconcile: { rule?: { state: string; expression: string }; targets: string[] };
   /** The sweep's schedule: present, or not deployed (a stack without GitHub wake has none). */
@@ -84,6 +100,14 @@ const RECONCILE_RULE = "KiroRemoteStack-KiroRemoteReconcileSchedule-AbC";
 
 function healthy(): World {
   return {
+    alarm: {
+      present: true,
+      denied: false,
+      actionsEnabled: true,
+      actions: [TOPIC_ARN],
+      description: `kiro-remote: 2 or more failed. Deployed kiro-cli version: ${KIRO_CLI_VERSION}. Either this version breaks real turns, or Kiro is down.`,
+      state: "OK",
+    },
     reconcile: {
       rule: { state: "ENABLED", expression: "rate(6 hours)" },
       targets: ["arn:aws:sqs:eu-north-1:827333031966:command.fifo"],
@@ -167,6 +191,15 @@ function fakeAccount(w: World) {
             PhysicalResourceId: "KiroRemoteStack-AWSCDKTrigger",
             ResourceType: "AWS::Lambda::Function",
           },
+          ...(w.alarm.present
+            ? [
+                {
+                  LogicalResourceId: `${FAILURE_ALARM_LOGICAL_PREFIX}9701474D`,
+                  PhysicalResourceId: FAILURE_ALARM,
+                  ResourceType: "AWS::CloudWatch::Alarm",
+                },
+              ]
+            : []),
           ...(w.reconcile.rule
             ? [
                 {
@@ -220,6 +253,25 @@ function fakeAccount(w: World) {
     }
     if (service === "events" && command === "list-targets-by-rule")
       return { Targets: (w.sweep?.targets ?? []).map((Arn) => ({ Arn })) };
+    if (service === "cloudwatch" && command === "describe-alarms") {
+      expect(arg("--alarm-names")).toBe(FAILURE_ALARM);
+      if (w.alarm.denied)
+        throw new Error(
+          "An error occurred (AccessDenied) when calling the DescribeAlarms operation: User is not authorized to perform: cloudwatch:DescribeAlarms",
+        );
+      return {
+        MetricAlarms: [
+          {
+            AlarmName: FAILURE_ALARM,
+            AlarmArn: `arn:aws:cloudwatch:eu-north-1:827333031966:alarm:${FAILURE_ALARM}`,
+            ActionsEnabled: w.alarm.actionsEnabled,
+            AlarmActions: w.alarm.actions,
+            AlarmDescription: w.alarm.description,
+            StateValue: w.alarm.state,
+          },
+        ],
+      };
+    }
     if (service === "cloudwatch" && command === "get-metric-statistics") {
       // The window is two intervals: 30 minutes for a 15 minute schedule.
       expect(arg("--period")).toBe("1800");
@@ -302,7 +354,10 @@ describe("the smoke checks", () => {
     const { aws, fetch } = fakeAccount(healthy());
     const results = await runChecks(CHECKS, { aws, fetch });
     expect(results.filter((r) => r.status !== "PASS" && r.status !== "INFO")).toEqual([]);
-    expect(results.filter((r) => r.status === "INFO").map((r) => r.task)).toEqual(["queues"]);
+    expect(results.filter((r) => r.status === "INFO").map((r) => r.task)).toEqual([
+      "queues",
+      "failure-alarm",
+    ]);
     expect(results.filter((r) => r.task === "sweep").map((r) => r.status)).toEqual([
       "PASS",
       "PASS",
@@ -383,6 +438,65 @@ describe("the smoke checks", () => {
     const { aws, fetch } = fakeAccount(w);
     const failed = (await runChecks(CHECKS, { aws, fetch })).filter((r) => r.status === "FAIL");
     expect(failed).toHaveLength(1);
+  });
+
+  describe("the alarm on failed launches and turns", () => {
+    const run = async (w: World) => {
+      const { aws, fetch } = fakeAccount(w);
+      const results = await runChecks(CHECKS, { aws, fetch });
+      return results.filter((r) => r.task === "failure-alarm");
+    };
+    const failed = (rs: Awaited<ReturnType<typeof run>>) => rs.filter((r) => r.status === "FAIL");
+
+    it("passes when it exists, has actions enabled, tells the pipeline's topic and names the version of the commit", async () => {
+      const rs = await run(healthy());
+      expect(failed(rs)).toEqual([]);
+      expect(rs.filter((r) => r.status === "PASS").map((r) => r.name)).toEqual([
+        "the alarm exists",
+        "the alarm's actions are enabled",
+        "the alarm tells the pipeline's topic",
+        "the alarm's description names the kiro-cli version of the deployed commit",
+      ]);
+      expect(rs.find((r) => r.status === "INFO")?.detail).toBe("OK");
+    });
+
+    it("fails when a deploy lost the alarm", async () => {
+      const w = healthy();
+      w.alarm.present = false;
+      expect(failed(await run(w)).map((r) => r.name)).toEqual(["the alarm exists"]);
+    });
+
+    it("fails when its actions are switched off", async () => {
+      const w = healthy();
+      w.alarm.actionsEnabled = false;
+      expect(failed(await run(w)).map((r) => r.name)).toEqual(["the alarm's actions are enabled"]);
+    });
+
+    it("fails when it tells no topic, or another one", async () => {
+      for (const actions of [[], ["arn:aws:sns:eu-north-1:827333031966:some-other-topic"]]) {
+        const w = healthy();
+        w.alarm.actions = actions;
+        expect(failed(await run(w)).map((r) => r.name)).toEqual([
+          "the alarm tells the pipeline's topic",
+        ]);
+      }
+    });
+
+    it("fails when its description names another version than the commit's", async () => {
+      const w = healthy();
+      w.alarm.description = "Deployed kiro-cli version: 0.0.1. Either this version breaks turns.";
+      expect(failed(await run(w)).map((r) => r.name)).toEqual([
+        "the alarm's description names the kiro-cli version of the deployed commit",
+      ]);
+    });
+
+    it("is INFO, not FAIL, while the smoke role may not read alarms (the pipeline stack is deployed by hand)", async () => {
+      const w = healthy();
+      w.alarm.denied = true;
+      const rs = await run(w);
+      expect(failed(rs)).toEqual([]);
+      expect(rs.find((r) => r.status === "INFO")?.detail).toContain("deploy the pipeline stack");
+    });
   });
 
   describe("the reconcile schedule", () => {
@@ -652,6 +766,7 @@ describe("the smoke role and the checks", () => {
       "queued-prompts",
       "queues",
       "sweep",
+      "failure-alarm",
       "reconcile",
     ]);
     expect(planned.flatMap((p) => p.calls).every((c) => c.readOnly)).toBe(true);

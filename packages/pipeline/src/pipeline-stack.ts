@@ -33,6 +33,9 @@ export interface PipelineStackProps extends cdk.StackProps {
   readonly config: PipelineConfig;
 }
 
+/** The alarm on a failed build of the pipeline. */
+const BUILD_FAILED_ALARM_NAME = "kiro-remote-deploy-pipeline-build-failed";
+
 /** The mise version the build installs its toolchain with (Node and pnpm from `.mise.toml`). A bump is a reviewed change. */
 export const MISE_VERSION = "v2026.11.10";
 
@@ -88,6 +91,28 @@ export class PipelineStack extends cdk.Stack {
     });
     if (config.alarmEmail)
       this.topic.addSubscription(new subscriptions.EmailSubscription(config.alarmEmail));
+    // CloudWatch alarms publish as the service principal, and `enforceSSL` replaces the topic's
+    // default policy (which let the account's alarms publish) with one that has only a Deny. Without
+    // this statement no alarm can tell the topic: not the build's, and not the service's alarm on
+    // failed launches and turns (docs/pipeline.md, "The failure alarm"). The service's alarm has the
+    // name CloudFormation gives it, which starts with the stack's name.
+    this.topic.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: "AllowAlarmsOfThisAccount",
+        actions: ["sns:Publish"],
+        principals: [new iam.ServicePrincipal("cloudwatch.amazonaws.com")],
+        resources: [this.topic.topicArn],
+        conditions: {
+          StringEquals: { "aws:SourceAccount": account },
+          ArnLike: {
+            "aws:SourceArn": [
+              `arn:aws:cloudwatch:${region}:${account}:alarm:${BUILD_FAILED_ALARM_NAME}`,
+              `arn:aws:cloudwatch:${region}:${account}:alarm:${SERVICE_NAME_PREFIX}*`,
+            ],
+          },
+        },
+      }),
+    );
 
     // ---- The roles ----------------------------------------------------------------------------
     const roleArn = (name: string): string => `arn:aws:iam::${account}:role/${name}`;
@@ -281,7 +306,7 @@ export class PipelineStack extends cdk.Stack {
     // The run reports what it knows to the topic itself. This is for a build that dies before it
     // can (a failed install or check, an expired connection).
     const failed = new cloudwatch.Alarm(this, "AlarmBuildFailed", {
-      alarmName: "kiro-remote-deploy-pipeline-build-failed",
+      alarmName: BUILD_FAILED_ALARM_NAME,
       alarmDescription:
         "A run of the kiro-remote deploy pipeline failed: a failed check, a refused deploy, a rollback, a frozen pipeline or a build that crashed. Read the run's output first (docs/pipeline.md).",
       metric: this.project.metricFailedBuilds({
@@ -372,6 +397,13 @@ export function smokeStatements({ account, region }: Where): iam.PolicyStatement
       sid: "DescribeTheSchedules",
       actions: ["events:DescribeRule", "events:ListTargetsByRule"],
       resources: [`arn:aws:events:${region}:${account}:rule/${SERVICE_NAME_PREFIX}*`],
+    }),
+    // The service's alarm on failed launches and turns: its state, its actions and its description.
+    // Not narrowed to one alarm, as the metric read below is not: an alarm holds no session data.
+    new iam.PolicyStatement({
+      sid: "DescribeTheAlarms",
+      actions: ["cloudwatch:DescribeAlarms"],
+      resources: ["*"],
     }),
     // How often a function ran, as a count. CloudWatch has no resource-level permission for this
     // read; it returns numbers per metric, never a log line or an item.
