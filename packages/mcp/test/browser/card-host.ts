@@ -1,6 +1,12 @@
 /**
  * A host for the session card in a browser, for the tests of the card (docs/testing.md).
  *
+ * A test asks for the script that stands between the card and the host only when it is about a
+ * host that behaves in a certain way (one that takes messages or notes, refuses, never answers,
+ * lacks a capability or gives the card a frame of another size), and every other test runs in the
+ * plain host, the Inspector as it is published (`plain: true`). That keeps the script small, and the card is tested in a host that
+ * others keep up with MCP Apps rather than against our own idea of a host.
+ *
  * `startCardHost(serverUrl)` starts the host once for a file, `host.newCard(options)` makes a
  * browser context for one card, and `card.open(args)` opens the card of `kiro_show_sessions` for
  * those arguments and hands back the card's frame. The card then talks to the host as it would in
@@ -24,8 +30,10 @@
  *
  * - It answers `ui/message` and shows it, and it does not declare `message`.
  * - It answers `ui/update-model-context` with "method not found", and does not declare it.
- * - It declares no safe area, and its frame is a column of 332 pixels unless the card is shown
- *   full screen, which `open()` does (the host context then says `displayMode: "fullscreen"`).
+ * - It declares no safe area, and keeps the card in a frame of its own size that does not follow
+ *   the card: a column of 332 by 550 pixels (`display: "inline"`, in a window of 1100 by 800), or
+ *   1008 by 750 full screen (the default; the host context then says `displayMode: "fullscreen"`).
+ *   The card scrolls inside it.
  *
  * A script that the page runs before anything else (`standBetween`) stands between the card and
  * the host. In the page that holds the host it reads every request the host receives, answers the
@@ -55,7 +63,15 @@ export type HostRequest = "message" | "updateModelContext";
 export type Era = "modern" | "legacy";
 
 export interface CardOptions {
-  /** The card's width and height in pixels. Default: what the host gives a card shown full screen. */
+  /**
+   * The host as it is published, with nothing of ours between it and the card: it declares no
+   * `message`, takes no note for the model and keeps its frame at its own size. What the host
+   * received is then not recorded (`received()` throws); `sentByCard()` reads what the card sent.
+   */
+  plain?: boolean;
+  /** How the host shows the card: in its column (332 pixels wide, in a window of 1100 by 800) or full screen (the default). */
+  display?: "inline" | "fullscreen";
+  /** The card's width and height in pixels. Default: what the host gives it. Not for a plain host. */
   width?: number;
   height?: number;
   dark?: boolean;
@@ -220,13 +236,33 @@ function standBetween(setup: {
 
 export class Card {
   private connectedIn: Era | undefined;
+  private readonly sent: Rpc[] = [];
 
   constructor(
     readonly page: Page,
     readonly context: BrowserContext,
     private readonly host: CardHost,
     private readonly options: CardOptions,
-  ) {}
+  ) {
+    // The card's own transport (ext-apps) logs each message it sends: reading the log changes nothing.
+    page.on("console", (message) => {
+      if (
+        message.text().startsWith("Sending message") &&
+        message.location().url === "about:srcdoc"
+      ) {
+        const arg = message.args()[1];
+        void arg
+          ?.jsonValue()
+          .then((rpc: Rpc) => this.sent.push(rpc))
+          .catch(() => undefined);
+      }
+    });
+  }
+
+  /** The messages that the card sent towards the host, in order, from the card's own log. */
+  sentByCard(): Rpc[] {
+    return [...this.sent];
+  }
 
   /** The card's own frame, inside the host's. */
   get view(): FrameLocator {
@@ -262,19 +298,22 @@ export class Card {
         `The host connected in the ${this.connectedIn} era, and the test asked for ${this.host.era}`,
       );
     }
-    // Pressed from the page and not with the mouse: a mouse on the button opens its tooltip, which
-    // turns off pointer events on the whole page, the card's frame included, until the mouse leaves.
-    await page
-      .getByRole("button", { name: "Maximize" })
-      .evaluate((b) => (b as HTMLElement).click());
-    await page.waitForFunction(() => {
+    if (this.options.display !== "inline") {
+      // Pressed from the page and not with the mouse: a mouse on the button opens its tooltip, which
+      // turns off pointer events on the whole page, the card's frame included, until it leaves.
+      await page
+        .getByRole("button", { name: "Maximize" })
+        .evaluate((b) => (b as HTMLElement).click());
+    }
+    const wide = this.options.display !== "inline";
+    await page.waitForFunction((wide) => {
       const frame = document.querySelector("iframe");
       return (
         frame !== null &&
-        frame.getBoundingClientRect().width > 700 &&
+        (!wide || frame.getBoundingClientRect().width > 700) &&
         getComputedStyle(frame).pointerEvents !== "none"
       );
-    });
+    }, wide);
     await page
       .locator("iframe")
       .first()
@@ -312,7 +351,11 @@ export class Card {
     );
     if (received === undefined) {
       // A host that was not listening received nothing, and "nothing was sent" would then pass.
-      throw new Error("the host's page has no record of what it received: the script is not there");
+      throw new Error(
+        this.options.plain
+          ? "a plain host records nothing: read card.sentByCard()"
+          : "the host's page has no record of what it received: the script is not there",
+      );
     }
     return received;
   }
@@ -389,17 +432,33 @@ export class CardHost {
 
   /** A browser context for one card, with the switches of `options`. Open the card with `card.open`. */
   async newCard(options: CardOptions = {}): Promise<Card> {
+    if (
+      options.plain &&
+      (options.width !== undefined ||
+        options.height !== undefined ||
+        options.lacks ||
+        options.refuses ||
+        options.neverAnswers)
+    ) {
+      throw new Error("a plain host keeps its own frame and has no switches");
+    }
     const context = await this.browser.newContext({
-      viewport: { width: 1600, height: Math.max(1000, (options.height ?? 0) + 300) },
+      // The Inspector's column is 332 pixels wide in a window of 1100; full screen takes most of 1600.
+      viewport:
+        options.display === "inline"
+          ? { width: 1100, height: 800 }
+          : { width: 1600, height: Math.max(1000, (options.height ?? 0) + 300) },
       colorScheme: options.dark ? "dark" : "light",
       hasTouch: options.touch === true,
     });
-    await context.addInitScript(standBetween, {
-      declare: { message: { text: {} }, updateModelContext: { text: {} } },
-      lacks: options.lacks ?? [],
-      refuses: options.refuses ?? [],
-      neverAnswers: options.neverAnswers ?? [],
-    });
+    if (!options.plain) {
+      await context.addInitScript(standBetween, {
+        declare: { message: { text: {} }, updateModelContext: { text: {} } },
+        lacks: options.lacks ?? [],
+        refuses: options.refuses ?? [],
+        neverAnswers: options.neverAnswers ?? [],
+      });
+    }
     return new Card(await context.newPage(), context, this, options);
   }
 
