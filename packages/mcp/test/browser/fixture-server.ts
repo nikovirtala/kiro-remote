@@ -195,6 +195,18 @@ function unwrapSse(body: string): string | undefined {
   return data.length === 0 ? undefined : data.length === 1 ? data[0] : `[${data.join(",")}]`;
 }
 
+function tryParse(
+  text: string,
+):
+  | { method?: string; params?: { name?: unknown; arguments?: { sessionId?: unknown } } }
+  | undefined {
+  try {
+    return JSON.parse(text) as ReturnType<typeof tryParse>;
+  } catch {
+    return undefined;
+  }
+}
+
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers":
@@ -354,8 +366,17 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
         res.writeHead(200, { ...CORS, "content-type": "application/json" }).end("{}");
         return;
       }
-      const named = /"method"\s*:\s*"tools\/call"[\s\S]*?"name"\s*:\s*"([^"]+)"/.exec(text)?.[1];
-      const sessionOf = /"sessionId"\s*:\s*"([^"]*)"/.exec(text)?.[1];
+      // The tool and the session of a call, read from the message: a request of 2026-07-28 names
+      // the client in its `_meta` before it names the tool, so a pattern on the text finds the wrong name.
+      const sent = tryParse(text);
+      const named =
+        sent?.method === "tools/call" && typeof sent.params?.name === "string"
+          ? sent.params.name
+          : undefined;
+      const sessionOf =
+        typeof sent?.params?.arguments?.sessionId === "string"
+          ? sent.params.arguments.sessionId
+          : undefined;
       const dropKey =
         named !== undefined && sessionOf !== undefined && drops.has(`${named}:${sessionOf}`)
           ? `${named}:${sessionOf}`
