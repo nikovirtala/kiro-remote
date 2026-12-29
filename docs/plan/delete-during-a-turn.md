@@ -2,6 +2,8 @@
 
 Plan name: `delete-during-a-turn`. Design: [`docs/design/delete-during-a-turn.md`](../design/delete-during-a-turn.md), with ADRs `tdqj4fjt` and `25z69sk5`. Plan issue: [34n25jpp](../issues/items/34n25jpp-plan-delete-during-a-turn-a-delete-that-ends-a-running-turn.md). The tasks, their dependencies and their progress are in the issues, and the delivery board shows them (see [Board](#board)). This page holds only what does not change task by task.
 
+Finished on 2026-12-28 (#100): every task is built, and both gates are met.
+
 ## Roadmap
 
 ```mermaid
@@ -47,8 +49,8 @@ Nothing here needs a person. An agent checks gate 1 with a session of its own, t
 - **One task, one prompt,** written with the `coding-agent-feature-prompts` skill as a feature already chosen. It names the task, the requirements (`DL-n`), the Done when and the section of the design.
 - **The pull request shows the evidence** that its Done when asks for, and closes the task's issue in the same change, with a reason that says how each condition was met. The delivery board is built from the issues when someone looks, so no change rebuilds it.
 - **No pull request only for the records.** What changes in the issues travels with work: a task's close and the follow-ups its author or reviewer finds go in the task's own pull request. A gate that can only be checked after the deploy is closed in the plan's next pull request, and so is what someone notices in use. Only when no more work is coming do the last closes get one of their own.
-- **There is no CI on pull requests here,** and a failing check on `main` stops every deploy. Each pull request runs `pnpm check` in full, rebased on `main`, before it is merged, and is reviewed with the `code-review` skill. Everything that changes how a delete is carried out is high risk there.
-- **A gate is checked, not assumed.** When the last task of a phase merges, check the gate and close the phase with the evidence, or open the task that is missing. With gate 1 met, issue `jntc4zjb` is checked against its own Done when, and task 3.3 of the [session views plan](./session-views.md) can start. It is closed when the plan is.
+- **GitHub tests every pull request** (`ci`, since #101), and a pull request is done when `ci` is green on its last commit ([what runs where](../testing.md#what-runs-where)). A failing check on `main` stops every deploy. Each pull request is reviewed with the `code-review` skill, and everything that changes how a delete is carried out is high risk there.
+- **A gate is checked, not assumed.** When the last task of a phase merges, check the gate and close the phase with the evidence, or open the task that is missing. With gate 1 met, issue `jntc4zjb` is checked against its own Done when, and task 3.3 of the [session views plan](./session-views.md) can start. It was closed with the plan.
 
 ## Board
 

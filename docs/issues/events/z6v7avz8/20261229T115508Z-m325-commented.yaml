@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0TEYMZWTADTSE6QED0M325
+subject: z6v7avz8
+type: commented
+at: 2026-12-29T11:55:08Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: "Left as it was: implements 55c7r1yh, which was withdrawn on 2026-12-26 and never in force. This issue was built against that proposal. ADR-0013 (0hk9xzah) took it up with corrections (a takeover told by takenFrom and not by the ids, a refused check that keeps the wait) that came in later work (#76), so a link to ADR-0013 would say that this issue built what it did not. The decision in force for this code is ADR-0013."

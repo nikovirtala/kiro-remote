@@ -1,0 +1,15 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0TEXRK6FB2YHR9VP07T3MF
+subject: s2e11hq8
+type: commented
+at: 2026-12-29T11:55:07Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  text: Linked to the decision in force. This issue was built against ADR-0008 (j9je733j), which ADR-0013 (0hk9xzah) superseded on 2026-12-26. ADR-0013 keeps all of what this issue built (the key reserved before the call runs, a reservation taken over after a death) and adds who took it over and the call's answer, so the link now says implements 0hk9xzah. The link to j9je733j stays in the log as the earlier event.
