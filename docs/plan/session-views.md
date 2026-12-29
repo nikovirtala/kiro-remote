@@ -1,8 +1,8 @@
 # Plan: Kiro sessions as a view inside the conversation
 
-Plan name: `session-views`. Design: [`docs/design/session-views.md`](../design/session-views.md). Plan issue: [te9ps5ny](../issues/items/te9ps5ny-plan-session-views-kiro-sessions-as-a-view-inside-the.md). The tasks, their dependencies and their progress are in the issues, and the delivery board shows them (see [Board](#board)). This page holds only what does not change task by task.
+Finished on 2026-12-29: every task is built, and the view has been in daily use in Claude since 2026-12-26, delete included.
 
-Every task is built and live (#61 to #98). The plan stays open for its three gates, which need the owner's try in Claude.
+Plan name: `session-views`. Design: [`docs/design/session-views.md`](../design/session-views.md). Plan issue: [te9ps5ny](../issues/items/te9ps5ny-plan-session-views-kiro-sessions-as-a-view-inside-the.md). The tasks, their dependencies and their progress are in the issues, and the delivery board shows them (see [Board](#board)). This page holds only what does not change task by task.
 
 ## Roadmap
 

@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0V743BJTTZY20FDTCQFMP9
+subject: 1ex6e0te
+type: closed
+at: 2026-12-29T12:08:20Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Closed on what is known. The view has been in daily use in Claude since 2026-12-26, when it went live (#73): cards opened from the conversation that follow a session's turns. Tests show the rest of the gate. A card follows a running turn to its end with no call but the view's own: packages/mcp/test/browser/session-view.test.ts 'opens a session, follows a turn that runs, and shows how it ended' (basic-host against the real server; only kiro_show_sessions, kiro_capabilities, kiro_get_session and kiro_view_activity are called), and session-page.test.ts. tools/list for a client without MCP Apps is byte for byte what it was: packages/mcp/test/mcp-apps.test.ts 'a client that does not declare MCP Apps is answered the same bytes: initialize, server/discover, tools/list, resources/list, over /mcp and stdio (SV-2)' against off-reference.json, rows 1 to 4 of design section 5.2, and live by e2e/src/view-client.test.ts 'lists 21 tools to a client that declares MCP Apps and 19 to one that does not'. No record names a check of a given step on the desktop or on iOS. Anything found later is an issue of its own."
+data:
+  resolution: done

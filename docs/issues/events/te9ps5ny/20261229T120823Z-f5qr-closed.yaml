@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0V76W6SEW0XVE0X771F5QR
+subject: te9ps5ny
+type: closed
+at: 2026-12-29T12:08:23Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "All three phases are closed: 1ex6e0te, zzva1hq9 and 16813832, each with its evidence: the view in daily use in Claude since 2026-12-26, delete included, and the tests that show the rest of each gate, by name. All 13 tasks are closed; the follow-ups found on the way relate to their phase. Anything found later is an issue of its own."
+data:
+  resolution: done
