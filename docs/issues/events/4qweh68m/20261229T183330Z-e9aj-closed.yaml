@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB1H8C7YPEN2BM76EPYFE9AJ
+subject: 4qweh68m
+type: closed
+at: 2026-12-29T18:33:30Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "The SDK's TasksExtension serves tasks/get, tasks/update and tasks/cancel, and our ServerExtension wraps tools/call through ctx.use; the factory has no afterToolCall hook (PR 115). Every packages/mcp test passes and ci is green; the only test changes are the tasks/update helper sending inputResponses and the capability key order in the off-reference fixture. The header of tasks-extension.ts and docs/mcp.md describe the new wiring. Decision: adr t01wmfmm, accepted."
+data:
+  resolution: done
