@@ -26,7 +26,12 @@ export default mergeConfig(
           test: {
             name: "browser",
             include: ["test/browser/**/*.{test,spec}.ts"],
-            exclude: ["src/**", "node_modules/**"],
+            // CI runs a file of its own on a runner of its own and leaves it out of the shards.
+            exclude: [
+              "src/**",
+              "node_modules/**",
+              ...(process.env.KIRO_REMOTE_BROWSER_EXCLUDE ?? "").split(",").filter((g) => g !== ""),
+            ],
             fileParallelism: false,
           },
         },

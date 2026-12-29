@@ -1,5 +1,5 @@
 /**
- * Whether the suites run (.github/workflows/ci.yml, jobs `tests`, `browser tests (n/4)` and
+ * Whether the suites run (.github/workflows/ci.yml, jobs `tests`, `browser tests (…)` and
  * `emulator suites`): a pull request that changes only documents and records skips them, and
  * `ci` still judges (scripts/suites-needed.sh, scripts/ci-verdict.sh).
  */
