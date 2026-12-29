@@ -1,7 +1,9 @@
 /**
  * Every button of the card, pressed the way people press: one press is one call, whatever the timing.
  *
- * The card is opened in basic-host against the fixture server in each state that has buttons. A
+ * The card is opened in the MCP Inspector (card-host.ts, with the script that makes it a host that
+ * takes messages and a frame of a given width) against the fixture server in each state that has
+ * buttons. A
  * state is a fixture and a few steps a person takes (type, open a panel, press something that is
  * refused). The buttons of a state are found by looking at the page: every `button` and `summary`
  * that is shown. Each of them is then pressed with a double click, a double tap, Enter and Space held
@@ -35,14 +37,14 @@
  * button that writes twice on one spot, 600 ms and 2 seconds apart, with the answers 300 ms late.
  * A failure carries the time of each step, press and call.
  *
- * It runs when basic-host is built and Playwright has a Chromium, and is skipped, with the reason,
- * when not (docs/testing.md). Real time: a card reads every 3 seconds while a call is out.
+ * It runs when the Inspector is installed and Playwright has a Chromium, and is skipped, with the
+ * reason, when not (docs/testing.md). Real time: a card reads every 3 seconds while a call is out.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect as pw } from "@playwright/test";
-import { type Browser, chromium, type FrameLocator, type Locator, type Page } from "playwright";
+import type { FrameLocator, Locator, Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type Click,
@@ -53,18 +55,20 @@ import {
   prClickWords,
 } from "../../src/view/actions/index.ts";
 import { HOLD_MS } from "../../src/view/discuss.ts";
-import { open, type RunningHost, settled, startBasicHost, whyNotHere } from "./basic-host.ts";
+import { type Card, type CardHost, startCardHost, whyNotHere } from "./card-host.ts";
 import { type FixtureServer, startFixtureServer } from "./fixture-server.ts";
 import type { World } from "./fixture-world.ts";
 
-const reason = await whyNotHere();
+const reason = whyNotHere();
 if (reason) {
   console.warn(`The browser test of every button is skipped: ${reason}`);
 }
 
 let server: FixtureServer;
-let host: RunningHost;
-let browser: Browser;
+let host: CardHost;
+/** The card that a page belongs to: the host records what the card sent it. */
+const cards = new WeakMap<Page, Card>();
+const cardOf = (page: Page): Card => cards.get(page) as Card;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -352,10 +356,10 @@ const STATES: State[] = [
         links: Array.from({ length: 22 }, (_, i) => i + 1),
         waits: [40, 41],
       }),
-    prepare: async (page, view) => {
+    prepare: async (_page, view) => {
       await pw(view.locator("#pulls button")).toHaveCount(24, { timeout: 10_000 });
       const card = await view.locator("body").evaluate(() => document.documentElement.scrollHeight);
-      const screen = page.viewportSize()?.height ?? 0;
+      const screen = await view.locator("body").evaluate(() => innerHeight);
       if (card <= screen) {
         throw new Error(`the card is ${card} pixels high and the screen ${screen}: not longer`);
       }
@@ -778,8 +782,7 @@ async function arrived(view: FrameLocator, state: State) {
   }
 }
 
-const messagesCount = (page: Page) =>
-  page.evaluate(() => ((window as never as { __messages?: unknown[] }).__messages ?? []).length);
+const messagesCount = async (page: Page) => (await cardOf(page).messages()).length;
 
 const writesOf = (id: string) =>
   server.calls.filter(
@@ -812,11 +815,13 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
   };
   const where = `${state.name} › ${found.name} (${found.text}) › ${pattern} at ${device === "mouse" ? "900 pixels with a mouse" : "390 pixels with touch"}`;
   const rule = TABLE[found.name];
-  const context = await browser.newContext({
-    viewport: device === "mouse" ? { width: 900, height: 900 } : { width: 390, height: 844 },
-    hasTouch: device === "touch",
-  });
-  const page = await context.newPage();
+  // A host that takes messages (Discuss in chat), in a frame of 900 pixels with a mouse and of 390
+  // with a finger: the script stands between the card and the host.
+  const card = await host.newCard(
+    device === "mouse" ? { width: 900, height: 900 } : { width: 390, height: 844, touch: true },
+  );
+  const { context, page } = card;
+  cards.set(page, card);
   // What happened when, for a failure to be read from: the test's own steps, and the calls that
   // reached the server for this session.
   const t0 = Date.now();
@@ -842,11 +847,11 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
       // row of the record arrives at the 3 seconds of a call that is not confirmed.
       w().queuePrompt(c.id, "Qmove", "Then do the next thing");
     }
-    const view = await open(page, host.url, state.list ? {} : { sessionId: c.id });
+    const view = await card.open(state.list ? {} : { sessionId: c.id });
     await arrived(view, state);
-    // basic-host grows its frame after the card's first draw: a click before it has grown lands
-    // where its target was, and the state would not be the one meant.
-    await settled(page, view);
+    // A click before the card has held still lands where its target was, and the state would not
+    // be the one meant.
+    await card.settled();
     mark("card settled");
     await state.prepare?.(page, view, c);
     mark("state prepared");
@@ -1198,8 +1203,8 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
       }
     }
     // A summary: a key held down toggles it once. (Two pointer presses on one that is open are not
-    // checked: closing it makes the card shorter, basic-host then shrinks its frame and may scroll
-    // its own page, and the second press lands where the line was. Nothing is written either way.)
+    // checked: closing it makes the card shorter, the card is then shorter and may scroll,
+    // and the second press lands where the line was. Nothing is written either way.)
     if (isSummary && (pattern === "enter" || pattern === "space")) {
       const after = await isOpen(target).catch(() => before);
       if (after !== !before) {
@@ -1280,9 +1285,9 @@ const SITE_HOOK = () => {
 
 /** Open the card in a state and find its buttons. */
 async function harvest(state: State): Promise<void> {
-  const context = await browser.newContext({ viewport: { width: 900, height: 900 } });
+  const card = await host.newCard({ width: 900, height: 900 });
+  const { context, page } = card;
   await context.addInitScript(SITE_HOOK);
-  const page = await context.newPage();
   page.on("console", (m) => {
     const text = m.text();
     if (!text.startsWith("@@create ")) {
@@ -1290,7 +1295,7 @@ async function harvest(state: State): Promise<void> {
     }
     const [tag, ...frames] = text.slice("@@create ".length).split("|");
     // The card's own frames only: the host's page makes buttons of its own.
-    if (frames.some((f) => f.includes("localhost:") || f.includes("node_modules"))) {
+    if (frames.some((f) => /(?:localhost|127\.0\.0\.1):/.test(f) || f.includes("node_modules"))) {
       return;
     }
     const [first = "", site = "", caller = ""] = frames;
@@ -1310,11 +1315,15 @@ async function harvest(state: State): Promise<void> {
   };
   try {
     state.setup?.(w(), c);
-    const view = await open(page, host.url, state.list ? {} : { sessionId: c.id });
+    const view = await card.open(state.list ? {} : { sessionId: c.id });
     await arrived(view, state);
     await state.prepare?.(page, view, c);
-    await settled(page, view);
+    await card.settled();
     shown.set(state.name, await findButtons(view));
+  } catch (err) {
+    throw new Error(
+      `${state.name}: ${err instanceof Error ? err.message.split("\n").slice(0, 12).join(" | ") : String(err)}`,
+    );
   } finally {
     await context.close().catch(() => undefined);
   }
@@ -1380,15 +1389,13 @@ function offersOfTheCode(): Set<string> {
   return out;
 }
 
-describe.skipIf(reason !== undefined)("every button of the card in basic-host", () => {
+describe.skipIf(reason !== undefined)("every button of the card in the Inspector", () => {
   beforeAll(async () => {
     server = await startFixtureServer();
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url, "modern");
   }, 60_000);
 
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
