@@ -1,8 +1,13 @@
 /**
- * The page in basic-host, the reference host of ext-apps, against the fixture server.
- * Real time: the page reads every 3 seconds while a turn runs, and the scenarios wait for it.
+ * The page in the plain host (card-host.ts: the web client of the MCP Inspector as it is
+ * published, full screen), against the fixture server. Real time: the page reads every 3 seconds
+ * while a turn runs, and the scenarios wait for it.
  *
- * It runs when basic-host is built and Playwright has a Chromium, and is skipped, with the
+ * A test asks for the script that stands between the card and the host only when it is about a
+ * frame of a given width (a title of 400 letters at 320 pixels, a phone, the screenshots at 390).
+ * Every other test runs in the plain host.
+ *
+ * It runs when the Inspector is installed and Playwright has a Chromium, and is skipped, with the
  * reason, when not (docs/testing.md). With KIRO_REMOTE_SCREENSHOTS=<folder> it also writes the
  * screenshots of the pull request.
  */
@@ -10,35 +15,20 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect as pw } from "@playwright/test";
-import {
-  type Browser,
-  type BrowserContext,
-  chromium,
-  type FrameLocator,
-  type Page,
-  type Request,
-} from "playwright";
+import type { BrowserContext, FrameLocator, Page, Request } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import {
-  open,
-  type RunningHost,
-  settled,
-  startBasicHost,
-  viewOf,
-  whyNotHere,
-} from "./basic-host.ts";
+import { type Card, type CardHost, startCardHost, whyNotHere } from "./card-host.ts";
 import { type FixtureServer, startFixtureServer } from "./fixture-server.ts";
 import type { ListedFixture } from "./fixture-world.ts";
 
-const reason = await whyNotHere();
+const reason = whyNotHere();
 if (reason) {
   console.warn(`The browser test of the sessions page is skipped: ${reason}`);
 }
 const SHOTS = process.env.KIRO_REMOTE_SCREENSHOTS;
 
 let server: FixtureServer;
-let host: RunningHost;
-let browser: Browser;
+let host: CardHost;
 /** Requests that the card itself made: none may leave it, the host makes the calls for it. */
 const fromCard: string[] = [];
 const opened: BrowserContext[] = [];
@@ -46,6 +36,14 @@ const githubOpened: string[] = [];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The card that a page belongs to, so that a helper can take the page the test already holds. */
+const cards = new WeakMap<Page, Card>();
+const cardOf = (page: Page): Card => cards.get(page) as Card;
+
+/**
+ * A card in the plain host (the Inspector as it is published, full screen), or, for a test that is
+ * about a frame of a given width, in the host with the script that gives it that width.
+ */
 async function newPage(
   opts: {
     width?: number;
@@ -55,19 +53,16 @@ async function newPage(
     touch?: boolean;
   } = {},
 ): Promise<{ page: Page; context: BrowserContext }> {
-  const context = await browser.newContext({
-    viewport: { width: opts.width ?? 1100, height: opts.height ?? 800 },
-    hasTouch: opts.touch === true,
-    colorScheme: opts.dark ? "dark" : "light",
-    reducedMotion: opts.reduced ? "reduce" : "no-preference",
-  });
+  const sized = opts.width !== undefined || opts.height !== undefined;
+  const made = await host.newCard(sized ? opts : { plain: true, ...opts });
+  const { context, page } = made;
   // A pull request opens in a new window: nothing is fetched from GitHub in a test.
   await context.route("https://github.com/**", (route) => {
     githubOpened.push(route.request().url());
     return route.abort();
   });
   opened.push(context);
-  const page = await context.newPage();
+  cards.set(page, made);
   page.on("request", (req: Request) => {
     const frame = req.frame();
     if (
@@ -81,14 +76,17 @@ async function newPage(
   return { page, context };
 }
 
+const open = (page: Page, args: Record<string, unknown>): Promise<FrameLocator> =>
+  cardOf(page).open(args);
+const settled = (page: Page): Promise<void> => cardOf(page).settled();
+
 const reads = (id: string, tools = ["kiro_view_activity", "kiro_get_session"]) =>
   server.calls.filter((c) => tools.includes(c.tool) && c.args.sessionId === id);
 
-describe.skipIf(reason !== undefined)("the page in basic-host", () => {
+describe.skipIf(reason !== undefined)("the page in the plain host", () => {
   beforeAll(async () => {
     server = await startFixtureServer();
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url, "modern");
   }, 60_000);
 
   // A test that fails must not leave its card reading.
@@ -97,7 +95,6 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
   });
 
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
@@ -113,7 +110,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.step("run", "T1", "a", { title: "Fetch notes" });
     w.step("run", "T1", "b", { command: "npm test -- --run parser", status: "in_progress" });
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "run" });
+    const view = await open(page, { sessionId: "run" });
     await expect
       .poll(() => view.locator("#title").textContent(), { timeout: 15_000 })
       .toBe("Fix the parser");
@@ -164,7 +161,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.startTurn("away", "T1", "Keep going");
     w.step("away", "T1", "a");
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "away" });
+    const view = await open(page, { sessionId: "away" });
     await pw(view.locator(".row.step")).toHaveCount(1, { timeout: 15_000 });
     await expect
       .poll(() => reads("away", ["kiro_view_activity"]).length, { timeout: 10_000 })
@@ -208,7 +205,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.startTurn("gh", "T1", "First task");
     w.endTurn("gh", "T1");
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "gh" });
+    const view = await open(page, { sessionId: "gh" });
     await pw(view.locator(".turn")).toHaveCount(1, { timeout: 15_000 });
     await pw(view.locator(".who.github")).toHaveCount(0);
     w.startTurn("gh", "T2", "A review asked for changes", "github");
@@ -230,7 +227,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.startTurn("fail", "T1", "Review of me/tool#7", "github");
     w.endTurn("fail", "T1", "failed", "No Kiro key can be read for this login");
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "fail" });
+    const view = await open(page, { sessionId: "fail" });
     await pw(view.locator(".ending")).toHaveText(/Failed: No Kiro key can be read for this login/, {
       timeout: 15_000,
     });
@@ -244,7 +241,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.startTurn("stale", "T1", "Never finished");
     w.get("stale").status = "idle";
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "stale" });
+    const view = await open(page, { sessionId: "stale" });
     await pw(view.locator(".ending")).toHaveText("Ended. The result is not known.", {
       timeout: 15_000,
     });
@@ -257,7 +254,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.startTurn("gone", "T1", "Work");
     w.step("gone", "T1", "a");
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "gone" });
+    const view = await open(page, { sessionId: "gone" });
     await pw(view.locator(".row.step")).toHaveCount(1, { timeout: 15_000 });
     w.remove("gone");
     await pw(view.locator("#notice")).toHaveText("This session was deleted.", { timeout: 6_000 });
@@ -274,7 +271,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
       status: "deleted",
     });
     const other = await newPage();
-    const second = await open(other.page, host.url, { sessionId: "gone2" });
+    const second = await open(other.page, { sessionId: "gone2" });
     await pw(second.locator("#title")).toHaveText("Title from the opening call", {
       timeout: 15_000,
     });
@@ -285,7 +282,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
   it("says that a session cannot be found, and reads no more", async () => {
     server.world.add("theirs", { stranger: true });
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "theirs" });
+    const view = await open(page, { sessionId: "theirs" });
     await pw(view.locator("#title")).toHaveText("Session not found", { timeout: 15_000 });
     await pw(view.locator("#notice")).toContainText("cannot be found");
     const n = reads("theirs").length;
@@ -302,7 +299,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.queuePrompt("qfail", "P1", "Also update the changelog");
     w.failPrompt("qfail", "P1", "not_sent");
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "qfail" });
+    const view = await open(page, { sessionId: "qfail" });
     // The turn that runs, and the prompt that did not run: two entries, and the prompt only once.
     await pw(view.locator(".turn")).toHaveCount(2, { timeout: 15_000 });
     const failed = view.locator(".turn", { hasText: "Also update the changelog" });
@@ -339,7 +336,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
       "delivered",
     );
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "starting" });
+    const view = await open(page, { sessionId: "starting" });
     await pw(view.locator(".turn")).toHaveCount(1, { timeout: 15_000 });
     await pw(view.locator(".turn .asked")).toContainText("trailing commas");
     await pw(view.locator(".turn .ending")).toHaveText("Starting");
@@ -367,7 +364,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     const { page, context } = await newPage();
     // The page's clock is the test's: the turn is silent for as long as the test says.
     await page.clock.install();
-    const view = await open(page, host.url, { sessionId: "quiet" });
+    const view = await open(page, { sessionId: "quiet" });
     const live = view.locator(".live");
     await pw(view.locator("#fresh")).toHaveText("Read just now", { timeout: 15_000 });
     await pw(live).toHaveText("Running");
@@ -415,7 +412,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.add("woke", { title: "Woke" });
     const { page, context } = await newPage();
     await page.clock.install();
-    const view = await open(page, host.url, { sessionId: "woke" });
+    const view = await open(page, { sessionId: "woke" });
     await pw(view.locator("#status")).toHaveText("Idle", { timeout: 15_000 });
     await page.clock.fastForward("10:00");
     // Touch the card: it reads at once, as it does when a person sends a follow-up.
@@ -434,7 +431,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.listAdd("row-gone", 2, { title: "Fix the parser", status: "idle" });
     w.add("row-gone", { title: "Not the row's title", status: "deleted" });
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator(".session")).toHaveCount(1, { timeout: 15_000 });
     await view.getByRole("button", { name: /Open session Fix the parser/ }).click();
     await pw(view.locator("#notice")).toHaveText("This session was deleted.", { timeout: 15_000 });
@@ -449,7 +446,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
       w.listAdd(`f${String(i).padStart(3, "0")}`, 10 + i);
     }
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator(".session")).toHaveCount(100, { timeout: 15_000 });
     await view.locator("#more").focus();
     await pw(view.locator("#more")).toBeFocused();
@@ -468,7 +465,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.listAdd("work", 20, { title: "Works all the time", status: "running" });
     w.listAdd("rest", 25, { title: "At rest", status: "idle" });
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator(".session")).toHaveCount(2, { timeout: 15_000 });
     const working = view.locator(".session").filter({ hasText: "Works all the time" });
     await pw(working.locator(".sstatus")).toHaveText("Running");
@@ -489,7 +486,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
       w.listAdd(`m${String(i).padStart(3, "0")}`, 10 + i);
     }
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator(".session")).toHaveCount(100, { timeout: 15_000 });
     // A new session arrives, and the refresh that finds it is slow: Load more is chosen meanwhile.
     w.listAdd("m-new", 0, { title: "Newest" });
@@ -510,7 +507,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
       w.listAdd(`n${String(i).padStart(2, "0")}`, 10 + i);
     }
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator(".session")).toHaveCount(12, { timeout: 15_000 });
     // What a screen reader gets is each change of the live region's text.
     await view.locator("#announce").evaluate((el) => {
@@ -551,7 +548,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     // The server holds the first 200 characters of what was asked.
     w.startTurn("long", "T1", text.slice(0, 200));
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "long" });
+    const view = await open(page, { sessionId: "long" });
     const asked = view.locator(".turn .asked");
     await pw(asked).toHaveText(/\u2026$/, { timeout: 15_000 });
     const shown = (await asked.textContent()) ?? "";
@@ -565,7 +562,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.add("gap", { title: "Gap" });
     w.startTurn("gap", "T1", "Fix the parser");
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "gap" });
+    const view = await open(page, { sessionId: "gap" });
     await pw(view.locator(".live")).toHaveText("Running", { timeout: 15_000 });
     const gap = await view.locator(".live").evaluate((live) => {
       const word = (live.firstChild as Text).data;
@@ -594,7 +591,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
       w.listAdd(`h${String(i).padStart(3, "0")}`, 10 + i);
     }
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator(".session")).toHaveCount(100, { timeout: 15_000 });
     // The page of "Load more" answers after 3 seconds.
     server.delayNext("kiro_list_sessions", 3_000, (args) => typeof args.cursor === "string");
@@ -602,7 +599,15 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     await page.keyboard.press("Enter");
     await pw(view.locator("#more")).toHaveText("Loading\u2026");
     // The person goes on in the host's own text box: the chat, in a real host.
-    const box = page.locator("textarea");
+    // The Inspector has no chat: a text box is put in its page, as a person has one in a real host.
+    await page.evaluate(() => {
+      const chat = document.createElement("textarea");
+      chat.id = "host-chat";
+      chat.style.cssText =
+        "position:fixed;left:8px;bottom:8px;width:240px;height:60px;z-index:99999";
+      document.body.append(chat);
+    });
+    const box = page.locator("#host-chat");
     await box.fill("");
     await box.focus();
     await page.keyboard.type("hello ", { delay: 50 });
@@ -617,7 +622,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     server.world.add("flaky", { title: "Flaky" });
     server.failNext("kiro_view_activity", 2, "flaky");
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "flaky" });
+    const view = await open(page, { sessionId: "flaky" });
     await pw(view.locator("#notice")).toContainText("could not be read", { timeout: 15_000 });
     await pw(view.locator("#notice")).toContainText("Choose Refresh");
     const n = reads("flaky", ["kiro_view_activity"]).length;
@@ -634,9 +639,9 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     server.world.add("unread", { title: "Unread" });
     server.failNext("kiro_view_activity", 2, "unread");
     const { page, context } = await newPage({ width: 390, height: 844, touch: true });
-    const view = await open(page, host.url, { sessionId: "unread" });
+    const view = await open(page, { sessionId: "unread" });
     await pw(view.locator("#notice")).toContainText("could not be read", { timeout: 15_000 });
-    await settled(page, view);
+    await settled(page);
     // In view without scrolling: the notice stands under the title, not below a log's place.
     const notice = await view.locator("#notice").boundingBox();
     expect(notice).not.toBeNull();
@@ -660,7 +665,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     server.world.add("slowfirst", { title: "Slow first read" });
     server.failNext("kiro_view_activity", 1, "slowfirst");
     const { page, context } = await newPage({ width: 390, height: 844, touch: true });
-    const view = await open(page, host.url, { sessionId: "slowfirst" });
+    const view = await open(page, { sessionId: "slowfirst" });
     await pw(view.locator("#card")).toHaveClass(/boxed/);
     await pw(view.locator("#title")).toHaveText("Slow first read", { timeout: 15_000 });
     await pw(view.locator("#compose")).toBeVisible();
@@ -674,9 +679,9 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     server.world.add("longtitle", { title: LONG_TITLE });
     server.world.add("shorttitle", { title: "Fix the parser" });
     const { page, context } = await newPage({ width: 390, height: 844, touch: true });
-    const view = await open(page, host.url, { sessionId: "longtitle" });
+    const view = await open(page, { sessionId: "longtitle" });
     await pw(view.locator("#title")).toHaveText(LONG_TITLE, { timeout: 15_000 });
-    await settled(page, view);
+    await settled(page);
     const more = view.locator("#title-more");
     const summary = view.locator("#title-more-summary");
     await pw(summary).toBeVisible();
@@ -700,14 +705,14 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     // A tap opens it: the whole title is in view, and the same tap closes it again.
     await summary.tap();
     await pw(more).toHaveJSProperty("open", true);
-    await settled(page, view);
+    await settled(page);
     const open1 = await shape();
     expect(open1.cut).toBe(false);
     expect(open1.log).toBeGreaterThan(closed.log);
     await pw(summary).toContainText("Less");
     await summary.tap();
     await pw(more).toHaveJSProperty("open", false);
-    await settled(page, view);
+    await settled(page);
     expect(await shape()).toEqual(closed);
     // The keyboard: Enter opens it, Escape closes it and leaves the focus on the control.
     await summary.focus();
@@ -726,7 +731,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
 
     // A title that fits in two lines has no such control.
     const short = await newPage({ width: 390, height: 844 });
-    const shortView = await open(short.page, host.url, { sessionId: "shorttitle" });
+    const shortView = await open(short.page, { sessionId: "shorttitle" });
     await pw(shortView.locator("#title")).toHaveText("Fix the parser", { timeout: 15_000 });
     await pw(shortView.locator("#title-more")).toBeHidden();
     await short.context.close();
@@ -747,7 +752,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.say("html", "T1", `${evil}\n${longWord}\n`);
     w.endTurn("html", "T1", "failed", evil);
     const { page, context } = await newPage({ width: 320, height: 700 });
-    const view = await open(page, host.url, { sessionId: "html" });
+    const view = await open(page, { sessionId: "html" });
     await pw(view.locator(".row.said .text")).toContainText(longWord, { timeout: 15_000 });
     await pw(view.locator("#title")).toHaveText(`<b>${evil}</b>`);
     await pw(view.locator(".ending")).toContainText(evil);
@@ -776,7 +781,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.startTurn("a11y", "T1", "Work");
     w.step("a11y", "T1", "a");
     const { page, context } = await newPage({ reduced: true });
-    const view = await open(page, host.url, { sessionId: "a11y" });
+    const view = await open(page, { sessionId: "a11y" });
     await pw(view.locator(".row.step")).toHaveCount(1, { timeout: 15_000 });
     const log = view.locator("#log");
     await pw(log).toHaveAttribute("role", "log");
@@ -806,7 +811,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
       w.step("long", "T1", `s${i}`, { title: `Step number ${i}` });
     }
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "long" });
+    const view = await open(page, { sessionId: "long" });
     const log = view.locator("#log");
     await pw(view.locator(".row.step")).toHaveCount(80, { timeout: 15_000 });
     const atEnd = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 24);
@@ -837,7 +842,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     }
     w.endTurn("deep", "T1");
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "deep" });
+    const view = await open(page, { sessionId: "deep" });
     await pw(view.locator("#earlier")).toHaveText("Earlier activity is in Kiro Web.", {
       timeout: 15_000,
     });
@@ -870,7 +875,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     ];
     server.calls.length = 0;
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator("#title")).toHaveText("Kiro sessions", { timeout: 15_000 });
     await pw(view.locator(".session")).toHaveCount(5);
     await pw(names(view)).toHaveText([
@@ -917,7 +922,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
   it("says in one sentence that there are no sessions", async () => {
     server.world.listing.length = 0;
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator("#listnote")).toHaveText("You have no sessions.", { timeout: 15_000 });
     await pw(view.locator(".session")).toHaveCount(0);
     await pw(view.locator("#more")).toBeHidden();
@@ -936,7 +941,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     }
     server.calls.length = 0;
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator(".session")).toHaveCount(4, { timeout: 15_000 });
     await pw(view.locator("#listnote")).toBeHidden();
     await pw(view.locator("#more")).toBeHidden();
@@ -955,7 +960,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     }
     server.calls.length = 0;
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator(".session")).toHaveCount(100, { timeout: 15_000 });
     await pw(view.locator("#more")).toBeVisible();
     // The list is a box that scrolls, so that the button below it stays in reach.
@@ -1003,7 +1008,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.add("k-two", { title: "Second one" });
     server.calls.length = 0;
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator(".session")).toHaveCount(2, { timeout: 15_000 });
     const second = view.getByRole("button", { name: /^Open session Second one/ });
     const first = view.getByRole("button", { name: /^Open session First one/ });
@@ -1059,7 +1064,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     });
     w.listAdd("h-3", 3, { title: "word ".repeat(120) });
     const { page, context } = await newPage({ width: 320, height: 700 });
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator(".session")).toHaveCount(3, { timeout: 15_000 });
     await pw(names(view).first()).toHaveText(`<b>${evil}</b>`);
     await pw(view.locator(".srepos").first()).toHaveText("me/<i>tool</i>");
@@ -1099,7 +1104,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     server.failNext("kiro_list_sessions", 2);
     server.calls.length = 0;
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     // The two failed reads are the page's own, 30 seconds apart.
     await pw(view.locator("#notice")).toContainText("could not be read", { timeout: 50_000 });
     await pw(view.locator("#notice")).toContainText("Choose Refresh");
@@ -1115,7 +1120,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
   it("keeps a card that was opened on a session on it, with no way back", async () => {
     server.world.add("pinned", { title: "Pinned" });
     const { page, context } = await newPage();
-    const view = await open(page, host.url, { sessionId: "pinned" });
+    const view = await open(page, { sessionId: "pinned" });
     await pw(view.locator("#title")).toHaveText("Pinned", { timeout: 15_000 });
     await pw(view.locator("#back")).toBeHidden();
     await pw(view.locator("#sessions")).toBeHidden();
@@ -1128,7 +1133,7 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
     w.listAdd("o-1", 1, { title: "Off screen" });
     server.calls.length = 0;
     const { page, context } = await newPage();
-    const view = await open(page, host.url, {});
+    const view = await open(page, {});
     await pw(view.locator(".session")).toHaveCount(1, { timeout: 15_000 });
     // On screen it reads again after 30 seconds.
     await expect.poll(() => listReads().length, { timeout: 40_000 }).toBe(2);
@@ -1158,16 +1163,15 @@ describe.skipIf(reason !== undefined)("the page in basic-host", () => {
 
 describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots", () => {
   const combos = [
-    { name: "wide-light", width: 1100, height: 800, dark: false },
-    { name: "wide-dark", width: 1100, height: 800, dark: true },
-    { name: "phone-light", width: 390, height: 844, dark: false },
-    { name: "phone-dark", width: 390, height: 844, dark: true },
+    { name: "wide-light", width: 1100, height: 1300, dark: false },
+    { name: "wide-dark", width: 1100, height: 1300, dark: true },
+    { name: "phone-light", width: 390, height: 1300, dark: false },
+    { name: "phone-dark", width: 390, height: 1300, dark: true },
   ];
 
   beforeAll(async () => {
     server = await startFixtureServer();
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url, "modern");
     const w = server.world;
     w.add("running", {
       title: "Fix the parser",
@@ -1211,7 +1215,6 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots", () =
   }, 60_000);
 
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
@@ -1221,7 +1224,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots", () =
       mkdirSync(SHOTS as string, { recursive: true });
       for (const state of ["running", "completed", "failed", "github", "deleted"]) {
         const { page, context } = await newPage(combo);
-        const view = await open(page, host.url, { sessionId: state });
+        const view = await open(page, { sessionId: state });
         await view.locator("#fresh").filter({ hasText: "Read" }).waitFor({ timeout: 15_000 });
         await view.locator("#title").waitFor();
         await sleep(800);
@@ -1301,7 +1304,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots", () =
         server.world.listing.length = 0;
         state.fill(server.world);
         const { page, context } = await newPage(combo);
-        const view = await open(page, host.url, {});
+        const view = await open(page, {});
         await view.locator("#fresh").filter({ hasText: "Read" }).waitFor({ timeout: 15_000 });
         await pw(view.locator(".session")).toHaveCount(state.rows);
         await sleep(800);
@@ -1319,16 +1322,15 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots", () =
  */
 describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the fixes", () => {
   const combos = [
-    { name: "wide-light", width: 1100, height: 800, dark: false },
-    { name: "wide-dark", width: 1100, height: 800, dark: true },
-    { name: "phone-light", width: 390, height: 844, dark: false },
-    { name: "phone-dark", width: 390, height: 844, dark: true },
+    { name: "wide-light", width: 1100, height: 1300, dark: false },
+    { name: "wide-dark", width: 1100, height: 1300, dark: true },
+    { name: "phone-light", width: 390, height: 1300, dark: false },
+    { name: "phone-dark", width: 390, height: 1300, dark: true },
   ];
 
   beforeAll(async () => {
     server = await startFixtureServer();
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url, "modern");
     const w = server.world;
     w.add("prompt-failed", { title: "Fix the parser" });
     w.startTurn("prompt-failed", "T1", "Fix the parser so that it accepts trailing commas");
@@ -1357,7 +1359,6 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
   }, 60_000);
 
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
@@ -1370,7 +1371,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
 
       for (const state of ["prompt-failed", "prompt-starting"]) {
         const { page, context } = await newPage(combo);
-        const view = await open(page, host.url, { sessionId: state });
+        const view = await open(page, { sessionId: state });
         await view.locator("#fresh").filter({ hasText: "Read" }).waitFor({ timeout: 15_000 });
         await sleep(800);
         await shot(page, state);
@@ -1380,7 +1381,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
       {
         const { page, context } = await newPage(combo);
         await page.clock.install();
-        const view = await open(page, host.url, { sessionId: "turn-quiet" });
+        const view = await open(page, { sessionId: "turn-quiet" });
         await view.locator("#fresh").filter({ hasText: "Read" }).waitFor({ timeout: 15_000 });
         await pw(view.locator("#title")).toHaveText("Migrate the build", { timeout: 15_000 });
         await page.clock.fastForward("14:30");
@@ -1394,7 +1395,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
 
       {
         const { page, context } = await newPage(combo);
-        const view = await open(page, host.url, { sessionId: "turn-quiet" });
+        const view = await open(page, { sessionId: "turn-quiet" });
         await view.locator("#fresh").filter({ hasText: "Read" }).waitFor({ timeout: 15_000 });
         await pw(view.locator("#title")).toHaveText("Migrate the build", { timeout: 15_000 });
         server.failNext("kiro_view_activity", 1, "turn-quiet");
@@ -1406,7 +1407,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
 
       {
         const { page, context } = await newPage(combo);
-        const view = await open(page, host.url, {});
+        const view = await open(page, {});
         await pw(view.locator(".session")).toHaveCount(100, { timeout: 15_000 });
         await view.getByRole("button", { name: /Open session Fix the parser/ }).click();
         await pw(view.locator("#notice")).toHaveText("This session was deleted.", {
@@ -1419,7 +1420,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
 
       {
         const { page, context } = await newPage(combo);
-        const view = await open(page, host.url, {});
+        const view = await open(page, {});
         await pw(view.locator(".session")).toHaveCount(100, { timeout: 15_000 });
         await view.locator("#more").focus();
         await page.keyboard.press("Enter");
@@ -1436,14 +1437,13 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
 /** The list with a running session that has no time, and a running turn with a space after its mark. */
 describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the list", () => {
   const combos = [
-    { name: "wide-light", width: 1100, height: 800, dark: false },
-    { name: "phone-dark", width: 390, height: 844, dark: true },
+    { name: "wide-light", width: 1100, height: 1300, dark: false },
+    { name: "phone-dark", width: 390, height: 1300, dark: true },
   ];
 
   beforeAll(async () => {
     server = await startFixtureServer();
-    host = await startBasicHost(server.url);
-    browser = await chromium.launch();
+    host = await startCardHost(server.url, "modern");
     const w = server.world;
     w.listAdd("a", 20, { title: "Migrate the build", status: "running" });
     w.listAdd("b", 25, { title: "Fix the parser", status: "idle" });
@@ -1453,7 +1453,6 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
   }, 60_000);
 
   afterAll(async () => {
-    await browser?.close();
     await host?.stop();
     await server?.close();
   });
@@ -1463,7 +1462,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
       mkdirSync(SHOTS as string, { recursive: true });
       {
         const { page, context } = await newPage(combo);
-        const view = await open(page, host.url, {});
+        const view = await open(page, {});
         await pw(view.locator(".session")).toHaveCount(3, { timeout: 15_000 });
         await sleep(500);
         await page.screenshot({ path: join(SHOTS as string, `list-running-${combo.name}.png`) });
@@ -1471,7 +1470,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
       }
       {
         const { page, context } = await newPage(combo);
-        const view = await open(page, host.url, { sessionId: "turn" });
+        const view = await open(page, { sessionId: "turn" });
         await pw(view.locator(".live")).toHaveText("Running", { timeout: 15_000 });
         await sleep(500);
         await page.screenshot({ path: join(SHOTS as string, `running-mark-${combo.name}.png`) });
@@ -1482,4 +1481,3 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
 });
 
 // Keep the helper imported for readers of the file: the card is always the host's inner frame.
-void viewOf;
