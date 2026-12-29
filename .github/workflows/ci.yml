@@ -89,10 +89,11 @@ jobs:
 
   # (c) The browser suites, with Chromium, in the web client of the MCP Inspector (test/browser/
   # card-host.ts), a dev dependency of mcp that `pnpm install` takes from the store cache, with no
-  # build. The files of one runner run one after the other; vitest's --shard spreads the files over
-  # runners, and a file that is added is in some shard without a change here.
+  # build. The files of one runner run one after the other. every-button.test.ts, the longest by far
+  # (about 6 minutes), has a runner of its own; vitest's --shard spreads the other files over four,
+  # and a file that is added is in some shard without a change here.
   browser:
-    name: browser tests (${{ matrix.shard }}/4)
+    name: browser tests (${{ matrix.part }})
     needs: changes
     if: ${{ needs.changes.outputs.suites == 'true' }}
     runs-on: ubuntu-latest
@@ -101,7 +102,7 @@ jobs:
       # Every shard's result is worth having.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        part: ["1/4", "2/4", "3/4", "4/4", "every button"]
     env:
       # A browser suite that cannot run fails here instead of being skipped (docs/testing.md).
       KIRO_REMOTE_REQUIRE_SUITES: browser
@@ -131,10 +132,16 @@ jobs:
       # The system libraries are not in the cache, so they are installed on every run.
       - name: Install Chromium's system libraries
         run: pnpm --filter @nikovirtala/kiro-remote-mcp exec playwright install-deps chromium
-      - name: Test the browser project, shard ${{ matrix.shard }} of 4
+      - name: Test the browser project, ${{ matrix.part }}
         env:
-          SHARD: ${{ matrix.shard }}
-        run: pnpm --filter @nikovirtala/kiro-remote-mcp exec vitest run --project browser --shard="$SHARD/4"
+          PART: ${{ matrix.part }}
+          EVERY_BUTTON: test/browser/every-button.test.ts
+        run: |
+          if [ "$PART" = "every button" ]; then
+            pnpm --filter @nikovirtala/kiro-remote-mcp exec vitest run --project browser "$EVERY_BUTTON"
+          else
+            KIRO_REMOTE_BROWSER_EXCLUDE="$EVERY_BUTTON" pnpm --filter @nikovirtala/kiro-remote-mcp exec vitest run --project browser --shard="$PART"
+          fi
 
   # (d) The suites that run on the AWS Emulator. AWS says it needs no account, and the job holds no
   # credentials (docs/testing.md#what-runs-where). The packages with emulator suites run in full: a
