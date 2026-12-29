@@ -23,8 +23,10 @@
 //     the script says so and stops, with a warning while a pull request is open for the branch,
 //     and red when none is, because then no version is proposed until a person merges the commit
 //     or deletes the branch (closing the pull request is not enough).
-//   - An open pull request for the same version whose title or body is of an older one (a run that
-//     failed between the push and the edit) gets its title and body repaired first.
+//   - An open pull request for the same version whose body does not hold the marker of that
+//     version (a run that failed between the push and the edit) gets its title and body repaired
+//     first. The title alone is not looked at: a person may have changed it, and the body's
+//     marker says which version the pull request is for.
 //   - An open pull request of the workflow for a version that main held and left gets auto-merge
 //     turned off, read back as off.
 //   - GitHub may answer a read right after a write with the old state: such reads, and gh pr merge
@@ -527,7 +529,7 @@ try {
     }
     if (state.version === next) {
       say(`Pull request #${open.number} is open for kiro-cli ${next} already.`);
-      if (open.title !== title || !String(open.body ?? "").includes(marker)) {
+      if (!String(open.body ?? "").includes(marker)) {
         write(
           `repos/${repo}/pulls/${open.number}`,
           { title, body: body(current) },
