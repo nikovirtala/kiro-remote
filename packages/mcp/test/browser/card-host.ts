@@ -17,7 +17,8 @@
  *
  * - `lacks: ["message"]` is a host that does not declare that capability (so the card offers none),
  * - `refuses: ["message"]` answers such a request with an error, as a host whose person says no,
- * - `neverAnswers: ["message"]` never answers such a request, as a host whose person never decides.
+ * - `neverAnswers: ["message"]` never answers such a request, as a host whose person never decides,
+ * - `sendsNoInput: true` hands the card the result of its opening call and not the arguments.
  *
  * `card.refuse(...)` and `card.neverAnswer(...)` change the last two while the card is open.
  *
@@ -85,6 +86,12 @@ export interface CardOptions {
   refuses?: HostRequest[];
   /** Requests the host never answers. */
   neverAnswers?: HostRequest[];
+  /**
+   * The host hands the card the result of the call that opened it and not its arguments
+   * (`ui/notifications/tool-input` never reaches the card), as the Inspector does when it opens an
+   * app from an address with `autoOpen`.
+   */
+  sendsNoInput?: boolean;
 }
 
 /** A `ui/message` request, as the host received it. */
@@ -170,6 +177,7 @@ function standBetween(setup: {
   lacks: string[];
   refuses: string[];
   neverAnswers: string[];
+  sendsNoInput: boolean;
 }): void {
   const KEYS: Record<string, string> = {
     "ui/message": "message",
@@ -216,6 +224,13 @@ function standBetween(setup: {
     window.addEventListener(
       "message",
       (event) => {
+        if (
+          setup.sendsNoInput &&
+          (event.data as { method?: string } | null)?.method === "ui/notifications/tool-input"
+        ) {
+          event.stopImmediatePropagation();
+          return;
+        }
         const caps = (
           event.data as { result?: { hostCapabilities?: Record<string, unknown> } } | null
         )?.result?.hostCapabilities;
@@ -515,7 +530,8 @@ export class CardHost {
         options.height !== undefined ||
         options.lacks ||
         options.refuses ||
-        options.neverAnswers)
+        options.neverAnswers ||
+        options.sendsNoInput)
     ) {
       throw new Error("a plain host keeps its own frame and has no switches");
     }
@@ -535,6 +551,7 @@ export class CardHost {
         lacks: options.lacks ?? [],
         refuses: options.refuses ?? [],
         neverAnswers: options.neverAnswers ?? [],
+        sendsNoInput: options.sendsNoInput === true,
       });
     }
     return new Card(await context.newPage(), context, this, options);
