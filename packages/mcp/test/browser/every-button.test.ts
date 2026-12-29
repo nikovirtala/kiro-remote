@@ -204,10 +204,10 @@ interface State {
   /** The buttons of the state must be off: the state is the gap in which a button waits for the record. */
   inert?: boolean;
   /**
-   * The card is longer than the screen: each button that writes is also pressed twice on one
-   * spot, 600 ms and 2 seconds apart, with the answers of writes 300 ms late.
+   * Buttons that are also pressed twice on one spot, 600 ms and 2 seconds apart, with a mouse and
+   * a finger, with the answers of writes 300 ms late: every button that writes, or these.
    */
-  long?: boolean;
+  long?: true | string[];
 }
 
 const w = () => server.world;
@@ -516,6 +516,45 @@ const STATES: State[] = [
     },
   },
   {
+    name: "a follow-up of five lines typed",
+    // After Send the box is empty and one line high again: what is below it comes up.
+    long: ["#compose-send"],
+    setup: (world, c) => base(world, c, { running: true }),
+    prepare: (_p, view) => typeText(view, "one\ntwo\nthree\nfour\nfive"),
+  },
+  {
+    name: "two follow-ups that the server refused",
+    // Dismiss of the first: the log keeps its height, so the turn above does not come down under
+    // the finger (render.ts, keepLogHeight). Send again moves the entry below up: issue 1hxgmvc9.
+    long: ["#log [data-act=dismiss]"],
+    setup: (world, c) => base(world, c),
+    async prepare(_p, view, c) {
+      for (const text of ["first text", "second text"]) {
+        server.refuseNext("kiro_send_prompt", "forbidden", c.id);
+        await typeText(view, text);
+        await view.locator("#compose-send").click();
+        await pw(view.locator(".follow .fu-words").filter({ hasText: "Not sent" })).toHaveCount(
+          text === "first text" ? 1 : 2,
+          { timeout: 10_000 },
+        );
+      }
+    },
+  },
+  {
+    name: "a link that is not confirmed, on a list longer than the screen",
+    long: true,
+    retries: "kiro_link_pull_request",
+    setup: (world, c) => base(world, c, { links: Array.from({ length: 22 }, (_, i) => i + 1) }),
+    async prepare(_p, view, c) {
+      await pw(view.locator("#pulls button")).toHaveCount(22, { timeout: 10_000 });
+      dropAll("kiro_link_pull_request", c);
+      await putPr(view, c.pr(70));
+      await view.locator("#pr-link").click();
+      await pw(place(view).filter({ hasText: "Try again" })).toBeVisible({ timeout: 25_000 });
+      server.stopDropping("kiro_link_pull_request", c.id);
+    },
+  },
+  {
     name: "the list of sessions",
     list: true,
     shared(world) {
@@ -673,6 +712,9 @@ interface Plan {
 async function centre(page: Page, target: Locator) {
   await target.scrollIntoViewIfNeeded();
   let last = "";
+  // Three looks in a row at the same place: the card has read what it opened with. (What a
+  // press itself moves comes after this, and is what the test looks for.)
+  let same = 0;
   for (let i = 0; i < 40; i++) {
     const b = await target.boundingBox();
     if (!b) {
@@ -687,7 +729,8 @@ async function centre(page: Page, target: Locator) {
       await sleep(150);
       continue;
     }
-    if (at === last) {
+    same = at === last ? same + 1 : 0;
+    if (same >= 2) {
       const x = b.x + b.width / 2;
       const y = b.y + b.height / 2;
       // What is under the point, as the card sees it: the button, or something in it.
@@ -1405,7 +1448,11 @@ describe.skipIf(reason !== undefined)("every button of the card in basic-host", 
         const before = done.get(f.name) ?? 0;
         done.set(f.name, before + 1);
         const writes = TABLE[f.name]?.writes !== null;
-        if (state.long && writes) {
+        // EVERY_BUTTON_PAUSES=all presses every button so, in the first state that shows it, to
+        // look for what moves under a press anywhere in the card.
+        const pausesAll = process.env.EVERY_BUTTON_PAUSES === "all" && before === 0;
+        const paused = state.long === true ? writes : (state.long?.includes(f.name) ?? false);
+        if (paused || pausesAll) {
           for (const device of ["mouse", "touch"] as const) {
             for (const pattern of ["two-600", "two-2000"] as const) {
               tasks.push(() => run({ state, device, found: f }, pattern));
