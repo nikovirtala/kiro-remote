@@ -634,6 +634,8 @@ export function clearSession(refs: Refs): void {
   refs.unread = false;
   refs.stick = true;
   refs.jump.hidden = true;
+  delete refs.log.dataset.pad;
+  refs.log.style.paddingBottom = "";
   refs.log.scrollTop = 0;
   refs.moreFrom = null;
   refs.known = null;
@@ -701,7 +703,9 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
   }
   if (!gone || kept) {
     const before = refs.log.scrollHeight;
+    const pad = Number(refs.log.dataset.pad ?? 0);
     drawLog(doc, refs, s, now);
+    keepLogHeight(refs.log, before, pad);
     if (refs.stick) {
       refs.log.scrollTop = refs.log.scrollHeight;
     } else if (refs.log.scrollHeight > before) {
@@ -714,6 +718,25 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
   keepFocus(doc, active, [entryTarget(after), refs.log, refs.title]);
   announceFollowUps(refs, s);
   renderClock(refs, s, now);
+}
+
+/**
+ * A log that is scrolled keeps its height when a draw takes something away (Dismiss or Discard of
+ * a follow-up at its end): the height that went stays as space at its end, so the rows above do
+ * not move down under a finger or a pointer (SV-61). What arrives later fills that space first.
+ */
+function keepLogHeight(log: HTMLElement, before: number, pad: number): void {
+  const change = log.scrollHeight - before;
+  let next = pad;
+  if (change < 0 && log.scrollTop > 0) {
+    next = pad - change;
+  } else if (change > 0) {
+    next = Math.max(0, pad - change);
+  }
+  if (next !== pad) {
+    log.dataset.pad = String(next);
+    log.style.paddingBottom = next > 0 ? `${2 + next}px` : "";
+  }
 }
 
 /** The entries of the log after the one that holds `from`, in order. */
