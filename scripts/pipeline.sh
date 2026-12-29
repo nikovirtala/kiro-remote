@@ -120,24 +120,36 @@ case "$COMMAND" in
     fi
     TOPIC_ARN="arn:aws:sns:$REGION:$ACTUAL_ACCOUNT:$NOTIFY_TOPIC"
     SUBSCRIBED=""
+    SUBSCRIBED_COUNT=0
     if SUBS_OUT="$(aws sns list-subscriptions-by-topic --topic-arn "$TOPIC_ARN" --query "Subscriptions[?Protocol=='email'].Endpoint" --output text 2>&1)"; then
-      SUBS_OUT="${SUBS_OUT//None/}"
-      read -r -a SUBS <<< "$SUBS_OUT"
-      [ "${#SUBS[@]}" -le 1 ] || die "the topic $NOTIFY_TOPIC has ${#SUBS[@]} email subscriptions: pass --alarm-email to say which one the stack keeps; nothing was deployed."
-      SUBSCRIBED="${SUBS[0]:-}"
-      if [ -n "$SUBSCRIBED" ]; then
-        [[ "$SUBSCRIBED" =~ $EMAIL_PATTERN ]] || die "the topic's email subscription is not an address ('$SUBSCRIBED'); nothing was deployed."
-      fi
+      # Only an answer that is None as a whole means no subscription. No array: bash 3.2 and `set -u`.
+      [ "$SUBS_OUT" != "None" ] || SUBS_OUT=""
+      set -f
+      for ADDRESS in $SUBS_OUT; do
+        SUBSCRIBED_COUNT=$((SUBSCRIBED_COUNT + 1))
+        [ -n "$SUBSCRIBED" ] || SUBSCRIBED="$ADDRESS"
+      done
+      set +f
     elif [[ "$SUBS_OUT" == *NotFound* ]]; then
       log "no topic $NOTIFY_TOPIC yet: this is the first deploy of the stack."
     else
       die "could not read the email subscription of the topic $NOTIFY_TOPIC, so the deploy could remove it; nothing was deployed. $SUBS_OUT"
     fi
-    if [ -z "$ALARM_EMAIL_GIVEN" ] && [ -n "$SUBSCRIBED" ]; then
+    LOWER_GIVEN="$(printf %s "$ALARM_EMAIL" | tr 'A-Z' 'a-z')"
+    LOWER_SUBSCRIBED="$(printf %s "$SUBSCRIBED" | tr 'A-Z' 'a-z')"
+    if [ -n "$ALARM_EMAIL_GIVEN" ]; then
+      # An address that is given decides.
+      if [ "$SUBSCRIBED_COUNT" -ge 2 ]; then
+        log "the topic $NOTIFY_TOPIC has $SUBSCRIBED_COUNT email subscriptions: the stack keeps the one that was given, $ALARM_EMAIL."
+      elif [ "$SUBSCRIBED_COUNT" -eq 1 ] && [ "$LOWER_GIVEN" != "$LOWER_SUBSCRIBED" ]; then
+        log "CHANGING the email subscription of the topic $NOTIFY_TOPIC from $SUBSCRIBED to $ALARM_EMAIL (the new address gets a mail to confirm)."
+      fi
+    elif [ "$SUBSCRIBED_COUNT" -ge 2 ]; then
+      die "the topic $NOTIFY_TOPIC has $SUBSCRIBED_COUNT email subscriptions: pass --alarm-email with the one the stack keeps; nothing was deployed."
+    elif [ "$SUBSCRIBED_COUNT" -eq 1 ]; then
+      [[ "$SUBSCRIBED" =~ $EMAIL_PATTERN ]] || die "the topic's email subscription is not an address ('$SUBSCRIBED'); nothing was deployed."
       ALARM_EMAIL="$SUBSCRIBED"
       log "keeping the email subscription of the topic $NOTIFY_TOPIC: $SUBSCRIBED"
-    elif [ -n "$ALARM_EMAIL_GIVEN" ] && [ -n "$SUBSCRIBED" ] && [ "$(printf %s "$ALARM_EMAIL" | tr 'A-Z' 'a-z')" != "$(printf %s "$SUBSCRIBED" | tr 'A-Z' 'a-z')" ]; then
-      log "CHANGING the email subscription of the topic $NOTIFY_TOPIC from $SUBSCRIBED to $ALARM_EMAIL (the new address gets a mail to confirm)."
     fi
     CONTEXT=( -c "pipelineConnectionArn=$CONNECTION_ARN" )
     [ -z "$ALARM_EMAIL" ] || CONTEXT+=( -c "pipelineAlarmEmail=$ALARM_EMAIL" )
