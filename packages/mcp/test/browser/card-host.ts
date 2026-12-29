@@ -407,20 +407,31 @@ export class Card {
     return this.view;
   }
 
-  /** Wait until the card's frame has stopped moving. */
+  /**
+   * Wait until the card has held still: its frame stays in one place and at one size, and the
+   * card's own document keeps its height, width and scroll, for three looks 100 ms apart.
+   */
   async settled(): Promise<void> {
     const frame = this.page.locator("iframe").first();
+    const card = this.view.locator("html");
     let last = "";
     let same = 0;
     for (let i = 0; i < 100 && same < 3; i++) {
       const box = await frame.boundingBox();
-      const place = JSON.stringify(box);
-      same = place === last ? same + 1 : 0;
+      const inside = await card
+        .evaluate(() => [
+          document.documentElement.scrollHeight,
+          document.documentElement.scrollWidth,
+          Math.round(scrollY),
+        ])
+        .catch(() => null);
+      const place = JSON.stringify([box, inside]);
+      same = place === last && inside !== null ? same + 1 : 0;
       last = place;
       await new Promise((r) => setTimeout(r, 100));
     }
     if (same < 3) {
-      throw new Error("the card's frame did not settle");
+      throw new Error("the card did not hold still");
     }
   }
 
