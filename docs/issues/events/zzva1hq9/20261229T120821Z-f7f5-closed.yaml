@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0V7512ZWVZRCMSHBHJF7F5
+subject: zzva1hq9
+type: closed
+at: 2026-12-29T12:08:21Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Closed on what is known. The view, with its follow-up box, pull requests and Discuss in chat, has been in daily use in Claude since 2026-12-26. Tests show the rest of the gate. A follow-up runs word for word: packages/mcp/test/browser/session-view.test.ts 'sends a follow-up from the card to the real server: the text arrives byte for byte, and the card shows it once', and 'says that the login may not send prompts, keeps the text, and makes no second call (q6khw73b)'. A pull request is linked and waited for from the card: session-view.test.ts 'links, unlinks, waits for and stops waiting for a pull request on the real server, which the record then shows', pull-requests.test.ts, and every-button.test.ts (one press is one call). The model can look before it acts: discuss-note.test.ts 'follows a follow-up, a link, a wait, an unlink and a stop, in the words of the design, with ids and pull requests from the server' (the note to the model), and mcp-apps.test.ts 'tells the model to read the view's saved state or the session before it acts on that session (SV-54)'. No record names a check of what the model did in a given conversation. Anything found later is an issue of its own."
+data:
+  resolution: done

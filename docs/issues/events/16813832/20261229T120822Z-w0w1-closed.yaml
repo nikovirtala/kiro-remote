@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0V75YDPPZ57QDCHY1WW0W1
+subject: "16813832"
+type: closed
+at: 2026-12-29T12:08:22Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Closed on what is known. The card's delete has been in daily use in Claude since it went live (#98, 2026-12-28); the view itself since 2026-12-26. Tests show the rest of the gate. The card says Being deleted at once and then Deleted, with one call: packages/mcp/test/browser/delete.test.ts 'deletes with one call, says Being deleted, takes every action away, and then says that it is deleted'. A delete during a running turn on the deployed stack is deleting at once and deleted within a minute: e2e/src/run.test.ts '(l) rest-delete-turn deletes during a running command: deleting at once, a prompt refused, deleted within a minute, the turn failed', and gate 1 of the delete plan (34n25jpp: deleted 7 s after a delete 15.6 s into a turn). No record names a check of that step from a card in Claude. Anything found later is an issue of its own."
+data:
+  resolution: done
