@@ -158,9 +158,35 @@ describe("pipeline.sh bootstrap and the topic's email subscription", () => {
     expect(r.out).not.toContain("CHANGING");
   });
 
-  it("stops when the topic has several email subscriptions and no address is given", () => {
+  it("stops when the topic has several email subscriptions and no address is given, and says to pass one", () => {
     const r = bootstrap([], { FAKE_SUBS: "a@example.com\tb@example.com" });
     expect(r.status).not.toBe(0);
     expect(r.deployed).toBe(false);
+    expect(r.out).toContain("pass --alarm-email");
+  });
+
+  it("goes on with an address that is given when the topic has several, and announces which one the stack keeps", () => {
+    const r = bootstrap(["--alarm-email", "a@example.com"], {
+      FAKE_SUBS: "a@example.com\tb@example.com",
+    });
+    expect(r.status).toBe(0);
+    expect(r.email).toBe("a@example.com");
+    expect(r.out).toContain("the stack keeps the one that was given, a@example.com");
+  });
+
+  it("takes only an answer that is None as a whole for no subscription: an address that starts or ends with None is kept as it is", () => {
+    for (const address of ["NoneUser@example.com", "user@None.example.com", "user@example.None"]) {
+      const r = bootstrap([], { FAKE_SUBS: address });
+      expect(r.status, address).toBe(0);
+      expect(r.email, address).toBe(address);
+    }
+  });
+
+  it("is written for bash 3.2 and set -u: no array, no case conversion, no mapfile", () => {
+    const text = readFileSync(SCRIPT, "utf8").replace(/^\s*#.*$/gm, "");
+    const bootstrapPart = text.slice(text.indexOf("bootstrap)"), text.indexOf("status|unfreeze"));
+    expect(bootstrapPart).not.toMatch(
+      /read -r -a|mapfile|readarray|declare -A|\$\{[A-Za-z_]+,,\}|\$\{[A-Za-z_]+\^\^\}|\$\{#[A-Za-z_]+\[@\]\}/,
+    );
   });
 });
