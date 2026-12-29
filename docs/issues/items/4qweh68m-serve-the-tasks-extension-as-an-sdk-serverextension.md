@@ -1,12 +1,12 @@
-# Serve the Tasks extension as an SDK ServerExtension
+# Serve the Tasks extension with the SDK's TasksExtension
 
 ## Goal
-Move the hand-written TasksExtension in packages/mcp/src/tasks/ onto the `ServerExtension` that @modelcontextprotocol/server 2.5.0 added, so `tasks/get`, `tasks/update` and `tasks/cancel` register through `ctx.handle` and the task answer wraps `tools/call` through `ctx.use`, and the `afterToolCall` hook in the server factory goes.
+Replace the hand-written TasksExtension in packages/mcp/src/tasks/ with the SDK's (`@modelcontextprotocol/server/ext/tasks`, released in 2.6.0), installed as a ServerExtension through the server's `extensions` option, and remove the `afterToolCall` hook from the server factory.
 
 ## Notes
-The module was written for 2.4.0, which had neither (its header lists the differences each gap forced, and adr:wacaw8qk records the choice). 2.5.0 still has no `ext/tasks` of its own, so the TurnTaskStore stays ours; only the wiring moves. The tool answers must stay byte for byte: the tools-list fixture, the task tests and the e2e Tasks cases are the check. If the SDK later ships `ext/tasks`, that is a separate decision.
+The first version of this issue kept our extension and moved only its wiring, because 2.5.0 had no ext/tasks. 2.6.0 has it, so the whole wire goes. The stores (TurnTaskStore, DeleteTaskStore, WaitTaskStore, KindTaskStore) stay ours, because the SDK's store is in-process. Tool answers stay byte for byte. Two intended differences: tasks/update requires `inputResponses` as the specification does, and the Tasks extension is listed before Skills in the capabilities (key order only, off-reference fixture captured again). adr:t01wmfmm supersedes adr:wacaw8qk for this.
 
 ## Done when
-- TasksExtension attaches as a ServerExtension and the factory has no afterToolCall hook
-- Every packages/mcp test and the e2e Tasks cases pass unchanged
+- The SDK's TasksExtension serves tasks/get, tasks/update and tasks/cancel, and a ServerExtension of ours wraps tools/call; the factory has no afterToolCall hook
+- Every packages/mcp test passes, with only the tasks/update helper and the capability key order of the off-reference fixture changed
 - The header of tasks-extension.ts and docs/mcp.md describe the new wiring
