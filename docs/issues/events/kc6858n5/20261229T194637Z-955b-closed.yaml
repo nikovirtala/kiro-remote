@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB1NE8PZDKVVNXFTJFKQ955B
+subject: kc6858n5
+type: closed
+at: 2026-12-29T19:46:37Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Step 1 was #109; step 2 is #116. Every remaining file runs in the Inspector by the rule: session-view (10 tests, now 12), delete (42), every-button (4), follow-up (41), pull-requests (49) and session-page (51), with no assertion dropped (titles compared before and after; session-view's tool-list test reads the server's list instead of basic-host's select). The plain host by default; the script only for a frame of a given width (320, 390, text at 200%, phones, screenshots), a host that takes notes (the delete's note) or messages (every-button), or one that sends no tool-input. Tests that proved nothing in a fixed frame were changed and shown red with the fault put in: the six page-scroll tests of pull-requests now read the card's own scroll and the pressed button too; with follow-place.ts back only the SV-61 test is red (card scroll 0 to 648), the five bwxxm5dg tests stay green since that code stopped at the person's scroll or key, and all six are red with a card that always scrolls what came of a press into view. Also changed: the double tap on Dismiss at 320 in delete, the not-found test of session-view and the Load more focus test of session-page. What basic-host's settled() caught, a card that stops telling the host its size, has a test of its own in plain-host.test.ts (red with autoResize: false). every-button sees the fault of #110 at 900 pixels with a mouse and at 390 with a finger: 2 and 4 links, 600 and 2000 ms apart, all 8 red with follow-place.ts back, green on main's card. prepare-basic-host.sh, patch-basic-host.mjs, basic-host.ts, its build and cache in ci.yml, the 2025 capability injection and CORS of real-server.ts and the stateless leg, SSE unwrapping and CORS of fixture-server.ts are gone; the 2025 front stays for one test of a 2025 client, which gets the card from the stdio factory. docs/testing.md and scripts/suites-note.mjs no longer name basic-host. Faults found on the way: the card listed sessions when a host sent the failed result and no arguments, for each of core's 'not found' texts (repaired in wire.ts, with wire.test.ts, view-not-found.test.ts and a browser test), and the fixture server read the tool's name from the request text (repaired). ci of #116 is the check of the last condition."
+data:
+  resolution: done
