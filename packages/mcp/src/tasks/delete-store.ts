@@ -16,11 +16,7 @@
  * message that sends the person to Kiro Web. A task is read for as long as `DELETE_TASK_TTL_MS`.
  */
 
-import type {
-  DetailedTaskV2,
-  InputResponsesV2,
-  TaskV2,
-} from "@modelcontextprotocol/ext-tasks/core/v2";
+import type { DetailedTask, InputResponses, Task } from "@modelcontextprotocol/server/ext/tasks";
 import type { ClientSessionState } from "@nikovirtala/kiro-remote-api";
 import type { Principal } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "../client.ts";
@@ -57,7 +53,7 @@ export class DeleteTaskStore implements TaskStore {
   }
 
   /** Make the task for `context.sessionId`. The session must be readable; one already deleted is a completed task at once. */
-  async create(params: CreateTaskParams): Promise<TaskV2> {
+  async create(params: CreateTaskParams): Promise<Task> {
     const sessionId = params.context?.sessionId;
     if (typeof sessionId !== "string") {
       throw new TaskNotDurableError("a delete task needs the session id");
@@ -69,20 +65,20 @@ export class DeleteTaskStore implements TaskStore {
     if (!task) {
       throw new TaskNotDurableError("the session cannot be read, so its delete cannot back a task");
     }
-    const { result: _result, ...handle } = task as DetailedTaskV2 & { result?: unknown };
+    const { result: _result, ...handle } = task as DetailedTask & { result?: unknown };
     return {
       ...handle,
       pollIntervalMs: params.pollIntervalMs ?? TASK_KIND_DEFAULTS.delete.pollIntervalMs,
-    } as TaskV2;
+    } as Task;
   }
 
-  async get(taskId: string): Promise<DetailedTaskV2 | undefined> {
+  async get(taskId: string): Promise<DetailedTask | undefined> {
     const ref = this.#resolve(taskId);
     return ref ? this.#snapshot(ref) : undefined;
   }
 
   /** Acknowledge an update: a delete never asks for input, so only the task's existence is checked. */
-  async update(taskId: string, _inputResponses: InputResponsesV2): Promise<boolean> {
+  async update(taskId: string, _inputResponses: InputResponses): Promise<boolean> {
     return (await this.get(taskId)) !== undefined;
   }
 
@@ -103,14 +99,14 @@ export class DeleteTaskStore implements TaskStore {
     return ref.ttlMs !== null && this.#now() - ref.createdAtMs > ref.ttlMs ? undefined : ref;
   }
 
-  async #snapshot(ref: DeleteTaskRef): Promise<DetailedTaskV2 | undefined> {
+  async #snapshot(ref: DeleteTaskRef): Promise<DetailedTask | undefined> {
     const state = await this.#client.getSessionState(this.#principal(), ref.sessionId);
     return state ? taskForDelete(ref, state) : undefined;
   }
 }
 
 /** The task a session's deletion is in, given the session's state (the whole mapping, one place). */
-export function taskForDelete(ref: DeleteTaskRef, state: ClientSessionState): DetailedTaskV2 {
+export function taskForDelete(ref: DeleteTaskRef, state: ClientSessionState): DetailedTask {
   const createdAt = new Date(ref.createdAtMs).toISOString();
   const base = {
     taskId: encodeTaskId(ref),
@@ -123,7 +119,7 @@ export function taskForDelete(ref: DeleteTaskRef, state: ClientSessionState): De
       ...base,
       status: "working",
       statusMessage: DELETING_MESSAGE,
-    } as DetailedTaskV2;
+    } as DetailedTask;
   }
   const unconfirmed = state.deletedReason === "unconfirmed";
   const structuredContent = {
@@ -141,5 +137,5 @@ export function taskForDelete(ref: DeleteTaskRef, state: ClientSessionState): De
       content: [{ type: "text", text: JSON.stringify(structuredContent) }],
       structuredContent,
     },
-  } as DetailedTaskV2;
+  } as DetailedTask;
 }

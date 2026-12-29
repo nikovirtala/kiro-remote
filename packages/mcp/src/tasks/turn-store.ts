@@ -16,12 +16,8 @@
  * insufficient_scope error, before any record is looked at.
  */
 
-import type {
-  DetailedTaskV2,
-  ErrorV2,
-  InputResponsesV2,
-  TaskV2,
-} from "@modelcontextprotocol/ext-tasks/core/v2";
+import type { ErrorV2 } from "@modelcontextprotocol/ext-tasks/core/v2";
+import type { DetailedTask, InputResponses, Task } from "@modelcontextprotocol/server/ext/tasks";
 import type { ClientTurn } from "@nikovirtala/kiro-remote-api";
 import {
   isSessionDeletingRefusal,
@@ -105,7 +101,7 @@ export interface TurnTaskStoreDeps {
 
 /** The task for a turn in the state it is in, without its result (a completed task adds it). */
 interface Snapshot {
-  task: DetailedTaskV2 | (TaskV2 & { status: "completed" });
+  task: DetailedTask | (Task & { status: "completed" });
   turn: ClientTurn;
 }
 
@@ -131,7 +127,7 @@ export class TurnTaskStore implements TaskStore {
    * written before the call answers, whatever its whenBusy (ADR "Keep every
    * prompt the API accepts on the session's prompt queue").
    */
-  async create(params: CreateTaskParams): Promise<TaskV2> {
+  async create(params: CreateTaskParams): Promise<Task> {
     const sessionId = params.context?.sessionId;
     const turnId = params.context?.turnId;
     if (typeof sessionId !== "string" || typeof turnId !== "string") {
@@ -165,20 +161,20 @@ export class TurnTaskStore implements TaskStore {
     };
   }
 
-  async get(taskId: string): Promise<DetailedTaskV2 | undefined> {
+  async get(taskId: string): Promise<DetailedTask | undefined> {
     const ref = this.#resolve(taskId);
     const snapshot = ref ? await this.#snapshot(ref) : undefined;
     if (!ref || !snapshot) {
       return undefined;
     }
     if (snapshot.task.status !== "completed") {
-      return snapshot.task as DetailedTaskV2;
+      return snapshot.task as DetailedTask;
     }
     return this.#settled(ref, snapshot);
   }
 
   /** The task of a turn whose record says completed: held, or completed with its text. */
-  async #settled(ref: TurnTaskRef, snapshot: Snapshot): Promise<DetailedTaskV2> {
+  async #settled(ref: TurnTaskRef, snapshot: Snapshot): Promise<DetailedTask> {
     // The answer is the turn's final text, from the same code kiro_get_transcript uses.
     let read: Awaited<ReturnType<typeof readTranscript>>;
     try {
@@ -196,7 +192,7 @@ export class TurnTaskStore implements TaskStore {
         status: "failed",
         stopReason: "session_deleted",
         endedBeforeDelete: true,
-      }) as DetailedTaskV2;
+      }) as DetailedTask;
     }
     const { transcript, ended, newestEventAt } = read;
     const readiness = transcriptReadiness({
@@ -215,7 +211,7 @@ export class TurnTaskStore implements TaskStore {
         ...snapshot.task,
         status: "working",
         statusMessage: TRANSCRIPT_HELD_MESSAGE,
-      } as DetailedTaskV2;
+      } as DetailedTask;
     }
     const text = transcript.turns.find((t) => t.turnId === ref.turnId)?.text ?? "";
     const unconfirmed = readiness === "unconfirmed";
@@ -224,7 +220,7 @@ export class TurnTaskStore implements TaskStore {
       status: "completed",
       ...(unconfirmed ? { statusMessage: TRANSCRIPT_UNCONFIRMED_MESSAGE } : {}),
       result: completedResult(ref, text, unconfirmed),
-    } as DetailedTaskV2;
+    } as DetailedTask;
   }
 
   /**
@@ -233,7 +229,7 @@ export class TurnTaskStore implements TaskStore {
    * could belong to and every key is one the task never issued: the spec says
    * to ignore those, so only the task's existence is checked.
    */
-  async update(taskId: string, _inputResponses: InputResponsesV2): Promise<boolean> {
+  async update(taskId: string, _inputResponses: InputResponses): Promise<boolean> {
     const ref = this.#resolve(taskId);
     return ref !== undefined && (await this.#snapshot(ref)) !== undefined;
   }
@@ -347,7 +343,7 @@ function failureOf(ref: TurnTaskRef, turn: ClientTurn): ErrorV2 {
 export function taskForTurn(
   ref: TurnTaskRef,
   turn: ClientTurn,
-): DetailedTaskV2 | (TaskV2 & { status: "completed" }) {
+): DetailedTask | (Task & { status: "completed" }) {
   const createdAt = new Date(ref.createdAtMs).toISOString();
   const base = {
     taskId: encodeTaskId(ref),

@@ -11,12 +11,8 @@
  * (`since`, in the task id) tells this wait's wake from an earlier wait's for the same PR.
  */
 
-import type {
-  DetailedTaskV2,
-  ErrorV2,
-  InputResponsesV2,
-  TaskV2,
-} from "@modelcontextprotocol/ext-tasks/core/v2";
+import type { ErrorV2 } from "@modelcontextprotocol/ext-tasks/core/v2";
+import type { DetailedTask, InputResponses, Task } from "@modelcontextprotocol/server/ext/tasks";
 import type { ClientTurn, ClientWaitState } from "@nikovirtala/kiro-remote-api";
 import { type Principal, WAKE_UNSENT_MAX_ATTEMPTS } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "../client.ts";
@@ -44,7 +40,7 @@ export interface WaitTaskStoreDeps {
 
 /** Where a wait task stands: the task, plus what it read. */
 interface Snapshot {
-  task: DetailedTaskV2;
+  task: DetailedTask;
   state: ClientWaitState;
   turn: ClientTurn | null;
 }
@@ -73,7 +69,7 @@ export class WaitTaskStore implements TaskStore {
    * Make the task for `context.sessionId` / `context.pr`, the wait registered at `context.since`
    * (ISO-8601, the wait's createdAt). The wait must be readable before this resolves.
    */
-  async create(params: CreateTaskParams): Promise<TaskV2> {
+  async create(params: CreateTaskParams): Promise<Task> {
     const { sessionId, pr, since } = params.context ?? {};
     const sinceMs = typeof since === "string" ? Date.parse(since) : Number.NaN;
     if (typeof sessionId !== "string" || typeof pr !== "string" || !Number.isFinite(sinceMs)) {
@@ -97,14 +93,14 @@ export class WaitTaskStore implements TaskStore {
     }
     // The same rule as in `get`: a handle never says completed for a task that the next poll holds.
     const settled = await this.#settled(ref as WaitTaskRef, snapshot);
-    const { result: _result, ...handle } = settled as DetailedTaskV2 & { result?: unknown };
+    const { result: _result, ...handle } = settled as DetailedTask & { result?: unknown };
     return {
       ...handle,
       pollIntervalMs: params.pollIntervalMs ?? TASK_KIND_DEFAULTS.wait.pollIntervalMs,
-    } as TaskV2;
+    } as Task;
   }
 
-  async get(taskId: string): Promise<DetailedTaskV2 | undefined> {
+  async get(taskId: string): Promise<DetailedTask | undefined> {
     const ref = this.#resolve(taskId);
     const snapshot = ref ? await this.#snapshot(ref) : undefined;
     if (!ref || !snapshot) {
@@ -114,7 +110,7 @@ export class WaitTaskStore implements TaskStore {
   }
 
   /** The task as `get` answers it: held while the wake turn's ending event is unread, else with its text. */
-  async #settled(ref: WaitTaskRef, snapshot: Snapshot): Promise<DetailedTaskV2> {
+  async #settled(ref: WaitTaskRef, snapshot: Snapshot): Promise<DetailedTask> {
     if (snapshot.task.status !== "completed" || !snapshot.state.wake?.turnId) {
       return snapshot.task;
     }
@@ -145,7 +141,7 @@ export class WaitTaskStore implements TaskStore {
           ...snapshot.task,
           status: "working",
           statusMessage: TRANSCRIPT_HELD_MESSAGE,
-        } as DetailedTaskV2;
+        } as DetailedTask;
       }
       unconfirmed = readiness === "unconfirmed";
       text = transcript.turns.find((t) => t.turnId === turnId)?.text ?? "";
@@ -175,11 +171,11 @@ export class WaitTaskStore implements TaskStore {
         content: [{ type: "text", text: said }],
         structuredContent,
       },
-    } as DetailedTaskV2;
+    } as DetailedTask;
   }
 
   /** Acknowledge an update: a wait never asks for input, so only the task's existence is checked. */
-  async update(taskId: string, _inputResponses: InputResponsesV2): Promise<boolean> {
+  async update(taskId: string, _inputResponses: InputResponses): Promise<boolean> {
     const ref = this.#resolve(taskId);
     return ref !== undefined && (await this.#snapshot(ref)) !== undefined;
   }
@@ -250,7 +246,7 @@ function failed(
   reason: string,
   message: string,
   turn: ClientTurn | null = null,
-): DetailedTaskV2 {
+): DetailedTask {
   const error: ErrorV2 = {
     code: INTERNAL_ERROR,
     message,
@@ -267,7 +263,7 @@ function failed(
     status: "failed",
     statusMessage: message,
     error,
-  } as DetailedTaskV2;
+  } as DetailedTask;
 }
 
 /**
@@ -279,9 +275,9 @@ export function taskForWait(
   ref: WaitTaskRef,
   state: ClientWaitState,
   turn: ClientTurn | null,
-): DetailedTaskV2 {
+): DetailedTask {
   const working = (statusMessage: string) =>
-    ({ ...base(ref, state, turn), status: "working", statusMessage }) as DetailedTaskV2;
+    ({ ...base(ref, state, turn), status: "working", statusMessage }) as DetailedTask;
   const { wake } = state;
   if (!wake) {
     if (state.waiting) {
@@ -299,7 +295,7 @@ export function taskForWait(
       ...base(ref, state, turn),
       status: "cancelled",
       statusMessage: "The wait was removed before the pull request merged or closed.",
-    } as DetailedTaskV2;
+    } as DetailedTask;
   }
   const fired = `${state.pr} ${OUTCOME_WORDS[wake.outcome]}`;
   if (wake.status === "dropped") {
@@ -328,9 +324,9 @@ export function taskForWait(
   }
   switch (turn.status) {
     case "completed":
-      return { ...base(ref, state, turn), status: "completed" } as DetailedTaskV2;
+      return { ...base(ref, state, turn), status: "completed" } as DetailedTask;
     case "cancelled":
-      return { ...base(ref, state, turn), status: "cancelled" } as DetailedTaskV2;
+      return { ...base(ref, state, turn), status: "cancelled" } as DetailedTask;
     case "failed":
     case "refused": {
       const reason = turn.stopReason ?? turn.status;

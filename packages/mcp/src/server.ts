@@ -21,6 +21,7 @@ import {
   type McpServerOptions,
   ProtocolError,
   ProtocolErrorCode,
+  type ServerExtension,
 } from "@modelcontextprotocol/server";
 import { ForbiddenError, type Principal, redact } from "@nikovirtala/kiro-remote-core";
 import type { ToolClient } from "./client.ts";
@@ -114,6 +115,8 @@ export interface BuildMcpServerOptions {
   instructions?: string;
   /** Attached to the new server, in order, before it is connected. */
   extensions?: readonly McpExtension[];
+  /** Installed on the new server through the SDK's `extensions` option (Tasks). */
+  serverExtensions?: readonly ServerExtension[];
   /**
    * Offers the view: the app tools to a client that declared MCP Apps, the
    * extension on the server, and `page` (HTML) at the page's address. Absent is
@@ -147,6 +150,7 @@ export function buildMcpServer(
   options: BuildMcpServerOptions = {},
 ): McpServer {
   const serverOptions: McpServerOptions = {
+    ...(options.serverExtensions?.length ? { extensions: options.serverExtensions } : {}),
     // Neither transport can push a list change (the HTTP seam has no stream), so say so.
     capabilities: { tools: { listChanged: false } },
     ...(options.instructions !== undefined ? { instructions: options.instructions } : {}),
@@ -179,19 +183,13 @@ export function buildMcpServer(
       : []),
   ];
 
-  mcp.server.setRequestHandler("tools/call", async (req, ctx) => {
+  mcp.server.setRequestHandler("tools/call", async (req) => {
     const name = req.params.name;
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
     // CallToolOutcome is a structurally-valid CallToolResult.
-    const outcome = await callTool(client, getPrincipal(), name, args, logger, tools);
-    // An extension may answer in its place (Tasks: a task handle for a client that declared it).
-    for (const extension of extensions) {
-      const replaced = await extension.afterToolCall?.({ name, args }, outcome, ctx);
-      if (replaced !== undefined) {
-        return replaced as never;
-      }
-    }
-    return outcome as never;
+    // An extension may answer in its place (Tasks: a task handle for a client that declared it),
+    // through the SDK's `tools/call` middleware.
+    return (await callTool(client, getPrincipal(), name, args, logger, tools)) as never;
   });
 
   for (const extension of extensions) {
@@ -236,15 +234,13 @@ export function createMcpServerFactory(deps: McpServerFactoryDeps): McpServerFac
     return buildMcpServer(deps.client, principal, logger, {
       instructions: deps.instructions ?? INSTRUCTIONS,
       ...(deps.apps ? { apps: deps.apps } : {}),
-      extensions: [
-        ...(await (deps.extensions ?? loadExtensions)()),
-        ...callerExtensions({
-          client: deps.client,
-          principal,
-          logger,
-          ...(deps.tasks ? { tasks: deps.tasks } : {}),
-        }),
-      ],
+      extensions: [...(await (deps.extensions ?? loadExtensions)())],
+      serverExtensions: callerExtensions({
+        client: deps.client,
+        principal,
+        logger,
+        ...(deps.tasks ? { tasks: deps.tasks } : {}),
+      }),
     });
   };
 }
