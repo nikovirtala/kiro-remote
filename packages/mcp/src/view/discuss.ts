@@ -35,11 +35,13 @@ export const DISCUSS_WORDS = {
 } as const;
 
 /**
- * The codes of the SDK's `RequestTimeout`, the host not answering within the limit given to the
- * call: `SdkErrorCode.RequestTimeout` of the SDK that ext-apps is built on, and the JSON-RPC
- * number of the older SDK.
+ * The code of the SDK's `RequestTimeout`, the host not answering within the limit given to the
+ * call: `SdkErrorCode.RequestTimeout` of `@modelcontextprotocol/client` 2, which ext-apps is built
+ * on and which throws every timeout as an `SdkError` with it. The JSON-RPC number -32001 of the
+ * 1.x SDK is not a timeout here: it can only be an error that the host answered with (2025 servers
+ * use it for "Session not found"), and that is a message the host did not take.
  */
-const REQUEST_TIMEOUT_CODES: ReadonlySet<unknown> = new Set(["REQUEST_TIMEOUT", -32001]);
+const REQUEST_TIMEOUT_CODE = "REQUEST_TIMEOUT";
 
 /** How long the host has to answer a message: a host may first ask the person, as for the card's other calls. */
 export const MESSAGE_TIMEOUT_MS = CALL_TIMEOUT_MS;
@@ -125,7 +127,7 @@ export class Discuss {
       (thrown: unknown) =>
         thrown !== null &&
         typeof thrown === "object" &&
-        REQUEST_TIMEOUT_CODES.has((thrown as { code?: unknown }).code)
+        (thrown as { code?: unknown }).code === REQUEST_TIMEOUT_CODE
           ? this.settleUnknown(stage)
           : this.settle(stage, false),
     );

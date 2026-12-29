@@ -1,3 +1,4 @@
+import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
 import { describe, expect, it } from "vitest";
 import { CALL_TIMEOUT_MS } from "./actions/index.ts";
 import { DISCUSS_WORDS, Discuss, HOLD_MS } from "./discuss.ts";
@@ -167,7 +168,8 @@ describe("a host that has not answered within the limit (nsd7ar15)", () => {
     const t = slow();
     t.discuss.click(S1, T1);
     await t.clock.advance(CALL_TIMEOUT_MS);
-    t.fail(Object.assign(new Error("Request timed out"), { code: "REQUEST_TIMEOUT" }));
+    // What the SDK throws when the limit is up.
+    t.fail(new SdkError(SdkErrorCode.RequestTimeout, "Request timed out"));
     await settle();
     expect(t.events).toContain("unknown");
     expect(t.events).not.toContain("not-taken");
@@ -176,6 +178,16 @@ describe("a host that has not answered within the limit (nsd7ar15)", () => {
     expect(DISCUSS_WORDS.unknown).not.toMatch(/didn.t take/);
     expect(view.inert).toBe(false);
     expect(t.discuss.click(S1, T1)).toBe(true);
+  });
+
+  it("says that Claude refused when the host answers with the error -32001, which is not a timeout", async () => {
+    const t = slow();
+    t.discuss.click(S1, T1);
+    t.fail(Object.assign(new Error("Session not found"), { code: -32001 }));
+    await settle();
+    expect(t.events).toContain("not-taken");
+    expect(t.events).not.toContain("unknown");
+    expect(t.discuss.view(S1, T1, t.clock.now()).word).toBe("refused");
   });
 
   it("still says that Claude refused when the host answers with an error", async () => {

@@ -9,9 +9,10 @@
  *
  * - a press, a key, an input or a change of the focus after {@link PRESS_MS};
  * - a scroll of the page or of a part of it that this module did not make, however it was made: a
- *   scroll event in the card's own document, a wheel or a finger that moves, or, for a host page
- *   that scrolls around the card's frame, a move of the card that the frame can see
- *   (`IntersectionObserver`), or the place no longer standing where it was left;
+ *   scroll event in the card's own document, a wheel, a finger that moves (within
+ *   {@link PRESS_MS}, one that moves more than {@link SLOP_PX}: the second tap of a double tap
+ *   wobbles), or, for a host page that scrolls around the card's frame, a move of the card that
+ *   the frame can see (`IntersectionObserver`), or the place no longer standing where it was left;
  * - {@link FOLLOW_MS} after the press;
  * - the place showing something else, or the person leaving the session.
  *
@@ -22,6 +23,11 @@
 export const PRESS_MS = 450;
 /** After this long the place is not brought into view any more: the person is elsewhere. */
 export const FOLLOW_MS = 5_000;
+/**
+ * How far a finger may move from where it touched, within PRESS_MS of the press, and still be a
+ * tap: a browser starts a scroll only after about this much.
+ */
+export const SLOP_PX = 10;
 /** The scroll events and moves that follow a scroll of this module's own. */
 const OWN_MS = 300;
 
@@ -82,9 +88,48 @@ export class PlaceFollower {
     for (const type of ["pointerdown", "keydown", "input", "focusin", "focusout"]) {
       doc.addEventListener(type, afterPress, { capture: true, passive: true });
     }
-    for (const type of ["wheel", "touchmove"]) {
-      doc.addEventListener(type, () => this.stop(), { capture: true, passive: true });
+    doc.addEventListener("wheel", () => this.stop(), { capture: true, passive: true });
+    // Where each finger touched, so that a move can be told from the wobble of a tap.
+    const touched = new Map<number, { x: number; y: number }>();
+    doc.addEventListener(
+      "touchstart",
+      (e) => {
+        for (const t of Array.from(e.changedTouches)) {
+          touched.set(t.identifier, { x: t.clientX, y: t.clientY });
+        }
+      },
+      { capture: true, passive: true },
+    );
+    for (const type of ["touchend", "touchcancel"]) {
+      doc.addEventListener(
+        type,
+        (e) => {
+          for (const t of Array.from((e as TouchEvent).changedTouches)) {
+            touched.delete(t.identifier);
+          }
+        },
+        { capture: true, passive: true },
+      );
     }
+    doc.addEventListener(
+      "touchmove",
+      (e) => {
+        if (!this.f) {
+          return;
+        }
+        const inPress = this.now() - this.f.pressedAt <= PRESS_MS;
+        const wobble = Array.from(e.changedTouches).every((t) => {
+          const from = touched.get(t.identifier);
+          return (
+            from !== undefined && Math.hypot(t.clientX - from.x, t.clientY - from.y) <= SLOP_PX
+          );
+        });
+        if (!(inPress && wobble)) {
+          this.stop();
+        }
+      },
+      { capture: true, passive: true },
+    );
     doc.addEventListener(
       "scroll",
       (e) => {
