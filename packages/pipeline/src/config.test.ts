@@ -27,14 +27,6 @@ const deployTomlText = fs.readFileSync(path.join(ROOT, "deploy.toml"), "utf8");
 const script = fs.readFileSync(path.join(ROOT, "scripts", "deploy.sh"), "utf8");
 const example = fs.readFileSync(path.join(ROOT, "deploy.env.example"), "utf8");
 
-/**
- * Settings that deploy.toml still names and deploy.sh no longer passes: the version of kiro-cli is
- * packages/bridge/kiro-cli.version now. The pipeline still passes the stored value, because a
- * rollback to a commit older than the one that moved the version needs it (kiro-cli-version.test.ts).
- * Remove it here, with its entry in deploy.toml, when that entry goes.
- */
-const TRANSITIONAL = ["KIRO_CLI_VERSION"];
-
 describe("deploy.toml and the pipeline stack", () => {
   it("name the same ledger, flag, settings, roles, topic, token, pipeline and stacks", () => {
     const r = config.raw;
@@ -87,50 +79,15 @@ describe("the settings schema and scripts/deploy.sh", () => {
     expect(passed.length).toBeGreaterThan(10);
     expect(
       config.specs
-        .filter((s) => !TRANSITIONAL.includes(s.key))
         .map((s) => ({ context: s.context, key: s.key }))
         .sort((a, b) => a.key.localeCompare(b.key)),
     ).toEqual([...passed].sort((a, b) => a.key.localeCompare(b.key)));
   });
 
-  it("do not name the version of kiro-cli in deploy.sh any more, except to ignore a leftover", () => {
-    for (const key of TRANSITIONAL) {
-      expect(script).not.toMatch(new RegExp(`^add_opt\\s+\\w+\\s+"\\$${key}"`, "m"));
-      expect(script, key).not.toMatch(new RegExp(`\\[ -n "\\$${key}" \\] \\|\\| die`));
-    }
-    expect(script).toMatch(/kiro-cli-version\.sh/);
-    expect(script).toMatch(/does not change the build/);
-  });
-
-  it("tell whoever has a KIRO_CLI_VERSION line to keep it, as the runbook, AGENTS.md and the decision do", () => {
-    // The warning's own text: it must not say the line is obsolete or to remove it, because
-    // `pipeline.sh settings` deletes the SSM parameter when the line is gone, and a rollback to a
-    // commit older than the one that moved the version needs that parameter.
+  it("warn about a KIRO_CLI_VERSION line that is still in deploy.env, which has no effect", () => {
     const warning = /printf 'WARNING: KIRO_CLI_VERSION=%s[^']*'/.exec(script)?.[0] ?? "";
-    expect(warning).toContain("does not change the build");
-    expect(warning).toContain(
-      "Keep the line in deploy.env until docs/pipeline.md#the-kiro-cli-version says it can go",
-    );
-    expect(warning).toContain(
-      "./scripts/pipeline.sh settings deletes the SSM parameter when the line is gone",
-    );
-    expect(warning).toContain("a rollback to an older commit needs that parameter");
-    expect(warning).not.toMatch(/obsolete|remove the line|no effect/i);
-    // BRIDGE_MODE really is obsolete: its warning stays as it was.
-    expect(script).toContain("BRIDGE_MODE in %s is obsolete and ignored");
-    // Every text that speaks of the line agrees, and the section they point to exists.
-    const read = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
-    expect(read("docs/pipeline.md")).toMatch(/^## The kiro-cli version$/m);
-    for (const f of ["deploy.env.example", "docs/deploy.md", "docs/pipeline.md", "AGENTS.md"]) {
-      const text = read(f);
-      expect(text, f).toMatch(/keep|stays|still/i);
-      expect(text, f).not.toMatch(
-        /KIRO_CLI_VERSION[^\n]*(has no effect|is obsolete|remove the line)/i,
-      );
-    }
-    expect(read("AGENTS.md")).toContain(
-      "never run `./scripts/pipeline.sh settings` without the line in `deploy.env`",
-    );
+    expect(warning).toContain("has no effect");
+    expect(warning).toContain("can be deleted");
   });
 
   it("make REQUIRED every setting deploy.sh refuses to deploy without, each with its effect", () => {
@@ -171,9 +128,7 @@ describe("the settings schema and scripts/deploy.sh", () => {
   });
 
   it("document every setting in deploy.env.example, and a filled-in example resolves", () => {
-    for (const s of config.specs.filter((s) => !TRANSITIONAL.includes(s.key)))
-      expect(example, s.key).toMatch(new RegExp(`^${s.key}=`, "m"));
-    for (const key of TRANSITIONAL) expect(example, key).not.toMatch(new RegExp(`^${key}=`, "m"));
+    for (const s of config.specs) expect(example, s.key).toMatch(new RegExp(`^${s.key}=`, "m"));
     const env = {
       ...parseEnvFile(example),
       HOSTED_ZONE_ID: "Z0123456789ABCDEFGHIJ",

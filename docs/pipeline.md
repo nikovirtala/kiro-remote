@@ -42,14 +42,7 @@ The version of kiro-cli whose engine the bridge image runs is one line of the re
 
 No smoke check compares the image with the file: the smoke role can read a function's configuration, but not the image (that needs `ecr:BatchGetImage`) or the stack's template (`cloudformation:GetTemplate`), and neither is in its role, so the check is left out. CI proves it before the merge instead: the engine check fails when the built image is not of the version in the file.
 
-**The old setting.** SSM still holds `/kiro-remote/deployment/settings/KIRO_CLI_VERSION` (it held `3.1.0` when the version moved into the repository), and `deploy.env` may still have the line. Neither decides anything. The CDK app ignores `-c kiroCliVersion` and the environment, says `ignoring ...` in the run's log when one is set, and builds from the file. `deploy.sh` ignores the line too, and its warning says to keep it until this section says it can go. `deploy.toml` still names the setting, as an optional one with no pattern, so no value or absence of it can refuse a deploy.
-
-It is kept for one reason. A failed deploy or smoke check deploys the last good commit from a `git worktree` of it, with the settings the run resolved from `deploy.toml` of the commit being deployed. Until the commit that moved the version into the repository is itself the last good commit, the last good commit is an older one, and its app refuses to synthesize without `-c kiroCliVersion`. So nothing removes the parameter, the entry in `deploy.toml`, or the line in `deploy.env`, and `./scripts/pipeline.sh settings` must not be run with that line removed from `deploy.env` (it deletes parameters the file no longer sets).
-
-**When it can go,** `needs-niko`: after `./scripts/pipeline.sh status` shows a last good commit that is this change or a later one (the run ended `DONE: <sha> is the last good commit`). Then, in this order:
-
-1. A pull request removes the entry `KIRO_CLI_VERSION` from `deploy.toml` and from `TRANSITIONAL` in `packages/pipeline/src/config.test.ts`, and the notes on it (`packages/pipeline/src/kiro-cli-version.test.ts`, this section).
-2. Remove the line from `deploy.env` and run `./scripts/pipeline.sh settings`, which deletes the parameter from SSM.
+No deploy setting names the version: not `deploy.toml`, not `deploy.sh`, not `deploy.env`, and the CDK app reads no context key and no environment variable for it. A test (`packages/pipeline/src/kiro-cli-version.test.ts`) holds that nothing the pipeline passes moves it, and that `./scripts/pipeline.sh settings` removes a parameter that deploy.env no longer sets.
 
 ### The daily move
 

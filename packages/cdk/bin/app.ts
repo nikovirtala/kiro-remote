@@ -20,7 +20,7 @@ import { buildApiLambdaCode } from "../src/api-asset.ts";
 import { BRIDGE_IMAGE_EXCLUDES, selectAppAssets } from "../src/app-assets.ts";
 import { KiroRemoteDnsStack } from "../src/dns-stack.ts";
 import { buildGithubLambdaCode } from "../src/github-asset.ts";
-import { ignoredVersionNotice, readKiroCliVersion } from "../src/kiro-cli-version.ts";
+import { readKiroCliVersion } from "../src/kiro-cli-version.ts";
 import { applyAwsSolutionsChecks } from "../src/nag.ts";
 import { KiroRemoteStack } from "../src/stack.ts";
 
@@ -66,15 +66,7 @@ const env = account && region ? { account, region } : undefined;
 // Real production assets. The kiro-cli version the bridge image is built from is the one line of
 // packages/bridge/kiro-cli.version, read here and nowhere else in the app: an empty, missing or
 // malformed file throws and fails the synth. No context key and no environment variable names it.
-// The pipeline still passes `-c kiroCliVersion` while the old KIRO_CLI_VERSION setting is in SSM
-// (a rollback to an older commit needs it), and a deploy.env may still set KIRO_CLI_VERSION: both
-// are ignored, and the synth says so.
 const fileVersion = readKiroCliVersion();
-const ignored = ignoredVersionNotice(fileVersion, {
-  context: app.node.tryGetContext("kiroCliVersion"),
-  env: process.env.KIRO_CLI_VERSION,
-});
-if (ignored) process.stderr.write(`kiro-remote: ${ignored}\n`);
 
 // `selectAppAssets` is a pure, unit-tested helper (src/app-assets.ts): it validates the version
 // and only then invokes the asset factories.

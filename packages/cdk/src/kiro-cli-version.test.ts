@@ -1,8 +1,8 @@
 /**
  * The kiro-cli version of the bridge image is the one line of packages/bridge/kiro-cli.version.
  * These tests cover reading it (an empty, missing and malformed file), the leftovers that must not
- * win over it (the `-c kiroCliVersion` the pipeline passes from SSM, a KIRO_CLI_VERSION variable),
- * and what the real app does with them.
+ * win over it (a `-c kiroCliVersion` context, a KIRO_CLI_VERSION variable), and what the real app
+ * does with them.
  */
 
 import { spawnSync } from "node:child_process";
@@ -12,7 +12,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import {
-  ignoredVersionNotice,
   KIRO_CLI_VERSION_FILE,
   KIRO_CLI_VERSION_PATH,
   parseKiroCliVersion,
@@ -130,23 +129,6 @@ describe("scripts/kiro-cli-version.sh reads it the same way", () => {
   });
 });
 
-describe("leftover settings", () => {
-  test("say nothing when none is set", () => {
-    expect(ignoredVersionNotice("1.2.3", {})).toBeUndefined();
-    expect(ignoredVersionNotice("1.2.3", { context: undefined, env: "" })).toBeUndefined();
-    expect(ignoredVersionNotice("1.2.3", { context: "  " })).toBeUndefined();
-  });
-
-  test("name what is ignored and the version that is built", () => {
-    expect(ignoredVersionNotice("1.2.3", { context: "3.1.0" })).toBe(
-      "ignoring -c kiroCliVersion=3.1.0: the bridge image is built from kiro-cli 1.2.3, the version in packages/bridge/kiro-cli.version.",
-    );
-    expect(ignoredVersionNotice("1.2.3", { context: "3.1.0", env: "3.8.0" })).toContain(
-      "-c kiroCliVersion=3.1.0 and KIRO_CLI_VERSION=3.8.0",
-    );
-  });
-});
-
 describe("the app", () => {
   const context = {
     publicBaseUrl: "https://kiro-remote.example.test",
@@ -185,22 +167,18 @@ describe("the app", () => {
     for (const args of r.buildArgs) {
       expect(args).toEqual({ KIRO_CLI_VERSION: readKiroCliVersion() });
     }
-    expect(r.stderr).not.toContain("ignoring");
   }, 60_000);
 
-  test("is not moved by the -c kiroCliVersion the pipeline passes from SSM, nor by KIRO_CLI_VERSION", () => {
+  test("is not moved by a -c kiroCliVersion context, nor by a KIRO_CLI_VERSION variable", () => {
     const r = synth({ kiroCliVersion: "3.1.0" }, { KIRO_CLI_VERSION: "3.1.0" });
     expect(r.status).toBe(0);
     expect(r.buildArgs.length).toBeGreaterThan(0);
     for (const args of r.buildArgs) {
       expect(args).toEqual({ KIRO_CLI_VERSION: readKiroCliVersion() });
     }
-    expect(r.stderr).toContain(
-      `ignoring -c kiroCliVersion=3.1.0 and KIRO_CLI_VERSION=3.1.0: the bridge image is built from kiro-cli ${readKiroCliVersion()}`,
-    );
   }, 60_000);
 
-  test("is not moved by a malformed leftover either", () => {
+  test("is not moved by a malformed context or variable either", () => {
     const r = synth({ kiroCliVersion: "latest" }, { KIRO_CLI_VERSION: "" });
     expect(r.status).toBe(0);
     expect(r.buildArgs.length).toBeGreaterThan(0);

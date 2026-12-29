@@ -5,9 +5,7 @@
  * (through `scripts/kiro-cli-version.sh`), the engine smoke and CI read that file, and a script can
  * rewrite it with `echo`.
  *
- * Neither the environment (`KIRO_CLI_VERSION`) nor the CDK context (`-c kiroCliVersion`, which the
- * pipeline still passes from a leftover SSM setting) decides the version. See
- * {@link ignoredVersionNotice}.
+ * No environment variable and no CDK context key decides the version.
  */
 
 import { readFileSync } from "node:fs";
@@ -65,27 +63,4 @@ export function readKiroCliVersion(file: string = KIRO_CLI_VERSION_FILE): string
     );
   }
   return parseKiroCliVersion(text, KIRO_CLI_VERSION_PATH);
-}
-
-/**
- * What to tell whoever deploys when a leftover setting names a version: the `-c kiroCliVersion`
- * context (the pipeline passes the old KIRO_CLI_VERSION setting from SSM while a rollback may still
- * need it) or a KIRO_CLI_VERSION variable. Neither is used. Undefined when none is set.
- */
-export function ignoredVersionNotice(
-  version: string,
-  leftovers: { context?: unknown; env?: string | undefined },
-): string | undefined {
-  const named: string[] = [];
-  if (typeof leftovers.context === "string" && leftovers.context.trim() !== "") {
-    named.push(`-c kiroCliVersion=${leftovers.context.trim()}`);
-  }
-  if (typeof leftovers.env === "string" && leftovers.env.trim() !== "") {
-    named.push(`KIRO_CLI_VERSION=${leftovers.env.trim()}`);
-  }
-  if (named.length === 0) return undefined;
-  return (
-    `ignoring ${named.join(" and ")}: the bridge image is built from kiro-cli ${version}, ` +
-    `the version in ${KIRO_CLI_VERSION_PATH}.`
-  );
 }
