@@ -83,9 +83,11 @@ jobs:
           pnpm -r --filter '!@nikovirtala/kiro-remote-mcp' test
           pnpm --filter @nikovirtala/kiro-remote-mcp exec vitest run --project unit
 
-  # (c) The browser suites, in basic-host with Chromium. They share fixed ports (18080 and 18081),
-  # so the files of one runner run one after the other; vitest's --shard spreads the files over
-  # runners, and a file that is added is in some shard without a change here.
+  # (c) The browser suites, with Chromium: most in basic-host, and those that import
+  # test/browser/card-host.ts in the web client of the MCP Inspector, a dev dependency of mcp that
+  # `pnpm install` takes from the store cache, with no build. basic-host's files share fixed ports
+  # (18080 and 18081), so the files of one runner run one after the other; vitest's --shard spreads
+  # the files over runners, and a file that is added is in some shard without a change here.
   browser:
     name: browser tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
