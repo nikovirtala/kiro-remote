@@ -10,8 +10,8 @@ The wire is the SDK's `TasksExtension`. packages/mcp/src/tasks/tasks-extension.t
 packages/mcp/src/tasks, the extensions option of the server factory in packages/mcp/src/server.ts and extensions.ts, and the Tasks section of docs/mcp.md. It does not change the 19 tools or their schemas, the stores' behavior, or KiroRemoteClient.getTurn.
 
 ## Consequences
-- Nothing of the tasks/* wire is maintained here; a change of the extension's SDK release reaches us by a version bump. The SDK marks the module @experimental, so a minor release may change it and the tests of packages/mcp/test/tasks*.test.ts catch it.
-- tasks/update now requires `inputResponses`, as the specification does (the hand-written handler read only taskId). A Kiro task never asks for input, so a client that sends `{}` is accepted and ignores nothing; one that sends none gets -32602.
-- The capabilities of server/discover and initialize list the Tasks extension before Skills (the SDK registers it when the server is built); the answers differ only in key order, and the off-reference fixture of packages/mcp/test was captured again for that.
+- Nothing of the tasks/* wire is maintained here; a change of the extension reaches us by an SDK version bump. The SDK marks the module @experimental, so a minor release may change it, and the tests in packages/mcp/test/tasks*.test.ts catch that.
+- tasks/update now requires `inputResponses`, as the specification does (the hand-written handler read only taskId). A Kiro task never asks for input, so a client that sends `{}` is accepted; one that sends none gets -32602.
+- The capabilities of server/discover and initialize list the Tasks extension before Skills, because the SDK registers it when the server is built. The answers differ only in key order, and the off-reference fixture of packages/mcp/test was captured again for that.
 - The SDK binds a task to a principal by default (OAuth client id and subject) and passes it to the store. Our stores ignore it and read as the caller, which is the access check as before.
-- The SDK's own store, InMemoryTaskStore, is not used.
+- The SDK's InMemoryTaskStore is not used.
