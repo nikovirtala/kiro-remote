@@ -3,7 +3,7 @@
  *
  * - it presses the Inspector's own "Open App" and the card is handed its opening call once;
  * - when the host loses that call (the Inspector's `autoOpen` does, now and then: docs/testing.md,
- *   "the Inspector loses the opening call") it loads the page again, with a line in the log, and
+ *   issue 2apy2xbw) it loads the page again, with a line in the log, and
  *   keeps the calls of the second page out of `server.calls`;
  * - when the host loses it every time it fails with words that name the host;
  * - a card that is at fault is not opened again: what decides is what the host sent, and the test
