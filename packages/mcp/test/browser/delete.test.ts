@@ -145,6 +145,20 @@ async function touch(page: Page, x: number, y: number, holdMs = 60) {
 const scrollUp = (view: FrameLocator, px: number) =>
   view.locator("body").evaluate((_, by) => scrollBy(0, -by - 2), px);
 
+/**
+ * A point of the page where a tap lands on the card: inside the box of the card's frame, which is
+ * smaller than the host's window. A tap outside it would delete nothing for the wrong reason.
+ */
+async function expectInFrame(page: Page, at: { x: number; y: number }) {
+  const frame = await page.locator("iframe[data-card-frame]").boundingBox();
+  expect(frame, "the card's frame").not.toBeNull();
+  const f = frame as { x: number; y: number; width: number; height: number };
+  expect(at.x, "inside the card's frame").toBeGreaterThan(f.x);
+  expect(at.x, "inside the card's frame").toBeLessThan(f.x + f.width);
+  expect(at.y, "inside the card's frame").toBeGreaterThan(f.y);
+  expect(at.y, "inside the card's frame").toBeLessThan(f.y + f.height);
+}
+
 interface Box {
   x: number;
   y: number;
@@ -637,7 +651,7 @@ describe.skipIf(reason !== undefined)("a tap that is not aimed at Delete now", (
         expect(aim, "a point on the line that lifts on Delete now").not.toBeNull();
       }
       const at = aim ?? line;
-      expect(at?.y ?? 0).toBeLessThan(page.viewportSize()?.height ?? 0);
+      await expectInFrame(page, at ?? line);
       await touch(page, at?.x ?? 0, at?.y ?? 0, 120);
       await sleep(800);
       expect(deletesOf(id)).toHaveLength(0);
@@ -672,7 +686,7 @@ describe.skipIf(reason !== undefined)("a tap that is not aimed at Delete now", (
       if (w.width === 320) {
         expect(aimAcross(dismiss, await centre(now(view)), place.height + 6)).not.toBeNull();
       }
-      expect(at.y).toBeLessThan(page.viewportSize()?.height ?? 0);
+      await expectInFrame(page, at);
       await touch(page, at.x, at.y);
       await sleep(200);
       await touch(page, at.x, at.y);
@@ -701,7 +715,7 @@ describe.skipIf(reason !== undefined)("a tap that is not aimed at Delete now", (
         const button = await centre(now(view));
         // Where Delete now will be once the place has gone.
         const after = { x: button.x, y: button.y - (place.height + 6) };
-        expect(after.y).toBeLessThan(page.viewportSize()?.height ?? 0);
+        await expectInFrame(page, after);
         const cdp = await page.context().newCDPSession(page);
         // The unlink was carried out after all, elsewhere: the next read settles the click.
         server.world.get(id).links = [];
@@ -735,7 +749,7 @@ describe.skipIf(reason !== undefined)("a tap that is not aimed at Delete now", (
       await now(view).scrollIntoViewIfNeeded();
       await sleep(800);
       const at = await centre(now(view));
-      expect(at.y).toBeLessThan(page.viewportSize()?.height ?? 0);
+      await expectInFrame(page, at);
       await touch(page, at.x, at.y);
       await pw(view.locator("#status")).toHaveText("Being deleted", { timeout: 10_000 });
       expect(deletesOf(id)).toHaveLength(1);
