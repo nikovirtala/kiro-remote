@@ -15,6 +15,7 @@ import { provenanceFromContext } from "@nikovirtala/deployment/cdk";
 import { App } from "aws-cdk-lib";
 import { Platform } from "aws-cdk-lib/aws-ecr-assets";
 import { DockerImageCode } from "aws-cdk-lib/aws-lambda";
+import { NOTIFY_TOPIC_NAME, REGION } from "../../pipeline/src/names.ts";
 import { buildApiLambdaCode } from "../src/api-asset.ts";
 import { BRIDGE_IMAGE_EXCLUDES, selectAppAssets } from "../src/app-assets.ts";
 import { KiroRemoteDnsStack } from "../src/dns-stack.ts";
@@ -178,6 +179,15 @@ const github = githubAppSecretArn
 // environment as context; a synth or a deploy.sh deploy without them stamps nothing.
 const provenance = provenanceFromContext(app.node);
 
+// The alarm on failed launches and turns tells the pipeline's topic, whose name and region
+// (names.ts, deploy.toml) are fixed. Only a deploy of the pipeline, which stamps the provenance, has
+// that topic: a deploy by hand, or one by someone who has no pipeline, gets the alarm without an
+// action. An alarm tells a topic of its own region only.
+const failureAlarmTopicArn =
+  provenance && account && region === REGION
+    ? `arn:aws:sns:${REGION}:${account}:${NOTIFY_TOPIC_NAME}`
+    : undefined;
+
 new KiroRemoteStack(app, "KiroRemoteStack", {
   ...(env ? { env } : {}),
   kiroRemote: {
@@ -193,6 +203,7 @@ new KiroRemoteStack(app, "KiroRemoteStack", {
     ...(apiLambdaCode ? { apiLambdaCode } : {}),
     ...(customDomain ? { customDomain } : {}),
     ...(provenance ? { provenance } : {}),
+    ...(failureAlarmTopicArn ? { failureAlarmTopicArn } : {}),
     ...github,
   },
 });

@@ -94,6 +94,7 @@ import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import { Queue, QueueEncryption } from "aws-cdk-lib/aws-sqs";
 import { Trigger } from "aws-cdk-lib/triggers";
 import { Construct, type IConstruct } from "constructs";
+import { addFailureAlarm } from "./failure-alarm.ts";
 
 /** Default CIMD-allowed host besides the facade's own host. */
 export const DEFAULT_CIMD_ALLOWED_HOST = "claude.ai";
@@ -173,6 +174,14 @@ export interface KiroRemoteProps {
    * caller's {@link lambdaImage} factory passes it to the image build.
    */
   kiroCliVersion?: string;
+
+  /**
+   * The SNS topic that the alarm on failed launches and turns tells (docs/pipeline.md, "The failure
+   * alarm"). bin/app.ts passes the deploy pipeline's topic for a deploy of the pipeline. Without it
+   * the alarm exists and notifies nobody, so a deploy of this repository needs no pipeline. The
+   * topic's policy must let CloudWatch alarms of the account publish.
+   */
+  failureAlarmTopicArn?: string;
 
   /**
    * Optional pre-registered public clients: a facade-side allow-list (the
@@ -1187,6 +1196,12 @@ export class KiroRemote extends Construct {
         targets: [new LambdaFunctionTarget(sweepFn, { retryAttempts: 0 })],
       });
     }
+
+    // A kiro-cli version that starts and then breaks real turns: one alarm, mail only.
+    addFailureAlarm(this, {
+      kiroCliVersion: props.kiroCliVersion,
+      topicArn: props.failureAlarmTopicArn,
+    });
 
     if (props.provenance) stampProvenance(this, props.provenance);
   }

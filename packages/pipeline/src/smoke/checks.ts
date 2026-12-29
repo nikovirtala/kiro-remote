@@ -9,6 +9,8 @@
  * Every AWS call goes through the package's read-only runner, so a check cannot change anything
  * even when its role could; `smoke-checks.test.ts` fails when a call is not in the smoke role.
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   type AwsRunner,
   type CheckContext,
@@ -19,7 +21,7 @@ import {
   type SmokeCheck,
   type StackInfo,
 } from "@nikovirtala/deployment";
-import { DNS_STACK_NAME, REGION, SERVICE_STACK_NAME } from "../names.ts";
+import { DNS_STACK_NAME, NOTIFY_TOPIC_NAME, REGION, SERVICE_STACK_NAME } from "../names.ts";
 
 /** The outputs docs/deploy.md, "Find the resource identifiers you'll need", lists. */
 export const REQUIRED_OUTPUTS = [
@@ -38,6 +40,23 @@ export const ROOT_REDIRECT_URL = "https://github.com/nikovirtala/kiro-remote#rea
 /** The resource attribute the deploy stamps with the commit (packages/cdk, OTEL_RESOURCE_ATTRIBUTES). */
 export const COMMIT_ATTRIBUTE = "vcs.ref.head.revision";
 
+/**
+ * The logical id of the alarm on failed launches and turns starts with the KiroRemote construct's id
+ * and the alarm's own (FAILURE_ALARM_ID in packages/cdk/src/failure-alarm.ts, held to this by a test
+ * in that package).
+ */
+export const FAILURE_ALARM_LOGICAL_PREFIX = "KiroRemoteKiroCliFailuresAlarm";
+
+/** The kiro-cli version of the commit that is checked out, which is the one the pipeline deployed. */
+export const KIRO_CLI_VERSION_FILE = resolve(
+  import.meta.dirname,
+  "..",
+  "..",
+  "..",
+  "bridge",
+  "kiro-cli.version",
+);
+
 const stack = (aws: AwsRunner): StackInfo | undefined => describeStack(aws, SERVICE_STACK_NAME);
 
 /** The origin MCP clients use: the MCP resource identifier without its /mcp path. */
@@ -52,6 +71,14 @@ interface FunctionConfig {
   readonly PackageType?: string;
   readonly TracingConfig?: { Mode?: string };
   readonly Environment?: { Variables?: Record<string, string> };
+}
+
+interface FailureAlarm {
+  readonly AlarmArn?: string;
+  readonly ActionsEnabled?: boolean;
+  readonly AlarmActions?: string[];
+  readonly AlarmDescription?: string;
+  readonly StateValue?: string;
 }
 
 interface StackResource {
@@ -648,6 +675,70 @@ export const CHECKS: readonly SmokeCheck[] = [
         fresh ? "INFO" : "FAIL",
         fresh ? "not run yet: the function changed within two intervals" : "no invocation",
       );
+    },
+  },
+  {
+    task: "failure-alarm",
+    name: "the alarm on failed launches and turns names the kiro-cli version and tells the pipeline's topic",
+    run: ({ aws, add }) => {
+      const alarm = stackResources(aws).find(
+        (r) =>
+          r.ResourceType === "AWS::CloudWatch::Alarm" &&
+          r.LogicalResourceId.startsWith(FAILURE_ALARM_LOGICAL_PREFIX) &&
+          r.PhysicalResourceId,
+      );
+      if (!alarm?.PhysicalResourceId)
+        return add("failure-alarm", "the alarm exists", "FAIL", "none in the stack");
+      add("failure-alarm", "the alarm exists", "PASS");
+
+      let described: { MetricAlarms?: FailureAlarm[] } | undefined;
+      try {
+        described = aws("cloudwatch", "describe-alarms", [
+          "--alarm-names",
+          alarm.PhysicalResourceId,
+        ]) as { MetricAlarms?: FailureAlarm[] } | undefined;
+      } catch (err) {
+        // The smoke role is part of the pipeline stack, which is deployed by hand: a merge before
+        // that deploy must not fail the run, roll back and freeze the pipeline for a role that
+        // lacks one read. The alarm is then not checked, and the run says so.
+        if (/AccessDenied|not authorized/i.test(String(err)))
+          return add(
+            "failure-alarm",
+            "the alarm's actions and description",
+            "INFO",
+            "the smoke role may not read alarms yet: deploy the pipeline stack (docs/pipeline.md, the failure alarm)",
+          );
+        throw err;
+      }
+      const found = described?.MetricAlarms?.[0];
+      if (!found)
+        return add("failure-alarm", "the alarm can be read", "FAIL", "describe-alarms found none");
+
+      add(
+        "failure-alarm",
+        "the alarm's actions are enabled",
+        found.ActionsEnabled === true ? "PASS" : "FAIL",
+      );
+      // The topic is the pipeline's, in the alarm's own account: its ARN is the name deploy.toml holds.
+      const account = found.AlarmArn?.split(":")[4] ?? "";
+      const topic = `arn:aws:sns:${REGION}:${account}:${NOTIFY_TOPIC_NAME}`;
+      add(
+        "failure-alarm",
+        "the alarm tells the pipeline's topic",
+        account !== "" && (found.AlarmActions ?? []).includes(topic) ? "PASS" : "FAIL",
+        (found.AlarmActions ?? []).includes(topic) ? "" : "its actions do not hold the topic",
+      );
+      const version = readFileSync(KIRO_CLI_VERSION_FILE, "utf8").trim();
+      add(
+        "failure-alarm",
+        "the alarm's description names the kiro-cli version of the deployed commit",
+        (found.AlarmDescription ?? "").includes(`Deployed kiro-cli version: ${version}.`)
+          ? "PASS"
+          : "FAIL",
+        `the commit has ${version}`,
+      );
+      // A finding, not a verdict: failures right now are what the mail is for.
+      add("failure-alarm", "the alarm's state", "INFO", found.StateValue ?? "unknown");
     },
   },
   {

@@ -58,7 +58,10 @@ dir = "packages/cdk"
 output = "cdk.out"
 # What deploy.sh's `cdk deploy --all` deploys, with DNS_ZONE_NAME set (its default).
 stacks = ["KiroRemoteDnsStack", "KiroRemoteStack"]
-# KiroRemoteStack has no CloudWatch alarms yet, so there is nothing to pass as a rollback trigger.
+# KiroRemoteStack has one CloudWatch alarm (failed launches and turns, with the kiro-cli version in
+# its mail), and it is NOT a rollback trigger: an outage or a limit of Kiro raises it exactly as a
+# kiro-cli version that breaks turns does, and a rollback would then change nothing and hide the
+# cause. It only notifies (docs/pipeline.md, "The failure alarm"). Nothing rolls back or freezes on it.
 rollback_triggers = []
 monitoring_minutes = 10
 

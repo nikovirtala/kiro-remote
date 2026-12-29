@@ -46,6 +46,40 @@ const actionsOf = (statements: Statement[]): string[] =>
 describe("the pipeline stack", () => {
   const t = synth();
 
+  it("lets the alarms of the account tell the topic: the build's and the service's alarm on failed launches and turns", () => {
+    const policies = Object.values(t.findResources("AWS::SNS::TopicPolicy"));
+    const statements = policies.flatMap(
+      (p) =>
+        (
+          p.Properties as {
+            PolicyDocument: { Statement: Array<Record<string, unknown>> };
+          }
+        ).PolicyDocument.Statement,
+    );
+    const allow = statements.find((st) => st.Sid === "AllowAlarmsOfThisAccount");
+    expect(allow).toMatchObject({
+      Effect: "Allow",
+      Action: "sns:Publish",
+      Principal: { Service: "cloudwatch.amazonaws.com" },
+      Condition: {
+        StringEquals: { "aws:SourceAccount": "123456789012" },
+        ArnLike: {
+          "aws:SourceArn": [
+            "arn:aws:cloudwatch:eu-north-1:123456789012:alarm:kiro-remote-deploy-pipeline-build-failed",
+            "arn:aws:cloudwatch:eu-north-1:123456789012:alarm:KiroRemoteStack-*",
+          ],
+        },
+      },
+    });
+    // The Deny that makes the topic refuse plain HTTP stays, and the topic is not encrypted with a key
+    // whose policy the alarms would also need.
+    expect(statements.find((st) => st.Sid === "AllowPublishThroughSSLOnly")).toMatchObject({
+      Effect: "Deny",
+    });
+    for (const topic of Object.values(t.findResources("AWS::SNS::Topic")))
+      expect(topic.Properties).not.toHaveProperty("KmsMasterKeyId");
+  });
+
   it("is CodePipeline V2, SUPERSEDED, with a source from CodeConnections and one CodeBuild action", () => {
     t.hasResourceProperties("AWS::CodePipeline::Pipeline", {
       Name: PIPELINE_NAME,
