@@ -12,6 +12,7 @@ import { App, Stack } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { describe, expect, test } from "vitest";
 import { KiroRemote } from "./construct.ts";
+import { FAILURE_ALARM_DOCS_URL } from "./failure-alarm.ts";
 import { applyAwsSolutionsChecks } from "./nag.ts";
 import { KiroRemoteStack } from "./stack.ts";
 
@@ -42,11 +43,11 @@ describe("GitHub feature OFF (no githubAppSecretArn)", () => {
   const t = synthStack();
 
   test("deploys nothing for it: no route, functions, queues or schedule", () => {
-    // The alarm's text links this repository's runbook on github.com; it is not the GitHub feature.
-    const resources = Object.values(t.toJSON().Resources as Record<string, { Type: string }>);
-    expect(
-      JSON.stringify(resources.filter((r) => r.Type !== "AWS::CloudWatch::Alarm")),
-    ).not.toContain("github");
+    // Only the runbook link in the failure alarm's text names github.com; any other mention, in this
+    // alarm or another, is still seen.
+    expect(JSON.stringify(t.toJSON()).split(FAILURE_ALARM_DOCS_URL).join("")).not.toContain(
+      "github",
+    );
     expect(functionsByLogicalIdPart(t, "Github")).toHaveLength(0);
     t.resourceCountIs("AWS::SQS::Queue", 1); // the command FIFO only
     t.resourceCountIs("AWS::Events::Rule", 2); // the caps publisher and the reconcile schedules
