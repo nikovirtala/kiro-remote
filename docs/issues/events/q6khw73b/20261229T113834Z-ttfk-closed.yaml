@@ -1,0 +1,16 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB0SGMEF63YTM2GXJAKXTTFK
+subject: q6khw73b
+type: closed
+at: 2026-12-29T11:38:34Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+reason: "Done when met: packages/mcp/test/browser/session-view.test.ts, 'the view against the real server, for a login that may only read', test 'says that the login may not send prompts, keeps the text, and makes no second call (q6khw73b)'. The real server's stdio factory runs with only sessions:read; the card sends a follow-up, the server refuses it with insufficient_scope, and the card shows 'Not sent. This login may not send prompts.' with the text kept and Send again offered. After two more reads kiro_send_prompt was called once, with the text, and nothing is queued. With the card's words for insufficient-scope removed, the test fails (it then shows 'Not sent. The server refused it.')."
+data:
+  resolution: done
