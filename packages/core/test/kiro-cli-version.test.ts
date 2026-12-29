@@ -1152,6 +1152,29 @@ describe("an open pull request whose title or body is of an older version", () =
     );
   });
 
+  it("leaves a title a person changed alone while the body holds the marker of this version", async () => {
+    const w = world("3.14.0");
+    const sha = w.seedBranch("3.15.0");
+    w.openPull(sha, "3.15.0", false);
+    const pull = w.pullNow();
+    const retitled = {
+      ...pull,
+      title: "kiro-cli 3.15.0: wait for the release notes",
+      body: `${pull.body}\n\nNotes from a person: read the changelog first.`,
+    };
+    w.state("open.json", [retitled]);
+    w.state("pull.json", retitled);
+    const r = await w.pr("3.15.0", "minor");
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.calls.some((c) => c.args.includes("PATCH"))).toBe(false);
+    expect(r.stdout).not.toContain("its title and body are repaired");
+    // Auto-merge is handled as before: off, so it is turned on for the branch's commit.
+    expect(merges(r.calls).map((c) => c.args)).toEqual([
+      ["pr", "merge", "5", "--auto", "--rebase", "--match-head-commit", sha],
+    ]);
+    expect(w.pullNow().title).toBe("kiro-cli 3.15.0: wait for the release notes");
+  });
+
   it("leaves a title and body that are right alone", async () => {
     const w = world("3.14.0");
     const sha = w.seedBranch("3.15.0");
