@@ -1,0 +1,19 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MB19Y02SC7XDMTDCNTM0VBBP
+subject: t01wmfmm
+type: proposed
+at: 2026-12-29T16:25:29Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: niko.virtala@hey.com
+data:
+  title: Serve the MCP Tasks extension with the SDK's TasksExtension over our turn-record stores
+  template: nygard
+  template_version: 1
+  supersedes:
+    - wacaw8qk
