@@ -12,10 +12,9 @@ model turn or passes through the model's words.
 
 - **A connected assistant.** kiro-remote is deployed and your assistant is connected to it, over
   `<host>/mcp` or the stdio `kiro-remote mcp` command ([Using the MCP server](./mcp.md)).
-- **A client that supports MCP Apps.** The
-  [MCP client matrix](https://modelcontextprotocol.io/extensions/client-matrix) tracks which hosts
-  support MCP Apps (the card has been verified in Claude on desktop and iOS, and in the MCP
-  Inspector).
+- **A client that supports MCP Apps.** Examples include Claude (desktop and iOS) and Google
+  Antigravity; the [MCP client matrix](https://modelcontextprotocol.io/extensions/client-matrix)
+  tracks other hosts.
 - **A recent protocol over `/mcp`.** A client that speaks the 2026-07-28 protocol gets the card
   over both transports. A 2025-era client gets it only over stdio, because `/mcp` cannot see what
   it declared ([who gets the card](./mcp.md#the-session-view-two-more-tools-for-clients-with-mcp-apps)).
