@@ -2,8 +2,6 @@
 
 Kiro Remote is a personal AWS control plane that launches and drives [Kiro Web](https://kiro.dev/web/) agentic coding sessions through an MCP server and a REST API, using the engine bundled with `kiro-cli` over ACP. You deploy it once into your own AWS account, and from then on you and the assistants you authorize can hand real coding work to a hosted Kiro agent.
 
-![A Kiro session in the conversation: its steps as they happen, a box for the next prompt, and its pull requests](./docs/images/session-view-running.png)
-
 ## Drive a hosted coding agent from your chat
 
 The MCP server lets any MCP client — such as Claude, Google Antigravity, or Kiro — connect to your own deployment and hand real coding work to a Kiro Web agent, right from the conversation.
