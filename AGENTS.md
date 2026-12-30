@@ -24,6 +24,8 @@ These skills are read where they live, in [nikovirtala/skills](https://github.co
 | coding-agent-feature-prompts | `coding-agent-feature-prompts/SKILL.md` | Choosing the next feature and writing the prompt for a coding agent                     |
 | code-review                  | `code-review/SKILL.md`                  | Reviewing a pull request, or before saying that a coding agent's work is ready to merge |
 
+**Every review of a pull request ends in a file** in [`docs/reviews/`](docs/reviews/README.md), `<date>-pr-<number>.md`, in the form the skill's `code-review/references/review-file.md` describes. The skill writes it only where that folder exists, so do not delete it. The reviewer commits the file alone to the pull request's branch and waits for `ci` on that commit. A file in `docs/reviews/` is a document: a pull request that changes nothing else skips the test suites ([documents and records](docs/testing.md#documents-and-records)). The pull request is tested as a whole, so one that also changes code still runs them.
+
 ## Deploying kiro-remote: the pipeline, deployment tasks and `needs-niko`
 
 Every merge to `main` deploys `KiroRemoteDnsStack` and `KiroRemoteStack` through the deploy pipeline ([runbook](docs/pipeline.md)), built on [`@nikovirtala/deployment`](https://github.com/nikovirtala/ark/tree/main/packages/deployment): it runs `pnpm check`, deploys, runs the smoke checks and the pending deployment tasks, and on a failure rolls back and freezes itself. `deploy.toml` names everything the run uses. The pipeline itself (`KiroRemotePipelineStack`, `packages/pipeline`) is its own CDK app, deployed by hand once.
