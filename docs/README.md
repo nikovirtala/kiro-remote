@@ -10,7 +10,8 @@ single CDK stack (`KiroRemoteStack`) into your own AWS account. It exposes:
 
 - a **REST API** under base path `/v1`, fronted by an OAuth 2.1 / Cognito facade,
 - an **MCP server** (stdio via the `kiro-remote` CLI, and Streamable HTTP at
-  `<host>/mcp`),
+  `<host>/mcp`), including an interactive [sessions card](./session-view.md) for
+  assistants that support MCP Apps,
 
 both backed by a serverless **bridge**: three container-image Lambda functions
 built from one image. An SQS consumer launches and drives Kiro cloud sessions
@@ -102,9 +103,13 @@ work through the guides in this order:
 4. **[Use the MCP server](./mcp.md)** — run `kiro-remote login` once, then wire
    `kiro-remote mcp` into your MCP client as a stdio server (or point a Streamable
    HTTP MCP client at `<host>/mcp`).
-5. **[Run the tests](./testing.md)** — unit/integration tests run offline; the
+5. **[Follow and steer sessions from the conversation](./session-view.md)** — if
+   your assistant supports MCP Apps (such as Claude on desktop or iOS), open the
+   live sessions card in chat to watch turns, send follow-ups, link pull requests
+   and delete sessions without spending a model turn.
+6. **[Run the tests](./testing.md)** — unit/integration tests run offline; the
    live `e2e` harness needs a deployed stack.
-6. **[Optional: GitHub wake](./github.md)** — register a read-only GitHub App so
+7. **[Optional: GitHub wake](./github.md)** — register a read-only GitHub App so
    pull request activity (merged, review, comment, failing checks) wakes the
    session that opened the PR.
 
@@ -153,8 +158,9 @@ packages/auth      Cognito OAuth 2.1 facade construct + handlers
 packages/bridge    Lambda bridge: SQS consumer, durable catch-up, caps publisher (ACP to kiro-cli's engine)
 packages/api       REST API (/v1) + facade routing + /mcp + /openapi.json
 packages/github    optional GitHub App webhook ingress, event routing, PR links
-packages/mcp       the `kiro-remote` CLI and the MCP tools/transports
+packages/mcp       the `kiro-remote` CLI, MCP tools/transports, and sessions card (`src/view`)
 packages/cdk       the CDK app and KiroRemoteStack
+packages/pipeline  the self-deploying pipeline (`KiroRemotePipelineStack`) and smoke checks
 e2e                a live end-to-end harness (needs a deployed stack)
 docs/design        designs; docs/plan has the plans, docs/delivery the delivery board
 ```
