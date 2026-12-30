@@ -34,6 +34,7 @@ flat_folders=(
   "docs/|md"
   "docs/design/|md"
   "docs/plan/|md"
+  "docs/reviews/|md"
 )
 
 # The records, with any depth under them: the decision log (adr) and the issue log (issues).

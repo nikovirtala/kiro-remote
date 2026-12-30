@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -57,6 +57,30 @@ describe("which changes need the suites", () => {
     expect(needed("docs/design/session-views.md")).toBe(false);
     expect(needed("docs/plan/session-views.md")).toBe(false);
     expect(needed("docs/testing.md", "docs/README.md", "AGENTS.md", "README.md")).toBe(false);
+  });
+
+  it("does not need them for a review file of the code-review skill", () => {
+    expect(needed("docs/reviews/2027-01-05-pr-60.md")).toBe(false);
+    expect(needed("docs/reviews/README.md")).toBe(false);
+    expect(needed("docs/reviews/2027-01-05-pr-60.md", "docs/reviews/2027-01-06-pr-61.md")).toBe(
+      false,
+    );
+  });
+
+  it("needs them for a file in the reviews folder that is not a review file", () => {
+    for (const file of [
+      "docs/reviews/notes.txt",
+      "docs/reviews/script.sh",
+      "docs/reviews/data.json",
+      "docs/reviews/sub/2027-01-05-pr-60.md",
+      "docs/reviews-old/2027-01-05-pr-60.md",
+    ]) {
+      expect(needed(file), file).toBe(true);
+    }
+  });
+
+  it("needs them when a review file comes with a change of code", () => {
+    expect(needed("docs/reviews/2027-01-05-pr-60.md", "packages/core/src/index.ts")).toBe(true);
   });
 
   it("does not need them for many documents and records together", () => {
@@ -198,6 +222,139 @@ describe("which changes need the suites", () => {
     };
     for (const dir of ["packages", "e2e", "scripts", "tasks"]) walk(join(root, dir));
     expect(found).toEqual([]);
+  });
+});
+
+/** A review file as references/review-file.md of nikovirtala/skills writes it. */
+const REVIEW_FILE = `---
+schema: code-review/v1
+pr: 60
+base: 7ea6f779f6909d5c2ae11410b04ea6431c42b053
+reviewed: 1625ab65f747a9cfd406f7066e9e36f96f8b763f
+patch_id: f158b077fd7765fb60fdb5f873fab54a1467615d
+tier: medium
+reviewer: fresh
+rounds: 2
+verdict: ready
+requirements: { met: 9, not_met: 0, not_checked: 0 }
+---
+
+# Review of #60: an example
+
+## Requirements
+
+- **R-1**: met. Read in the code and run.
+
+## Findings
+
+None.
+
+## Not checked
+
+- The deploy: it needs a pipeline run.
+
+## Questions for the owner
+
+None.
+
+## Missed
+
+- 2027-02-09 #58: \`src/export.js:41\`, an account with no orders → the export stops with an error instead of writing an empty file
+`;
+
+describe("a pull request that only adds a review file", () => {
+  const commitFiles = (repo: string, files: Record<string, string>, message: string) => {
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], {
+        cwd: repo,
+        encoding: "utf8",
+      });
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, name)), { recursive: true });
+      writeFileSync(join(repo, name), text);
+    }
+    git("add", "-A");
+    git("commit", "-q", "-m", message);
+    return git;
+  };
+
+  /** The names ci.yml lists for a pull request: the merge commit against its first parent. */
+  function changedByMerge(branchFiles: Record<string, string>[]): string[] {
+    const repo = mkdtempSync(join(tmpdir(), "review-file-"));
+    try {
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      const git = commitFiles(repo, { "README.md": "base\n" }, "base");
+      git("checkout", "-q", "-b", "pr");
+      for (const files of branchFiles) commitFiles(repo, files, "pr commit");
+      git("checkout", "-q", "main");
+      git("merge", "-q", "--no-ff", "-m", "the merge ref", "pr");
+      return git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD")
+        .split("\n")
+        .filter(Boolean);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  }
+
+  const listed = (names: string[]) =>
+    spawnSync("bash", [join(root, "scripts/suites-needed.sh")], {
+      encoding: "utf8",
+      input: `${names.join("\n")}\n`,
+    }).stdout.trim();
+
+  it("skips the suites and ends green, not skipped", () => {
+    const names = changedByMerge([{ "docs/reviews/2027-01-05-pr-60.md": REVIEW_FILE }]);
+    expect(names).toEqual(["docs/reviews/2027-01-05-pr-60.md"]);
+    expect(listed(names)).toBe("false");
+    const r = verdict({ ...SKIPPED, SUITES_NEEDED: "false" });
+    expect(r.green).toBe(true);
+    expect(r.stdout).toContain("suites (not needed)");
+  });
+
+  it("is judged as a whole: a review file added to a pull request that changes code runs the suites", () => {
+    const names = changedByMerge([
+      { "packages/core/src/x.ts": "export const x = 1;\n" },
+      { "docs/reviews/2027-01-05-pr-60.md": REVIEW_FILE },
+    ]);
+    expect(listed(names)).toBe("true");
+    expect(verdict({ ...SKIPPED, SUITES_NEEDED: "true" }).green).toBe(false);
+  });
+
+  it("is not made green by a review file when the suites failed", () => {
+    expect(verdict({ ...SKIPPED, TEST: "failure", SUITES_NEEDED: "false" }).green).toBe(false);
+  });
+
+  it("is accepted by lint and by the formatter, with the folder left out of what biome reads", () => {
+    const repo = mkdtempSync(join(tmpdir(), "review-lint-"));
+    try {
+      mkdirSync(join(repo, "docs/reviews"), { recursive: true });
+      writeFileSync(join(repo, "biome.json"), readFileSync(join(root, "biome.json")));
+      writeFileSync(join(repo, "docs/reviews/2027-01-05-pr-60.md"), REVIEW_FILE);
+      writeFileSync(join(repo, "docs/reviews/README.md"), "# Reviews\n");
+      execFileSync("git", ["init", "-q"], { cwd: repo });
+      const biome = join(root, "node_modules/.bin/biome");
+      for (const command of ["check", "format"]) {
+        const r = spawnSync(biome, [command, "."], { cwd: repo, encoding: "utf8" });
+        expect(r.status, `${command}: ${r.stdout}${r.stderr}`).toBe(0);
+      }
+      // Biome's Markdown formatter wants a blank line after the opening \`---\`, which the skill's
+      // format forbids, so biome.json leaves docs/reviews out. Without that, the file is refused.
+      const without = readFileSync(join(root, "biome.json"), "utf8").replace(
+        /\s*"!docs\/reviews",/,
+        "",
+      );
+      expect(without).not.toBe(readFileSync(join(root, "biome.json"), "utf8"));
+      writeFileSync(join(repo, "biome.json"), without);
+      expect(spawnSync(biome, ["check", "."], { cwd: repo, encoding: "utf8" }).status).toBe(1);
+      writeFileSync(join(repo, "biome.json"), readFileSync(join(root, "biome.json")));
+      // The file is untouched by the formatter's writing mode as well.
+      spawnSync(biome, ["check", "--write", "."], { cwd: repo, encoding: "utf8" });
+      expect(readFileSync(join(repo, "docs/reviews/2027-01-05-pr-60.md"), "utf8")).toBe(
+        REVIEW_FILE,
+      );
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });
 

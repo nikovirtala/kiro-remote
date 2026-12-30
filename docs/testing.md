@@ -47,13 +47,13 @@ leave the browser and emulator suites to CI and need not run them first.
 
 ### Documents and records
 
-A pull request that changes only documents and records gets a green `ci` from `lint, build and verify`
+A pull request that changes only documents and records, a pull request that only adds a review file among them, gets a green `ci` from `lint, build and verify`
 alone, in about a minute: `what changed` says the suites are not needed, and the three suite jobs are
 skipped. `scripts/suites-needed.sh` reads the changed names, as the workflow lists them with
 `git diff --name-only --no-renames HEAD^1 HEAD`, and says `false` only when every one is on its list:
 
 - `AGENTS.md`, `README.md`, `SECURITY.md`, `LICENSE`;
-- the Markdown files directly in `docs/`, `docs/design/` and `docs/plan/`;
+- the Markdown files directly in `docs/`, `docs/design/`, `docs/plan/` and `docs/reviews/` (the review files of the code-review skill);
 - the Markdown, YAML and TOML files anywhere under `docs/adr/` and `docs/issues/` (the decision log and the issue log, which `lint, build and verify` reads).
 
 Everything else needs the suites: a file of a kind nobody listed, a Markdown file somewhere else, and an

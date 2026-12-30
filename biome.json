@@ -20,6 +20,7 @@
       "!docs/adr",
       "!docs/issues",
       "!docs/delivery",
+      "!docs/reviews",
       "!.claude/skills",
       "!.kiro/skills",
       "!packages/mcp/skills/*/SKILL.md"
