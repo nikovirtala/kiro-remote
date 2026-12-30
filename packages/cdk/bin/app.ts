@@ -187,7 +187,8 @@ new KiroRemoteStack(app, "KiroRemoteStack", {
     cognitoDomainPrefix,
     allowedRepos,
     // Kiro IDE / CLI sign in with their own CIMD document, https://kiro.dev/oauth/client-metadata.json.
-    cimdAllowedHosts: ["kiro.dev"],
+    // Google Antigravity (App, CLI, IDE) signs in with https://antigravity.google/oauth/client-metadata.json.
+    cimdAllowedHosts: ["kiro.dev", "antigravity.google"],
     ...(sesFromEmail ? { sesFromEmail } : {}),
     ...(sesVerifiedDomain ? { sesVerifiedDomain } : {}),
     ...(kiroCliVersion ? { kiroCliVersion } : {}),
