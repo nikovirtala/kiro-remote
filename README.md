@@ -6,15 +6,15 @@ Kiro Remote is a personal AWS control plane that launches and drives [Kiro Web](
 
 ## Drive a hosted coding agent from your chat
 
-The MCP server lets any MCP client — a chat app, IDE, or CLI — connect to your own deployment and hand real coding work to a Kiro Web agent, right from the conversation.
+The MCP server lets any MCP client — such as Claude, Google Antigravity, or Kiro — connect to your own deployment and hand real coding work to a Kiro Web agent, right from the conversation.
 
 - **Hand work over and get the answer back.** Launch a repo-scoped session with a prompt, send follow-ups, and read each turn's final answer. A client with the MCP Tasks extension [gets the answer as the tool result](./docs/mcp.md#tasks-the-turns-answer-as-the-tool-result); any other client follows the turn with a long poll. Some tools, such as cancelling a running turn, are not supported on cloud sessions ([the tools](./docs/mcp.md#the-19-tools)).
-- **Watch and steer it in a card.** In any client that supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), ask to see your sessions and a live card opens in the conversation. Follow a running turn, send a follow-up, link a pull request or delete the session with a click, without spending a model turn. See [Follow and steer sessions from the conversation](./docs/session-view.md).
+- **Watch and steer it in a card.** In any client that supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (such as Claude or Google Antigravity), ask to see your sessions and a live card opens in the conversation. Follow a running turn, send a follow-up, link a pull request or delete the session with a click, without spending a model turn. See [Follow and steer sessions from the conversation](./docs/session-view.md).
 - **Let GitHub wake it.** Optionally, activity on a pull request the agent opened (merged, closed, changes requested, a comment from you, failing checks) wakes the session with a new turn. See [GitHub wake](./docs/github.md).
 - **Teach the model the loop.** The server offers a skill, `kiro-remote-sessions`, through the MCP Skills extension, so the connected model knows the launch, wait and transcript loop, the cloud-session limits and safe retries without learning them by trial and error. Clients without Skills support get the essentials as the server's instructions. See [the skill](./docs/mcp.md#the-kiro-remote-sessions-skill).
 - **Retry safely.** Every tool that changes something takes an optional `idempotencyKey`, so a retried call runs at most once in 24 hours ([details](./docs/mcp.md#retrying-safely-idempotencykey)).
 
-Remote MCP clients connect to `<host>/mcp` over Streamable HTTP and sign in through the bundled OAuth 2.1 facade, with Dynamic Client Registration for a client's "Register automatically" option. Local clients can run the stdio `kiro-remote mcp` command instead. Everything the MCP tools do is also on the [REST API](./docs/rest-api.md).
+Remote MCP clients connect to `<host>/mcp` over Streamable HTTP and sign in through the bundled OAuth 2.1 facade, supporting both Dynamic Client Registration ("Register automatically") and Client ID Metadata Documents (`claude.ai`, `antigravity.google`, `kiro.dev`). Local clients can run the stdio `kiro-remote mcp` command instead. Everything the MCP tools do is also on the [REST API](./docs/rest-api.md).
 
 ## Quick start
 
