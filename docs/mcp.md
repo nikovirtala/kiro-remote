@@ -112,8 +112,9 @@ three ways:
   clients take as the signal to register again. Registrations made before this
   limit existed have no expiry.
 - **A CIMD URL `client_id`** — a client-id-metadata-document URL whose host is
-  allow-listed via the construct's `cimdAllowedHosts`. The metadata advertises
-  `client_id_metadata_document_supported: true`.
+  allow-listed via the construct's `cimdAllowedHosts` (`KiroRemoteStack` allows
+  `kiro.dev` and `antigravity.google` in addition to `claude.ai` and the facade
+  host). The metadata advertises `client_id_metadata_document_supported: true`.
 - **The pre-registered CLI client** — the CIMD document at
   `<host>/oauth/clients/cli.json` that `kiro-remote login` uses.
 
@@ -640,6 +641,10 @@ computer whose clock is wrong therefore holds a task no longer than 20 seconds (
 more, the resolution of `Date`) once the API has answered.
 
 ## The session view: two more tools for clients with MCP Apps
+
+For how to open and use the card in a conversation, see
+[How to follow and steer Kiro sessions from the conversation](./session-view.md). This section is
+the reference for the two tools, who is offered them, and how the card behaves.
 
 A client that declares [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
 (the extension `io.modelcontextprotocol/ui` with the type `text/html;profile=mcp-app`) is listed
