@@ -25,7 +25,7 @@ engine's capabilities (see
 ```mermaid
 flowchart LR
     subgraph clients["Clients"]
-        remote["Remote MCP client<br/>(e.g. Claude)"]
+        remote["Remote MCP client<br/>(Streamable HTTP)"]
         stdio["kiro-remote mcp<br/>(local stdio)"]
         rest["REST client"]
         browser["Browser sign-in"]
@@ -103,10 +103,10 @@ work through the guides in this order:
 4. **[Use the MCP server](./mcp.md)** — run `kiro-remote login` once, then wire
    `kiro-remote mcp` into your MCP client as a stdio server (or point a Streamable
    HTTP MCP client at `<host>/mcp`).
-5. **[Follow and steer sessions from the conversation](./session-view.md)** — if
-   your assistant supports MCP Apps (such as Claude on desktop or iOS), open the
-   live sessions card in chat to watch turns, send follow-ups, link pull requests
-   and delete sessions without spending a model turn.
+5. **[Follow and steer sessions from the conversation](./session-view.md)** — in
+   any client that supports MCP Apps, open the live sessions card in chat to watch
+   turns, send follow-ups, link pull requests and delete sessions without spending
+   a model turn.
 6. **[Run the tests](./testing.md)** — unit/integration tests run offline; the
    live `e2e` harness needs a deployed stack.
 7. **[Optional: GitHub wake](./github.md)** — register a read-only GitHub App so
