@@ -646,13 +646,26 @@ export function checkInlineStyles(text: string, name: string): Violation[] {
   return found;
 }
 
-/** Rule "icons": no `<svg` in the template, no SVG markup in a source, and an icon built with `createElementNS` says `aria-hidden`. */
+/** The one file that may make SVG nodes. */
+export const ICON_MODULE = "icons.ts";
+
+/** The address that the SVG standard defines for its elements: a name, never a request. */
+export const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+
+/**
+ * Rule "icons": no `<svg` in the template, no SVG markup or data URI in a source, and
+ * `createElementNS` only in the icon module (`icons.ts`), with the SVG namespace. In the module,
+ * every exported icon (a function whose name ends in `Icon`) is built through the shared `svg(`
+ * box (or picks another icon, as the dispatcher `statusIcon` does), and that box sets `aria-hidden="true"` and `focusable="false"`.
+ */
 export function checkIcons(text: string, name: string): Violation[] {
   const found: Violation[] = [];
-  const code = name.endsWith(".html")
+  const isHtml = name.endsWith(".html");
+  const code = isHtml
     ? text.replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, " "))
     : blankComments(text);
-  lines(code).forEach((l, i) => {
+  const rows = lines(code);
+  rows.forEach((l, i) => {
     if (
       /<svg\b/i.test(l) ||
       /<(path|circle|rect|polygon|polyline|line|use|symbol|g)\s[^>]*\b(d|points|viewBox|cx|href)=/i.test(
@@ -667,10 +680,60 @@ export function checkIcons(text: string, name: string): Violation[] {
       found.push(violation("icons", text, i + 1, `${name}: an SVG data URI`));
     }
   });
-  if (!name.endsWith(".html") && /createElementNS\(/.test(code) && !/aria-hidden/.test(code)) {
-    found.push(
-      violation("icons", text, 1, `${name}: createElementNS without aria-hidden on the icon`),
-    );
+  if (isHtml) {
+    return found;
+  }
+  const isModule = name === ICON_MODULE;
+  rows.forEach((l, i) => {
+    if (/\bcreateElementNS\s*\(/.test(l) && !isModule) {
+      found.push(
+        violation(
+          "icons",
+          text,
+          i + 1,
+          `${name}: createElementNS outside ${ICON_MODULE}, import an icon from it`,
+        ),
+      );
+    }
+  });
+  if (!isModule) {
+    return found;
+  }
+  if (/createElementNS\s*\(/.test(code) && !code.includes(`"${SVG_NAMESPACE}"`)) {
+    found.push(violation("icons", text, 1, `${name}: createElementNS without the SVG namespace`));
+  }
+  const box = /function svg\s*\([\s\S]*?\n}/.exec(code)?.[0] ?? "";
+  for (const [attr, value] of [
+    ["aria-hidden", "true"],
+    ["focusable", "false"],
+  ] as const) {
+    if (!new RegExp(`["']?${attr}["']?\\s*:\\s*"${value}"`).test(box)) {
+      found.push(
+        violation(
+          "icons",
+          text,
+          1,
+          `${name}: the shared svg() box does not set ${attr}="${value}"`,
+        ),
+      );
+    }
+  }
+  const parts = code.split(/\bexport function /);
+  let at = (parts[0] ?? "").split("\n").length;
+  for (const part of parts.slice(1)) {
+    const fn = /^(\w+)/.exec(part)?.[1] ?? "";
+    const body = /^[^\n]*\n([\s\S]*?)\n}/.exec(part)?.[1] ?? part;
+    if (/Icon$/.test(fn) && !/\bsvg\(|\b\w+Icon\(doc\)/.test(body)) {
+      found.push(
+        violation(
+          "icons",
+          text,
+          at,
+          `${name}: ${fn} is not built through the shared svg() box or another icon`,
+        ),
+      );
+    }
+    at += part.split("\n").length - 1;
   }
   return found;
 }

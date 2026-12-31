@@ -95,12 +95,15 @@ describe("the built page", () => {
     // an action (actions/pr.ts) also hold the pattern that a typed address is read with, which has
     // the dot escaped and so is found as exactly `https://github`: it is matched against text, not requested.
     // example.com and `http://[`: text in the library's descriptions and in an address check.
+    // www.w3.org/2000/svg: the name of the SVG namespace that icons.ts gives createElementNS. It
+    // names the kind of element and is never requested (spec section 6).
     const allowed = [
       "https://json-schema.org/",
       "http://json-schema.org/",
       "https://github.com/",
       "https://*.example.com",
       "http://[",
+      "http://www.w3.org/2000/svg",
     ];
     const found = [...page.matchAll(/https?:\/\/[^\s"'`<>\\]*/g)].map((m) => m[0]);
     expect(found.length).toBeGreaterThan(0);
