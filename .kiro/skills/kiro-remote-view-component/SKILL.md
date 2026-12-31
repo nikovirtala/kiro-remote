@@ -59,5 +59,5 @@ The card re-reads every 3 seconds. A draw must update nodes in place:
 1. Unit tests next to the code in `packages/mcp/src/view/`: `page.test.ts` (SV-25, SV-26, ASCII, size), `render.test.ts` (what is drawn), `views.test.ts` (what each view says). Add a case for the new part.
 2. Browser tests in `packages/mcp/test/browser/`: `session-page.test.ts` (the page in a browser, and the screenshots with `KIRO_REMOTE_SCREENSHOTS`) and `every-button.test.ts` (the button matrix). Run the ones your change touches; `ci` runs all.
 3. Run `pnpm check` in the foreground and read the result.
-4. Take the screenshots in Light and Dark at 390px and 680px, **open them**, and say in the PR what they show. A screenshot that was not looked at is not a check.
+4. Take the screenshots in Light and Dark at 390px and 680px (until PR 2 adds the 680px contact sheet, `session-page.test.ts` captures 390px and a wide 1008px frame), **open them**, and say in the PR what they show. A screenshot that was not looked at is not a check.
 5. Update the spec and both skills where your change alters a rule, a measure or the state of a planned slice.

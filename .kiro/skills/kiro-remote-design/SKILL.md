@@ -16,7 +16,7 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 - Palette is `--wl-*` (spec section 4): defined once in `:root` as `light-dark(day, night)`, with `color-scheme: light dark`. Theme follows the host through `applyDocumentTheme(ctx.theme)`.
 - No color literal (hex, `rgb()`, `hsl()`, `oklch()`, named) outside the `:root` rule. Everywhere else: `var(--wl-*)`, `currentColor`, `transparent`, or `color-mix(in oklab, <token> N%, <token>)`.
 - One accent, `--wl-accent` (purple): actions, focus ring, links, live state. Status hues are the only exceptions: `--wl-ok` done, `--wl-warn` waiting or stale, `--wl-bad` failed or destructive, `--wl-info` outside information. Running uses the accent, idle uses `--wl-ink-faint`.
-- Text sits on `--wl-bg`, `--wl-surface` or `--wl-accent` (with `--wl-accent-ink`). Never on a derived mix unless the contrast audit covers the pair. All text pairs are at least 4.5:1.
+- Text sits on `--wl-bg`, `--wl-surface`, `--wl-accent` (with `--wl-accent-ink`) or `--wl-bad` (with `--wl-bad-ink`, for destructive buttons). Never on a derived mix unless the contrast audit covers the pair. All text pairs are at least 4.5:1.
 - Elevation is a surface step (`--wl-surface`, `--wl-surface-hi`), not a shadow. No gradients without a job.
 - Changing a token value: update spec section 4 (hex, OKLCH, ratios) in the same change.
 
@@ -48,7 +48,7 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 - No animation on high-frequency actions: back, Refresh, Load more, row press, disclosure open or close, Unlink. No animation on the Delete confirm.
 - Only `transform` and `opacity` move. Never layout properties.
 - Values (spec section 8): live pulse 1600ms `ease-in-out` infinite; dot-wave 1200ms, dots 150ms apart; tactile press `scale(0.97)`, 90ms in and 120ms out; one-shot confirmations 180ms.
-- Loops run only while visible and only while true (running, reads on time).
+- Loops (live pulse, dot-wave) run only while visible and only while the running-turn badge of `fresh.ts` is `live`. In `still` (reads on time, but quiet for 2 minutes or more, or a catch-up turn of 13.5 minutes or more) they stay still and the running text stays. In `stale` (reads late or failed) they stay still and the wording is "may be out of date".
 - `:hover` only inside `@media (hover: hover) and (pointer: fine)`.
 - Exactly one `@media (prefers-reduced-motion: reduce)` block, and it disables all motion.
 
@@ -86,6 +86,6 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 - [ ] The spec section for this change was read, and spec and skills are updated in the same PR where the change alters them.
 - [ ] `pnpm check` (or `mise exec -- pnpm check`) is green, run in the foreground.
 - [ ] `every-button.test.ts` is green: a new button has its `TABLE` row and a state ([how](../../../docs/testing.md#the-session-view-turned-on)).
-- [ ] Screenshots in Light and Dark at 390px and 680px were taken (`KIRO_REMOTE_SCREENSHOTS`, [how](../../../docs/testing.md#the-sessions-page-in-a-browser)) and opened, and the PR says what they show.
+- [ ] Screenshots in Light and Dark at 390px and 680px were taken (`KIRO_REMOTE_SCREENSHOTS`, [how](../../../docs/testing.md#the-sessions-page-in-a-browser); until PR 2 adds the 680px contact sheet, `session-page.test.ts` captures 390px and a wide 1008px frame, so take 680px by hand) and opened, and the PR says what they show.
 - [ ] No color literal outside `:root`, no `text-transform`, no second reduced-motion block.
 - [ ] `ci` is green on the last commit.
