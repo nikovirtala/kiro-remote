@@ -19,7 +19,7 @@ Icons come from the shared SVG helper (planned `icons.ts`; until it exists, add 
 
 Never use `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `DOMParser`, or `setAttribute` of `href`, `src`, `srcdoc`, `style` or `on*` (SV-25, checked by `page.test.ts`). Text from a session is text. A link is opened through the host, never built from session text.
 
-Colors, type and motion for the part come from the tokens of the design skill, not from literals.
+Colors, type and motion for the part come from the tokens of the design skill (`--wl-*`, `--text-*`, `color-mix(in oklab, ...)` of tokens), not from literals. `design-rules.test.ts` fails on a literal.
 
 ## 2. Keep it keyed so focus and selection survive
 
@@ -46,7 +46,7 @@ The card re-reads every 3 seconds. A draw must update nodes in place:
 
 ## 5. Accessibility and touch
 
-- Visible focus ring on the new control (`outline: 2px solid var(--wl-accent)` with offset 2px once PR 2 lands; until then use the ring that `style.css` has).
+- Visible focus ring on the new control: `outline: 2px solid var(--wl-accent)` with `outline-offset: 2px` on `:focus-visible` (`design-rules.test.ts` checks it).
 - Announce a change a person must hear through the one `#announce` element (`role="status"`, `aria-live="polite"`). Do not add another live region for the same event.
 - Targets of 44x44px on `@media (pointer: coarse)` (copy the `title-more-summary` rule).
 - Inputs and textareas are at least 16px on a coarse pointer.
@@ -56,8 +56,8 @@ The card re-reads every 3 seconds. A draw must update nodes in place:
 
 ## 6. Verify
 
-1. Unit tests next to the code in `packages/mcp/src/view/`: `page.test.ts` (SV-25, SV-26, ASCII, size), `render.test.ts` (what is drawn), `views.test.ts` (what each view says). Add a case for the new part.
-2. Browser tests in `packages/mcp/test/browser/`: `session-page.test.ts` (the page in a browser, and the screenshots with `KIRO_REMOTE_SCREENSHOTS`) and `every-button.test.ts` (the button matrix). Run the ones your change touches; `ci` runs all.
+1. Unit tests next to the code in `packages/mcp/src/view/`: `design-rules.test.ts` (the guardrails of spec section 9 and the contrast audit), `page.test.ts` (SV-25, SV-26, ASCII, size), `render.test.ts` (what is drawn), `views.test.ts` (what each view says). Add a case for the new part.
+2. Browser tests in `packages/mcp/test/browser/`: `session-page.test.ts` (the page in a browser), `every-button.test.ts` (the button matrix), `layout-shift.test.ts` (CLS under 0.05 while polling) and `theme.test.ts` (Day and Night follow the host). Run the ones your change touches; `ci` runs all.
 3. Run `pnpm check` in the foreground and read the result.
-4. Take the screenshots in Light and Dark at 390px and 680px (until PR 2 adds the 680px contact sheet, `session-page.test.ts` captures 390px and a wide 1008px frame), **open them**, and say in the PR what they show. A screenshot that was not looked at is not a check.
+4. Take the contact sheet (`KIRO_REMOTE_SCREENSHOTS=<folder>` and `contact-sheet.test.ts`: Light and Dark at 390px and 680px, in `<folder>/contact-sheet/`), **open every shot**, and say in the PR what they show. Add a state to the sheet when your part is not in one of its four. A screenshot that was not looked at is not a check.
 5. Update the spec and both skills where your change alters a rule, a measure or the state of a planned slice.

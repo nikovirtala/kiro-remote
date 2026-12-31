@@ -908,6 +908,21 @@ mise exec -- pnpm --filter @nikovirtala/kiro-remote-mcp test session-page
 `KIRO_REMOTE_SCREENSHOTS=<folder>` also writes the screenshots (five states of a session and three
 of the list: full, empty and with more to load; wide and phone, light and dark) into the folder.
 
+The look of the card has three more browser files. `layout-shift.test.ts` follows a running session
+for 30 seconds of the page's fake clock, with a step or a line of text every 3 seconds, and fails when
+the card's cumulative layout shift is 0.05 or more (at 390 and 680 pixels, light and dark).
+`theme.test.ts` checks that the card shows Wisteria Day or Night as the host's theme says
+(`data-theme` from `applyDocumentTheme`), whatever the system prefers, and that host variables give it
+fonts and no colors. `contact-sheet.test.ts` runs only with `KIRO_REMOTE_SCREENSHOTS=<folder>`: it
+writes the list, a running session, a failed session and the empty list, light and dark, at 390 and 680
+pixels, into `<folder>/contact-sheet/`, with an `index.html` and one labelled `contact-sheet.png`. Its
+clock is fixed and its motion reduced, so two runs write the same files
+(`docs/design/session-view-design-spec.md`, section 9).
+
+```bash
+KIRO_REMOTE_SCREENSHOTS=/tmp/shots mise exec -- pnpm --filter @nikovirtala/kiro-remote-mcp test contact-sheet
+```
+
 ## The session view turned on
 
 The view (the two tools of [`docs/mcp.md`](mcp.md#the-session-view-two-more-tools-for-clients-with-mcp-apps) and the page) is tested as it is served, with no option set by the test:
