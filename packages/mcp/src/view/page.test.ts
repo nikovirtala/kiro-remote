@@ -24,7 +24,9 @@ const page = buildSessionsPage();
 /** The sources of the page: everything in this folder that is not a test or a test's helper. */
 function sources(): Array<{ name: string; text: string }> {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile() && !/\.test\.ts$|^fake-clock\.ts$|^fixtures\.ts$/.test(e.name))
+    .filter(
+      (e) => e.isFile() && !/\.test\.ts$|^(fake-clock|fixtures|design-rules)\.ts$/.test(e.name),
+    )
     .map((e) => {
       const name = `${e.parentPath}/${e.name}`;
       return { name: name.slice(dir.length).replace(/^\//, ""), text: readFileSync(name, "utf8") };
