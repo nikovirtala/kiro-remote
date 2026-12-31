@@ -71,6 +71,20 @@ describe.skipIf(reason !== undefined)("the card follows the host's theme", () =>
         await view.locator("#title").waitFor();
         if (c.host) {
           await hostSays(view, c.host);
+        } else {
+          // The Inspector names its own theme through applyDocumentTheme: take back what it set, so
+          // that only the system's preference and `:root { color-scheme: light dark }` are left.
+          await view.locator("body").evaluate(() => {
+            const root = document.documentElement;
+            root.removeAttribute("data-theme");
+            root.style.colorScheme = "";
+          });
+          expect(
+            await view.locator("body").evaluate(() => ({
+              theme: document.documentElement.getAttribute("data-theme"),
+              scheme: document.documentElement.style.colorScheme,
+            })),
+          ).toEqual({ theme: null, scheme: "" });
         }
         expect(await paper(view)).toBe(c.paper);
       } finally {

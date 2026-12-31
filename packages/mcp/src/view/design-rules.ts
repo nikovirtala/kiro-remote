@@ -478,6 +478,57 @@ export function checkHoverGated(css: string): Violation[] {
     .map((r) => violation("hover-gated", css, r.line, `${r.selector} is outside ${MEDIA_HOVER}`));
 }
 
+/** The class chain of a simple selector, `.btn.danger` -> [".btn", ".danger"], or undefined. */
+function classes(selector: string): string[] | undefined {
+  return /^(\.[\w-]+)+$/.test(selector) ? (selector.match(/\.[\w-]+/g) ?? undefined) : undefined;
+}
+
+/**
+ * Rule "hover keeps fills": where `.a:hover` sets a background, every variant `.a.b` that has a
+ * fill of its own (a background) has a `.a.b:hover` that sets its background too. Otherwise the
+ * base hover, of the same specificity and later in the sheet, paints the variant's label on the
+ * base wash (a "Delete now" in cream on lavender).
+ */
+export function checkHoverKeepsFills(css: string): Violation[] {
+  const rules = allRules(parseCss(css)).filter((r) => !r.selector.startsWith("@"));
+  const sets = (r: Rule, prop: string) =>
+    r.decls.some((d) => d.prop === prop || d.prop === `${prop}-color`);
+  const hovers = new Map<string, Rule>();
+  for (const r of rules) {
+    for (const sel of r.selector.split(",").map((x) => x.trim())) {
+      const m = /^(.*):hover$/.exec(sel);
+      if (m && sets(r, "background")) {
+        hovers.set(m[1] as string, r);
+      }
+    }
+  }
+  const found: Violation[] = [];
+  for (const r of rules) {
+    if (!sets(r, "background")) {
+      continue;
+    }
+    for (const sel of r.selector.split(",").map((x) => x.trim())) {
+      const chain = classes(sel);
+      if (!chain || chain.length < 2) {
+        continue;
+      }
+      const base = chain.slice(0, -1).join("");
+      const baseHover = hovers.get(base);
+      if (baseHover && !hovers.has(sel)) {
+        found.push(
+          violation(
+            "hover-keeps-fills",
+            css,
+            baseHover.line,
+            `${base}:hover sets a background and ${sel}:hover does not keep the fill of ${sel} (line ${r.line})`,
+          ),
+        );
+      }
+    }
+  }
+  return found;
+}
+
 /** Rule "no text transform": no `text-transform`, no `letter-spacing` above 0. */
 export function checkTypeRules(css: string): Violation[] {
   const found: Violation[] = [];
@@ -499,7 +550,9 @@ export function checkTypeRules(css: string): Violation[] {
           found.push(violation("no-text-transform", css, d.line, "letter-spacing above 0"));
         }
       }
-      if (d.prop === "font-weight" && /^\d+$/.test(d.value) && Number(d.value) > 600) {
+      const heavy =
+        /^(bold|bolder)$/i.test(d.value) || (/^\d+$/.test(d.value) && Number(d.value) > 600);
+      if (d.prop === "font-weight" && heavy) {
         found.push(violation("no-text-transform", css, d.line, "no weight above semibold (600)"));
       }
     }
@@ -764,55 +817,61 @@ export function checkContrast(tokens: Tokens, pairs: Pair[] = PAIRS): Violation[
     }));
 }
 
-export interface SpecRow {
+export interface ExpectedToken {
   token: string;
   value: string;
+  /** WCAG ratio as text on --wl-bg of the same mode. */
   onBg?: number;
+  /** WCAG ratio as text on --wl-surface of the same mode. */
   onSurface?: number;
+  /** WCAG ratio as text on the fill it is the ink of (--wl-accent or --wl-bad). */
   onFill?: number;
 }
 
-/** The two token tables of the spec's section 4.1, read from the markdown. */
-export function parseSpecTokens(markdown: string): Record<Mode, SpecRow[]> {
-  const tableAfter = (heading: RegExp): SpecRow[] => {
-    const at = markdown.search(heading);
-    if (at < 0) {
-      throw new Error(`The spec has no ${heading}`);
-    }
-    const rows: SpecRow[] = [];
-    for (const l of lines(markdown.slice(at)).slice(1)) {
-      if (rows.length > 0 && !l.startsWith("|")) {
-        break;
-      }
-      const cells = l.split("|").map((c) => c.trim());
-      const token = /^`(--wl-[a-z-]+)`$/.exec(cells[1] ?? "")?.[1];
-      if (!token) {
-        continue;
-      }
-      const code = (c: string | undefined) => /^`(.+)`$/.exec(c ?? "")?.[1] ?? "";
-      const ratio = (c: string | undefined) => {
-        const m = /^(\d+\.\d+):1/.exec(c ?? "");
-        return m ? Number(m[1]) : undefined;
-      };
-      const row: SpecRow = { token, value: code(cells[2]) };
-      const onBg = ratio(cells[5]);
-      const onSurface = ratio(cells[6]);
-      if (onBg !== undefined) {
-        if (/on `--wl-(accent|bad)`/.test(cells[5] ?? "")) {
-          row.onFill = onBg;
-        } else {
-          row.onBg = onBg;
-        }
-      }
-      if (onSurface !== undefined) {
-        row.onSurface = onSurface;
-      }
-      rows.push(row);
-    }
-    return rows;
-  };
-  return {
-    day: tableAfter(/^\*\*Day \(light host\)\*\*/m),
-    night: tableAfter(/^\*\*Night \(dark host\)[^\n]*\*\*/m),
-  };
-}
+/**
+ * The locked copy of the two token tables of docs/design/session-view-design-spec.md, section
+ * 4.1: each token's value and its ratios. A change of a token changes the spec, this table and
+ * style.css in the same pull request. The tests read this table and never the spec itself: a file
+ * in docs/ is a document (scripts/suites-needed.sh), and a pull request that changes only
+ * documents skips the tests.
+ */
+export const EXPECTED_TOKENS: Record<Mode, ExpectedToken[]> = {
+  day: [
+    { token: "--wl-bg", value: "#fef8ec" },
+    { token: "--wl-surface", value: "#f9f1e1" },
+    { token: "--wl-surface-hi", value: "#f2e7d2" },
+    { token: "--wl-hover", value: "#ede1ff" },
+    { token: "--wl-ink-strong", value: "#00444d", onBg: 10.26, onSurface: 9.67 },
+    { token: "--wl-ink", value: "#005661", onBg: 7.93, onSurface: 7.47 },
+    { token: "--wl-ink-soft", value: "#3d7279", onBg: 5.11, onSurface: 4.82 },
+    { token: "--wl-ink-faint", value: "#5e6c6b", onBg: 5.18, onSurface: 4.88 },
+    { token: "--wl-accent", value: "#8436f0", onBg: 5.27, onSurface: 4.96 },
+    { token: "--wl-accent-hover", value: "#6f27d4" },
+    { token: "--wl-accent-ink", value: "#fef8ec", onFill: 5.27 },
+    { token: "--wl-ok", value: "#007d49", onBg: 4.93, onSurface: 4.64 },
+    { token: "--wl-warn", value: "#9d5f13", onBg: 4.87, onSurface: 4.58 },
+    { token: "--wl-bad", value: "#bb1f05", onBg: 6.0, onSurface: 5.65 },
+    { token: "--wl-bad-ink", value: "#fef8ec", onFill: 6.0 },
+    { token: "--wl-info", value: "#0071b8", onBg: 4.9, onSurface: 4.61 },
+    { token: "--wl-border", value: "#e6dac0" },
+  ],
+  night: [
+    { token: "--wl-bg", value: "#06242a" },
+    { token: "--wl-surface", value: "#0c3138" },
+    { token: "--wl-surface-hi", value: "#123e47" },
+    { token: "--wl-hover", value: "rgba(199, 166, 255, 0.13)" },
+    { token: "--wl-ink-strong", value: "#fffdf7", onBg: 15.96, onSurface: 13.65 },
+    { token: "--wl-ink", value: "#fef8ec", onBg: 15.35, onSurface: 13.13 },
+    { token: "--wl-ink-soft", value: "#a8c5c8", onBg: 8.88, onSurface: 7.6 },
+    { token: "--wl-ink-faint", value: "#7ea0a4", onBg: 5.76, onSurface: 4.93 },
+    { token: "--wl-accent", value: "#c7a6ff", onBg: 7.98, onSurface: 6.83 },
+    { token: "--wl-accent-hover", value: "#d6beff" },
+    { token: "--wl-accent-ink", value: "#1d0b3a", onFill: 8.89 },
+    { token: "--wl-ok", value: "#4ee39c", onBg: 9.89, onSurface: 8.46 },
+    { token: "--wl-warn", value: "#f5b942", onBg: 9.2, onSurface: 7.87 },
+    { token: "--wl-bad", value: "#ff7b61", onBg: 6.38, onSurface: 5.46 },
+    { token: "--wl-bad-ink", value: "#1a0d0a", onFill: 7.47 },
+    { token: "--wl-info", value: "#7cc4fa", onBg: 8.61, onSurface: 7.36 },
+    { token: "--wl-border", value: "rgba(254, 248, 236, 0.14)" },
+  ],
+};

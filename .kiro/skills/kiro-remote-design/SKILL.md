@@ -20,7 +20,8 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 - One accent, `--wl-accent` (purple): actions, focus ring, links, live state. Status hues are the only exceptions: `--wl-ok` done, `--wl-warn` waiting or stale, `--wl-bad` failed or destructive, `--wl-info` outside information. Running uses the accent, idle uses `--wl-ink-faint`.
 - Text sits on `--wl-bg`, `--wl-surface`, `--wl-accent` (with `--wl-accent-ink`) or `--wl-bad` (with `--wl-bad-ink`, for destructive buttons). Never on a derived mix unless the contrast audit covers the pair. All text pairs are at least 4.5:1.
 - Elevation is a surface step (`--wl-surface`, `--wl-surface-hi`), not a shadow. No gradients without a job.
-- Changing a token value: update spec section 4 (hex, OKLCH, ratios) in the same change.
+- Changing a token value: update spec section 4.1 (hex, OKLCH, ratios), `EXPECTED_TOKENS` in `packages/mcp/src/view/design-rules.ts` and `style.css` in the same change. Tests never read `docs/`.
+- A filled variant of a button (`.btn.primary`, `.btn.danger`) sets its own background in its `:hover`, or the base `.btn:hover` washes it (`checkHoverKeepsFills`).
 
 ## Type & Copy
 

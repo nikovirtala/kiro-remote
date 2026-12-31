@@ -13,6 +13,7 @@ import {
   checkFocusRing,
   checkGpuProperties,
   checkHoverGated,
+  checkHoverKeepsFills,
   checkIcons,
   checkInlineStyles,
   checkRawColorsInCss,
@@ -22,10 +23,11 @@ import {
   checkTokenOnlyColors,
   checkTypeRules,
   contrast,
+  EXPECTED_TOKENS,
+  over,
   PAIRS,
   parseColor,
   parseCss,
-  parseSpecTokens,
   parseTokens,
   STYLE_BUDGET_BYTES,
   TEXT_TOKENS,
@@ -35,10 +37,6 @@ import {
 const dir = fileURLToPath(new URL(".", import.meta.url));
 const css = readFileSync(`${dir}style.css`, "utf8");
 const template = readFileSync(`${dir}template.html`, "utf8");
-const spec = readFileSync(
-  new URL("../../../../docs/design/session-view-design-spec.md", import.meta.url),
-  "utf8",
-);
 
 /** The sources of the page: what page.test.ts reads, and the checkers themselves are not among them. */
 const sources = readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -107,6 +105,29 @@ describe("the style sheet follows the guardrails", () => {
     expect(css).toContain(":hover");
   });
 
+  it("keeps the fill of a filled button when the base button hovers", () => {
+    expect(say(checkHoverKeepsFills(css))).toEqual([]);
+  });
+
+  it("keeps Delete now readable on hover: its own fill, at 0.9 opacity, over the paper", () => {
+    const hover = parseCss(css)
+      .flatMap((r) => r.children)
+      .find((r) => r.selector === ".btn.danger:hover");
+    expect(hover?.within).toEqual(["@media (hover: hover) and (pointer: fine)"]);
+    expect(hover?.decls).toContainEqual(
+      expect.objectContaining({ prop: "background", value: "var(--wl-bad)" }),
+    );
+    const opacity = Number(hover?.decls.find((d) => d.prop === "opacity")?.value ?? "1");
+    const tokens = parseTokens(css);
+    for (const mode of ["day", "night"] as const) {
+      const page = parseColor(tokens[mode]["--wl-bg"] as string);
+      const fade = (name: string) =>
+        over({ ...parseColor(tokens[mode][name] as string), alpha: opacity }, page);
+      const ratio = contrast(fade("--wl-bad-ink"), fade("--wl-bad"));
+      expect(ratio, `Delete now hovered (${mode})`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("has no text-transform and no letter-spacing above 0", () => {
     expect(say(checkTypeRules(css))).toEqual([]);
   });
@@ -127,9 +148,7 @@ describe("the style sheet follows the guardrails", () => {
     const tokens = parseTokens(css);
     for (const mode of ["day", "night"] as const) {
       expect(Object.keys(tokens[mode]).sort()).toEqual(
-        parseSpecTokens(spec)
-          [mode].map((r) => r.token)
-          .sort(),
+        EXPECTED_TOKENS[mode].map((r) => r.token).sort(),
       );
     }
     for (const name of [
@@ -156,7 +175,8 @@ describe("the style sheet follows the guardrails", () => {
 
 describe("the contrast audit", () => {
   const tokens = parseTokens(css);
-  const table = parseSpecTokens(spec);
+  // The locked copy of the spec's section 4.1 (design-rules.ts): no test reads docs/.
+  const table = EXPECTED_TOKENS;
 
   it("finds every token of the spec with the hex or rgba value that the spec gives", () => {
     for (const [mode, key] of [
@@ -435,6 +455,8 @@ describe("each rule fails on a snippet that breaks it", () => {
     failsAt(checkTypeRules(".a {\n  letter-spacing: 0.05em;\n}"), 2, "letter-spacing");
     failsAt(checkTypeRules(".a {\n  letter-spacing: 1px;\n}"), 2, "1px");
     failsAt(checkTypeRules(".a {\n  font-weight: 700;\n}"), 2, "700");
+    failsAt(checkTypeRules(".a {\n  font-weight: bold;\n}"), 2, "bold");
+    failsAt(checkTypeRules(".a {\n  font-weight: bolder;\n}"), 2, "bolder");
   });
 
   it("icons: SVG markup in the template or a string, and an icon without aria-hidden", () => {
@@ -465,6 +487,20 @@ describe("each rule fails on a snippet that breaks it", () => {
         'const e = document.createElementNS("http://www.w3.org/2000/svg", "svg");\ne.setAttribute("aria-hidden", "true");',
         "icons.ts",
       ),
+    ).toEqual([]);
+  });
+
+  it("hover keeps fills: a base hover that washes a filled variant", () => {
+    const fills =
+      ".btn {\n  background: var(--wl-surface);\n}\n.btn.danger {\n  background: var(--wl-bad);\n}\n";
+    const bug = `${fills}@media (hover: hover) and (pointer: fine) {\n  .btn:hover {\n    background: var(--wl-hover);\n  }\n  .btn.danger:hover {\n    opacity: 0.9;\n  }\n}`;
+    failsAt(checkHoverKeepsFills(bug), 8, ".btn:hover", "hover-keeps-fills");
+    expect(checkHoverKeepsFills(bug)[0]?.why).toContain(".btn.danger:hover");
+    const fixed = bug.replace("opacity: 0.9;", "background: var(--wl-bad);\n    opacity: 0.9;");
+    expect(checkHoverKeepsFills(fixed)).toEqual([]);
+    // A variant with no fill of its own is not washed out.
+    expect(
+      checkHoverKeepsFills(".btn.back { margin: 0; }\n.btn:hover { background: var(--wl-hover); }"),
     ).toEqual([]);
   });
 
