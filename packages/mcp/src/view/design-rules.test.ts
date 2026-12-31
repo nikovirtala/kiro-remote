@@ -474,20 +474,35 @@ describe("each rule fails on a snippet that breaks it", () => {
       2,
       "data:image/svg",
     );
-    failsAt(
-      checkIcons(
-        'const e = document.createElementNS("http://www.w3.org/2000/svg", "svg");',
-        "icons.ts",
-      ),
-      1,
-      "createElementNS",
-    );
+    // createElementNS is for the icon module alone, and it must name the SVG namespace.
+    const ns = 'doc.createElementNS("http://www.w3.org/2000/svg", "svg")';
+    failsAt(checkIcons(`const e = ${ns};`, "render.ts"), 1, "createElementNS", "icons");
+    failsAt(checkIcons(`a();\nconst e = ${ns};`, "actions/x.ts"), 2, "createElementNS");
     expect(
-      checkIcons(
-        'const e = document.createElementNS("http://www.w3.org/2000/svg", "svg");\ne.setAttribute("aria-hidden", "true");',
-        "icons.ts",
-      ),
-    ).toEqual([]);
+      checkIcons('const e = doc.createElementNS("urn:x", "svg");', "icons.ts")[0]?.why,
+    ).toContain("namespace");
+  });
+
+  it("icons: the module's box sets aria-hidden and focusable, and every icon uses the box", () => {
+    const good = [
+      'const NS = "http://www.w3.org/2000/svg";',
+      "function svg(doc: Document, ...shapes: SVGElement[]): SVGSVGElement {",
+      '  const root = doc.createElementNS(NS, "svg");',
+      '  const attrs = { viewBox: "0 0 16 16", "aria-hidden": "true", focusable: "false" };',
+      "  return root;",
+      "}",
+      "export function dotIcon(doc: Document): SVGSVGElement {",
+      "  return svg(doc);",
+      "}",
+    ].join("\n");
+    expect(say(checkIcons(good, "icons.ts"))).toEqual([]);
+    const noHidden = good.replace('"aria-hidden": "true", ', "");
+    expect(checkIcons(noHidden, "icons.ts")[0]?.why).toContain('aria-hidden="true"');
+    const noFocusable = good.replace(', focusable: "false"', "");
+    expect(checkIcons(noFocusable, "icons.ts")[0]?.why).toContain('focusable="false"');
+    const bare = good.replace("  return svg(doc);", '  return doc.createElementNS(NS, "svg");');
+    failsAt(checkIcons(bare, "icons.ts"), 7, "dotIcon", "icons");
+    expect(checkIcons(bare, "icons.ts")[0]?.why).toContain("dotIcon");
   });
 
   it("hover keeps fills: a base hover that washes a filled variant", () => {
