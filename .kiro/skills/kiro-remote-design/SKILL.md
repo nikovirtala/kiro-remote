@@ -9,11 +9,13 @@ The source of truth is [`docs/design/session-view-design-spec.md`](../../../docs
 
 Direction D1: a Conversation Native card (thread, inbox list, pill composer) in Wisteria Lily Day & Night colors.
 
-**Planned, not built.** PR 2 (tokens, type scale, CI guardrails, contact sheet), PR 3 (list, `icons.ts`), PR 4 (thread, composer), PR 5 (chips, disclosures, micro-motion) and PR 6 (fullscreen, Antigravity) are planned. Until a slice lands, `style.css` has no `--wl-*` tokens, there is no `icons.ts`, and the guardrail tests do not exist. Do not assume a file or a test from a planned slice is there: `ls` it. When your PR lands a slice, mark it in spec section 11 and delete the "planned" notes here.
+**Landed:** PR 2. `style.css` has the `--wl-*` tokens and the `--text-*` scale in one `:root` rule, and the guardrails run in CI: `packages/mcp/src/view/design-rules.test.ts` (checkers in `design-rules.ts`, which a new slice calls on its new files), `test/browser/layout-shift.test.ts`, `test/browser/theme.test.ts`, and the contact sheet `test/browser/contact-sheet.test.ts`.
+
+**Planned, not built.** PR 3 (list, `icons.ts`), PR 4 (thread, composer), PR 5 (chips, disclosures, micro-motion) and PR 6 (fullscreen, Antigravity) are planned. Until a slice lands there is no `icons.ts`. Do not assume a file or a test from a planned slice is there: `ls` it. When your PR lands a slice, mark it in spec section 11 and delete the "planned" notes here.
 
 ## Tokens & Color Rules
 
-- Palette is `--wl-*` (spec section 4): defined once in `:root` as `light-dark(day, night)`, with `color-scheme: light dark`. Theme follows the host through `applyDocumentTheme(ctx.theme)`.
+- Palette is `--wl-*` (spec section 4): defined once in `:root` as `light-dark(day, night)`, with `color-scheme: light dark`. Theme follows the host through `applyDocumentTheme(ctx.theme)`, which sets `data-theme` and an inline `color-scheme` on the root; `:root[data-theme=...]` rules set `color-scheme` too. Host style variables give fonts only, never colors.
 - No color literal (hex, `rgb()`, `hsl()`, `oklch()`, named) outside the `:root` rule. Everywhere else: `var(--wl-*)`, `currentColor`, `transparent`, or `color-mix(in oklab, <token> N%, <token>)`.
 - One accent, `--wl-accent` (purple): actions, focus ring, links, live state. Status hues are the only exceptions: `--wl-ok` done, `--wl-warn` waiting or stale, `--wl-bad` failed or destructive, `--wl-info` outside information. Running uses the accent, idle uses `--wl-ink-faint`.
 - Text sits on `--wl-bg`, `--wl-surface`, `--wl-accent` (with `--wl-accent-ink`) or `--wl-bad` (with `--wl-bad-ink`, for destructive buttons). Never on a derived mix unless the contrast audit covers the pair. All text pairs are at least 4.5:1.
@@ -22,6 +24,7 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 
 ## Type & Copy
 
+- Sizes come from `--text-*` (`--text-title` 16px, `--text-prose` and `--text-button` 14px, `--text-trace` 13px, `--text-mono`, `--text-meta`, `--text-hint` 12px), never a literal size for a new role.
 - `--font-sans` for UI and prose, `--font-mono` for commands, repos and PR refs. Natural casing: no `text-transform`, no ALL-CAPS eyebrows.
 - `font-variant-numeric: tabular-nums` on ages, counts and PR numbers.
 - Inputs are at least 16px on `@media (pointer: coarse)`.
@@ -77,7 +80,7 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 
 - [ ] `page.test.ts` size test passes (under 400 KB raw, 110 KB gzipped).
 - [ ] No new request, font, image, `@import` or `url(...)`.
-- [ ] No layout shift during polling (target CLS under 0.05; automated in PR 2).
+- [ ] No layout shift during polling: `layout-shift.test.ts` (CLS under 0.05) is green.
 - [ ] Animations use `transform` and `opacity` only.
 - [ ] No work on a timer that the schedule in `schedule.ts` does not already pace.
 
@@ -86,6 +89,6 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 - [ ] The spec section for this change was read, and spec and skills are updated in the same PR where the change alters them.
 - [ ] `pnpm check` (or `mise exec -- pnpm check`) is green, run in the foreground.
 - [ ] `every-button.test.ts` is green: a new button has its `TABLE` row and a state ([how](../../../docs/testing.md#the-session-view-turned-on)).
-- [ ] Screenshots in Light and Dark at 390px and 680px were taken (`KIRO_REMOTE_SCREENSHOTS`, [how](../../../docs/testing.md#the-sessions-page-in-a-browser); until PR 2 adds the 680px contact sheet, `session-page.test.ts` captures 390px and a wide 1008px frame, so take 680px by hand) and opened, and the PR says what they show.
-- [ ] No color literal outside `:root`, no `text-transform`, no second reduced-motion block.
+- [ ] The contact sheet was taken (`KIRO_REMOTE_SCREENSHOTS=<folder>`, `contact-sheet.test.ts`, [how](../../../docs/testing.md#the-sessions-page-in-a-browser): Light and Dark at 390px and 680px in `<folder>/contact-sheet/`) and every shot opened, and the PR says what they show.
+- [ ] `design-rules.test.ts` is green (no color literal outside `:root`, tokens only, no `text-transform`, one reduced-motion block, hover gated, contrast audit).
 - [ ] `ci` is green on the last commit.
