@@ -144,7 +144,7 @@ const OFFER_WORDS: Readonly<Partial<Record<Offer, string>>> = {
 const TONE = {
   neutral: "tone-neutral",
   ok: "tone-ok",
-  warn: "tone-running",
+  warn: "tone-warn",
   bad: "tone-bad",
 } as const;
 

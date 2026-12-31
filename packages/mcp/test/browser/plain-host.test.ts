@@ -68,10 +68,11 @@ const unreached = (view: FrameLocator) =>
       }
       el.scrollIntoView({ block: "nearest", inline: "nearest" });
       const r = el.getBoundingClientRect();
+      // Layout is in 1/64 pixels and a scroll in whole ones: half a pixel either way is in view.
       const whole =
         r.width > 0 &&
-        r.left >= 0 &&
-        r.top >= 0 &&
+        r.left >= -0.5 &&
+        r.top >= -0.5 &&
         r.right <= innerWidth + 0.5 &&
         r.bottom <= innerHeight + 0.5;
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
