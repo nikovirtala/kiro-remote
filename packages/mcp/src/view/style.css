@@ -916,7 +916,9 @@ a:focus-visible {
   .btn.primary:hover {
     background: var(--wl-accent-hover);
   }
+  /* The fill stays the destructive one: .btn:hover above has the same weight and would wash it. */
   .btn.danger:hover {
+    background: var(--wl-bad);
     opacity: 0.9;
   }
   /* Rows hover to the surface step, the one that every text color of the row is audited on. */
