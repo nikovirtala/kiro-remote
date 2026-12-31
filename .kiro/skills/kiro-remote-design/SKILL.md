@@ -11,7 +11,9 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 
 **Landed:** PR 2. `style.css` has the `--wl-*` tokens and the `--text-*` scale in one `:root` rule, and the guardrails run in CI: `packages/mcp/src/view/design-rules.test.ts` (checkers in `design-rules.ts`, which a new slice calls on its new files), `test/browser/layout-shift.test.ts`, `test/browser/theme.test.ts`, and the contact sheet `test/browser/contact-sheet.test.ts`.
 
-**Planned, not built.** PR 3 (list, `icons.ts`), PR 4 (thread, composer), PR 5 (chips, disclosures, micro-motion) and PR 6 (fullscreen, Antigravity) are planned. Until a slice lands there is no `icons.ts`. Do not assume a file or a test from a planned slice is there: `ls` it. When your PR lands a slice, mark it in spec section 11 and delete the "planned" notes here.
+**Landed:** PR 3. The inbox list (32px orbs, urgency edges, empty state) and the shared `icons.ts` (spark, shield, cross, spinner, dot).
+
+**Planned, not built.** PR 4 (thread, composer), PR 5 (chips, disclosures, micro-motion) and PR 6 (fullscreen, Antigravity) are planned. Do not assume a file or a test from a planned slice is there: `ls` it. When your PR lands a slice, mark it in spec section 11 and delete the "planned" notes here.
 
 ## Tokens & Color Rules
 
@@ -37,13 +39,13 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 
 ## Inline SVGs
 
-- Built only with `document.createElementNS("http://www.w3.org/2000/svg", ...)` in one shared module under `packages/mcp/src/view/` (planned: `icons.ts`, PR 3).
+- Built only with `document.createElementNS("http://www.w3.org/2000/svg", ...)` in the one shared module `packages/mcp/src/view/icons.ts` (`createElementNS` anywhere else fails `design-rules.test.ts`). A new icon is one function that calls its `svg(doc, ...)` box.
 - `viewBox="0 0 16 16"`, shown at 12 to 16px, `currentColor`, `aria-hidden="true"`, `focusable="false"`. Meaning comes from a word or an accessible name beside it.
 - Never `innerHTML`, `<img>`, `data:` URIs, external URLs, icon fonts, emoji icons, or `setAttribute("style", ...)`. This keeps SV-25 and SV-26 true.
 
 ## Anatomy & Multi-Surface Rules
 
-- List: inbox rows with a 32px status orb (Running spark with pulse, Waiting for permission amber shield, Failed cross, Starting spinner, Idle dot) plus the status word. Waiting and Failed are visibly more urgent than Idle. Empty state is inviting and honest. (Planned, PR 3.)
+- List: inbox rows with a 32px status orb (Running spark with pulse, Waiting for permission amber shield, Failed cross, Starting spinner, Idle dot) plus the status word. Waiting and Failed are visibly more urgent than Idle. Empty state is inviting and honest, with a small spark.
 - Detail: header (back, one status, fullscreen toggle where allowed), thread (right-aligned user bubble, GitHub wake pill, Kiro prose, indented compact traces, "Kiro is working" dot-wave), Discuss in chat pill, pill composer, footer, then PR chips and expanding disclosures below the footer. (Planned, PR 4 and 5.)
 - Surfaces (planned, PR 6): inline 390px and 680px, Antigravity `aux_pane` (about 420 to 520px, full height, `hideFloatingComposer: true`), fullscreen and `global` (above 900px). No fixed heights that clip in a full-height container. Fullscreen only through `app.requestDisplayMode()` when `hostContext.availableDisplayModes` includes it. A change of a tool or resource metadata contract needs an ADR first (see the `adr` skill).
 

@@ -923,7 +923,10 @@ describe.skipIf(reason !== undefined)("the page in the plain host", () => {
     server.world.listing.length = 0;
     const { page, context } = await newPage();
     const view = await open(page, {});
-    await pw(view.locator("#listnote")).toHaveText("You have no sessions.", { timeout: 15_000 });
+    await pw(view.locator("#listnote")).toHaveText(
+      "No Kiro sessions yet. Ask your assistant to launch one, and it will show up here.",
+      { timeout: 15_000 },
+    );
     await pw(view.locator(".session")).toHaveCount(0);
     await pw(view.locator("#more")).toBeHidden();
     await pw(view.locator("#notice")).toBeHidden();

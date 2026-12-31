@@ -11,7 +11,7 @@ import {
   rowTitle,
 } from "./list.ts";
 import { growText } from "./render.ts";
-import { followList, listFreshness, rowAge, rowAgeName } from "./render-list.ts";
+import { followList, listFreshness, orbFor, rowAge, rowAgeName } from "./render-list.ts";
 
 /** The part of a DOM text node and element that growText touches. */
 function fakeNode(initial: string) {
@@ -276,6 +276,22 @@ describe("what a row says of its time", () => {
       const row = listed("r", { status, updatedAt: at });
       expect(rowAge(row, now)).toBe("Updated 20 minutes ago");
       expect(rowAgeName(row, now)).toBe("Updated 20 minutes ago");
+    }
+  });
+});
+
+describe("orbFor", () => {
+  it("gives each status of a session its glyph and the class that draws its row", () => {
+    expect(orbFor("running")).toEqual({ icon: "spark", tone: "srow-running" });
+    expect(orbFor("awaiting_permission")).toEqual({ icon: "shield", tone: "srow-urgent-warn" });
+    expect(orbFor("failed")).toEqual({ icon: "cross", tone: "srow-urgent-bad" });
+    expect(orbFor("provisioning")).toEqual({ icon: "spinner", tone: "srow-starting" });
+    expect(orbFor("idle")).toEqual({ icon: "dot", tone: "srow-idle" });
+  });
+
+  it("shows a status that it does not know, or a deleted one, as the quiet dot", () => {
+    for (const status of ["deleted", "", "something_new"]) {
+      expect(orbFor(status)).toEqual({ icon: "dot", tone: "srow-other" });
     }
   });
 });
