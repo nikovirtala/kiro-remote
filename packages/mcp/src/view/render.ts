@@ -587,6 +587,17 @@ export function noticeFor(s: ViewState, stop: StopReason | undefined): string {
   return "";
 }
 
+/**
+ * How loud the notice is: "bad" for a session that is deleted, cannot be found or cannot be read,
+ * "warn" while a failed read is being tried again, and "" for what is only said (info).
+ */
+export function noticeTone(s: ViewState, stop: StopReason | undefined): "bad" | "warn" | "" {
+  if (stop?.kind === "failed" || s.notFound || s.session?.status === "deleted") {
+    return "bad";
+  }
+  return s.failures > 0 ? "warn" : "";
+}
+
 /** A read that has taken this long is said to be under way, on Refresh. */
 export const SLOW_READ_MS = 1_000;
 
@@ -602,8 +613,9 @@ export function renderClock(refs: Refs, s: ViewState, now: number): void {
   const note = noticeFor(s, stop);
   setText(refs.notice, note);
   refs.notice.hidden = note === "";
-  const failedNote = stop?.kind === "failed" || s.notFound;
-  refs.notice.classList.toggle("bad", failedNote || s.session?.status === "deleted");
+  const tone = noticeTone(s, stop);
+  refs.notice.classList.toggle("bad", tone === "bad");
+  refs.notice.classList.toggle("warn", tone === "warn");
   const fresh = freshness(s, now);
   setText(refs.fresh, fresh.text);
   // The mark of a running turn follows the clock too: it stops pulsing when the turn goes quiet
@@ -813,7 +825,7 @@ export function renderMessage(refs: Refs, title: string, message: string): void 
   refs.back.hidden = true;
   setText(refs.notice, message);
   refs.notice.hidden = message === "";
-  refs.notice.classList.remove("bad");
+  refs.notice.classList.remove("bad", "warn");
   setText(refs.fresh, "");
   refs.earlier.hidden = true;
   refs.refresh.hidden = true;

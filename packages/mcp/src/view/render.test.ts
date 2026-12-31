@@ -10,8 +10,17 @@ import {
   pageStarted,
   rowTitle,
 } from "./list.ts";
-import { growText } from "./render.ts";
-import { followList, listFreshness, orbFor, rowAge, rowAgeName } from "./render-list.ts";
+import { growText, noticeFor, noticeTone } from "./render.ts";
+import {
+  followList,
+  listFreshness,
+  listNotice,
+  listNoticeTone,
+  orbFor,
+  rowAge,
+  rowAgeName,
+} from "./render-list.ts";
+import { opened } from "./state.ts";
 
 /** The part of a DOM text node and element that growText touches. */
 function fakeNode(initial: string) {
@@ -293,5 +302,41 @@ describe("orbFor", () => {
     for (const status of ["deleted", "", "something_new"]) {
       expect(orbFor(status)).toEqual({ icon: "dot", tone: "srow-other" });
     }
+  });
+});
+
+describe("the tone of a notice (spec section 7.1: info, warn and bad on the page)", () => {
+  const list = listOpened(1_000_000);
+
+  it("a list that is only quiet is info: no class", () => {
+    const stop = { kind: "quiet" } as const;
+    expect(listNotice(list, stop)).toContain("Stopped reading");
+    expect(listNoticeTone(list, stop)).toBe("");
+    expect(listNoticeTone(list, undefined)).toBe("");
+  });
+
+  it("a failed read that is tried again is warn", () => {
+    const retrying = { ...list, failures: 1 };
+    expect(listNotice(retrying, undefined)).toBe("The last read failed. Trying again.");
+    expect(listNoticeTone(retrying, undefined)).toBe("warn");
+  });
+
+  it("a list that stopped after failures is bad, also with failures counted", () => {
+    const failed = { ...list, failures: 2, error: "no" };
+    const stop = { kind: "failed" } as const;
+    expect(listNotice(failed, stop)).toContain("could not be read");
+    expect(listNoticeTone(failed, stop)).toBe("bad");
+  });
+
+  it("a session: retrying is warn, stopped, not found and deleted are bad, quiet is info", () => {
+    const s = opened("s1", null, 1_000_000);
+    expect(noticeTone(s, undefined)).toBe("");
+    expect(noticeTone(s, { kind: "quiet" })).toBe("");
+    const retrying = { ...s, failures: 1 };
+    expect(noticeFor(retrying, undefined)).toBe("The last read failed. Trying again.");
+    expect(noticeTone(retrying, undefined)).toBe("warn");
+    expect(noticeTone(retrying, { kind: "failed" })).toBe("bad");
+    expect(noticeTone({ ...s, notFound: true }, undefined)).toBe("bad");
+    expect(noticeTone({ ...s, notFound: true, failures: 3 }, undefined)).toBe("bad");
   });
 });
