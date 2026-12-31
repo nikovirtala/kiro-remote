@@ -89,6 +89,17 @@ export function listNotice(l: ListState, stop: StopReason | undefined): string {
   return "";
 }
 
+/**
+ * How loud the notice is: "bad" when the list stopped for failures, "warn" while a failed read is
+ * being tried again, and "" for what is only said (info).
+ */
+export function listNoticeTone(l: ListState, stop: StopReason | undefined): "bad" | "warn" | "" {
+  if (stop?.kind === "failed") {
+    return "bad";
+  }
+  return l.failures > 0 ? "warn" : "";
+}
+
 /** The line at the bottom of the list: when it was last read, and whether the last read failed. */
 export function listFreshness(l: ListState, now: number): string {
   if (l.lastRoundAt === null) {
@@ -373,7 +384,9 @@ export function renderList(refs: Refs, l: ListState, now: number): void {
   const note = listNotice(l, stop);
   setText(refs.notice, note);
   refs.notice.hidden = note === "";
-  refs.notice.classList.toggle("bad", stop?.kind === "failed");
+  const tone = listNoticeTone(l, stop);
+  refs.notice.classList.toggle("bad", tone === "bad");
+  refs.notice.classList.toggle("warn", tone === "warn");
 
   sync(
     refs.list,

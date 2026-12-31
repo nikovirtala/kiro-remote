@@ -297,6 +297,17 @@ describe("each rule fails on a snippet that breaks it", () => {
     failsAt(checkTokenOnlyColors(`${base}.a {\n  background: Canvas;\n}`), 3, "Canvas");
     failsAt(checkTokenOnlyColors(`${base}.a {\n  border-color: var(--bad);\n}`), 3, "border-color");
     failsAt(checkTokenOnlyColors(`${base}.a {\n  stroke: #123;\n}`), 3, "stroke");
+    for (const prop of [
+      "border-inline-start",
+      "border-inline-end-color",
+      "border-block-start",
+      "border-block",
+    ]) {
+      failsAt(checkTokenOnlyColors(`${base}.a {\n  ${prop}: 3px solid #123;\n}`), 3, prop);
+    }
+    expect(
+      checkTokenOnlyColors(`${base}.a {\n  border-inline-start: 3px solid var(--wl-bg);\n}`),
+    ).toEqual([]);
     failsAt(
       checkTokenOnlyColors(`${base}.a {\n  fill: color-mix(in srgb, var(--wl-bg) 8%, white);\n}`),
       3,
@@ -500,6 +511,14 @@ describe("each rule fails on a snippet that breaks it", () => {
     expect(checkIcons(noHidden, "icons.ts")[0]?.why).toContain('aria-hidden="true"');
     const noFocusable = good.replace(', focusable: "false"', "");
     expect(checkIcons(noFocusable, "icons.ts")[0]?.why).toContain('focusable="false"');
+    // A call that names another address, in a file that also names the SVG one.
+    const stray = `${good}\nconst other = doc.createElementNS("urn:x", "g");`;
+    failsAt(checkIcons(stray, "icons.ts"), 10, "createElementNS", "icons");
+    // An arrow function that is exported is checked as an exported function is.
+    const arrow = `${good}\nexport const crossIcon = (doc: Document): SVGSVGElement =>\n  doc.createElementNS(NS, "svg");`;
+    expect(checkIcons(arrow, "icons.ts")[0]?.why).toContain("crossIcon");
+    const arrowOk = `${good}\nexport const crossIcon = (doc: Document): SVGSVGElement => svg(doc);`;
+    expect(say(checkIcons(arrowOk, "icons.ts"))).toEqual([]);
     const bare = good.replace("  return svg(doc);", '  return doc.createElementNS(NS, "svg");');
     failsAt(checkIcons(bare, "icons.ts"), 7, "dotIcon", "icons");
     expect(checkIcons(bare, "icons.ts")[0]?.why).toContain("dotIcon");

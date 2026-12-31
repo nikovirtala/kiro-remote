@@ -251,6 +251,18 @@ const COLOR_PROPS = new Set([
   "border-right",
   "border-bottom",
   "border-left",
+  "border-inline",
+  "border-inline-start",
+  "border-inline-end",
+  "border-block",
+  "border-block-start",
+  "border-block-end",
+  "border-inline-color",
+  "border-inline-start-color",
+  "border-inline-end-color",
+  "border-block-color",
+  "border-block-start-color",
+  "border-block-end-color",
   "border-top-color",
   "border-right-color",
   "border-bottom-color",
@@ -699,9 +711,22 @@ export function checkIcons(text: string, name: string): Violation[] {
   if (!isModule) {
     return found;
   }
-  if (/createElementNS\s*\(/.test(code) && !code.includes(`"${SVG_NAMESPACE}"`)) {
-    found.push(violation("icons", text, 1, `${name}: createElementNS without the SVG namespace`));
-  }
+  // Every call names the SVG namespace: as the literal, or as a constant that holds it.
+  const holds = new Set(
+    [...code.matchAll(/\bconst\s+(\w+)\s*(?::[^=]+)?=\s*["']([^"']*)["']/g)]
+      .filter((m) => m[2] === SVG_NAMESPACE)
+      .map((m) => m[1] as string),
+  );
+  rows.forEach((l, i) => {
+    for (const call of l.matchAll(/\bcreateElementNS\s*\(\s*([^,)]*)/g)) {
+      const arg = (call[1] ?? "").trim();
+      if (arg !== `"${SVG_NAMESPACE}"` && !holds.has(arg)) {
+        found.push(
+          violation("icons", text, i + 1, `${name}: createElementNS without the SVG namespace`),
+        );
+      }
+    }
+  });
   const box = /function svg\s*\([\s\S]*?\n}/.exec(code)?.[0] ?? "";
   for (const [attr, value] of [
     ["aria-hidden", "true"],
@@ -718,11 +743,14 @@ export function checkIcons(text: string, name: string): Violation[] {
       );
     }
   }
-  const parts = code.split(/\bexport function /);
+  const parts = code.split(/\bexport (?=function |const )/);
   let at = (parts[0] ?? "").split("\n").length;
   for (const part of parts.slice(1)) {
-    const fn = /^(\w+)/.exec(part)?.[1] ?? "";
-    const body = /^[^\n]*\n([\s\S]*?)\n}/.exec(part)?.[1] ?? part;
+    const fn = /^(?:function|const)\s+(\w+)/.exec(part)?.[1] ?? "";
+    const block = /^[^\n]*\{\s*\n/.test(part);
+    const body = block
+      ? (/^[^\n]*\n([\s\S]*?)\n}/.exec(part)?.[1] ?? part)
+      : (/^[^;]*;/.exec(part)?.[0] ?? part);
     if (/Icon$/.test(fn) && !/\bsvg\(|\b\w+Icon\(doc\)/.test(body)) {
       found.push(
         violation(

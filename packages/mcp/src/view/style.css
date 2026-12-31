@@ -364,15 +364,24 @@ a {
   color: var(--wl-accent);
 }
 
+/* A notice stands on the page, not in a box: info by default, warn while a read is tried again, bad
+   when something is stopped or gone. The edge is in the color of the words, so the color is not alone
+   in saying that it is a notice, and the words say the rest. */
 .notice {
   margin: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--wl-border);
-  border-radius: var(--border-radius-md, 6px);
-  background: var(--wl-surface);
+  /* 7px: the notice is as high as the boxed one was (text and 14px), because delete.test.ts aims a tap at
+     the line that the page lifts by that height when a touch takes the notice away. */
+  padding: 7px 0 7px 10px;
+  color: var(--wl-info);
+  background: var(--wl-bg);
+  border: 0;
+  border-inline-start: 3px solid currentColor;
+}
+.notice.warn {
+  color: var(--wl-warn);
 }
 .notice.bad {
-  border-color: var(--wl-bad);
+  color: var(--wl-bad);
 }
 
 .logbox {
