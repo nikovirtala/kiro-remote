@@ -13,7 +13,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect as pw } from "@playwright/test";
-import type { BrowserContext } from "playwright";
+import type { BrowserContext, FrameLocator } from "playwright";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { type CardHost, startCardHost, whyNotHere } from "./card-host.ts";
@@ -43,6 +43,8 @@ const STATES: Array<{
   fill: (w: World) => void;
   /** The rows of the list that the page shows when it is ready. */
   rows?: number;
+  /** What the page shows once it is ready, checked before the shot is taken. */
+  expect?: (view: FrameLocator) => Promise<void>;
 }> = [
   {
     name: "list",
@@ -109,6 +111,14 @@ const STATES: Array<{
         command: "gh api repos/me/tool/pulls/7",
       });
       w.endTurn("failed", "T1", "failed", "No Kiro key can be read for this login");
+      // endTurn leaves the session idle, as a turn that ends does; a failed session says so itself.
+      w.get("failed").status = "failed";
+    },
+    expect: async (view) => {
+      await pw(view.locator("#status")).toHaveText("Failed", { timeout: 15_000 });
+      // A failed session takes no follow-up (session-views.md SV-51) and offers no pull request.
+      await pw(view.locator("#compose")).toBeHidden();
+      await pw(view.locator("#pr-panel")).toBeHidden();
     },
   },
   {
@@ -163,6 +173,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("the contact sheet"
               await view.locator("#fresh").filter({ hasText: "Read" }).waitFor({ timeout: 15_000 });
               await pw(view.locator(".session")).toHaveCount(state.rows ?? 0, { timeout: 15_000 });
             }
+            await state.expect?.(view);
             // The host animates the height of the card's frame.
             await made.page.waitForTimeout(800);
             const file = `${state.name}-${theme}-${width}.png`;
