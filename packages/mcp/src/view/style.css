@@ -244,7 +244,7 @@ body {
   font-size: max(16px, 1em);
   color: inherit;
   background: var(--wl-surface);
-  border: 1px solid var(--wl-border);
+  border: 1px solid color-mix(in oklab, var(--wl-ink-soft) 60%, var(--wl-bg));
   border-radius: var(--border-radius-md, 6px);
 }
 .pr-field[aria-invalid="true"] {
@@ -554,7 +554,7 @@ a {
   padding: 4px 12px;
   color: var(--wl-ink-strong);
   background: var(--wl-surface);
-  border: 1px solid var(--wl-border);
+  border: 1px solid color-mix(in oklab, var(--wl-ink-soft) 60%, var(--wl-bg));
   border-radius: var(--border-radius-md, 6px);
   cursor: pointer;
 }
@@ -678,7 +678,7 @@ a:focus-visible {
   font-size: max(16px, 1em);
   color: inherit;
   background: var(--wl-surface);
-  border: 1px solid var(--wl-border);
+  border: 1px solid color-mix(in oklab, var(--wl-ink-soft) 60%, var(--wl-bg));
   border-radius: var(--border-radius-md, 6px);
   resize: none;
   overflow-y: auto;
@@ -910,11 +910,18 @@ a:focus-visible {
 
 /* Hover shows only where a pointer can hover: a touch screen never keeps it after a tap. */
 @media (hover: hover) and (pointer: fine) {
+  .btn:hover {
+    background: var(--wl-hover);
+  }
   .btn.primary:hover {
     background: var(--wl-accent-hover);
   }
   .btn.danger:hover {
     opacity: 0.9;
+  }
+  /* Rows hover to the surface step, the one that every text color of the row is audited on. */
+  .srow:hover {
+    background: var(--wl-surface);
   }
 }
 
