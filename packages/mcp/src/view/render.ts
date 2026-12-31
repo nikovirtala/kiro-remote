@@ -404,7 +404,7 @@ const OFFER_WORDS: Readonly<Record<Offer, string>> = {
 const FOLLOW_TONE = {
   neutral: "tone-neutral",
   ok: "tone-ok",
-  warn: "tone-running",
+  warn: "tone-warn",
   bad: "tone-bad",
 } as const;
 
@@ -791,9 +791,10 @@ export function statusTone(status: string, deleting: boolean): string {
   if (deleting || status === "deleted" || status === "failed") {
     return "bad";
   }
-  return status === "running" || status === "provisioning" || status === "awaiting_permission"
-    ? "running"
-    : "neutral";
+  if (status === "awaiting_permission") {
+    return "warn";
+  }
+  return status === "running" || status === "provisioning" ? "running" : "neutral";
 }
 
 /** Show one message in place of a session: before the page knows which, or when it has none. */

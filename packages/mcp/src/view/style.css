@@ -10,11 +10,46 @@
 
 :root {
   color-scheme: light dark;
-  --ok: var(--color-text-success, light-dark(#1a7f37, #56d364));
-  --bad: var(--color-text-danger, light-dark(#c62828, #ff8a80));
-  --warn: var(--color-text-warning, light-dark(#8a5a00, #f0b84a));
-  --dim: var(--color-text-secondary, light-dark(#555, #a8a8a8));
-  --line: var(--color-border-secondary, light-dark(#d0d0d0, #3a3a3a));
+
+  /* Wisteria Lily Day & Night (docs/design/session-view-design-spec.md, section 4.1): light-dark(day, night).
+     This is the one rule that holds color literals. */
+  --wl-bg: light-dark(#fef8ec, #06242a);
+  --wl-surface: light-dark(#f9f1e1, #0c3138);
+  --wl-surface-hi: light-dark(#f2e7d2, #123e47);
+  --wl-hover: light-dark(#ede1ff, rgba(199, 166, 255, 0.13));
+  --wl-ink-strong: light-dark(#00444d, #fffdf7);
+  --wl-ink: light-dark(#005661, #fef8ec);
+  --wl-ink-soft: light-dark(#3d7279, #a8c5c8);
+  --wl-ink-faint: light-dark(#5e6c6b, #7ea0a4);
+  --wl-accent: light-dark(#8436f0, #c7a6ff);
+  --wl-accent-hover: light-dark(#6f27d4, #d6beff);
+  --wl-accent-ink: light-dark(#fef8ec, #1d0b3a);
+  --wl-ok: light-dark(#007d49, #4ee39c);
+  --wl-warn: light-dark(#9d5f13, #f5b942);
+  --wl-bad: light-dark(#bb1f05, #ff7b61);
+  --wl-bad-ink: light-dark(#fef8ec, #1a0d0a);
+  --wl-info: light-dark(#0071b8, #7cc4fa);
+  --wl-border: light-dark(#e6dac0, rgba(254, 248, 236, 0.14));
+
+  /* The type scale (spec section 5). The host's --font-sans and --font-mono are honored where they are given. */
+  --text-title: 16px;
+  --text-prose: 14px;
+  --text-button: 14px;
+  --text-trace: 13px;
+  --text-mono: 12px;
+  --text-meta: 12px;
+  --text-hint: 12px;
+  --leading-title: 1.3;
+  --leading-prose: 1.4;
+  --weight-strong: 600;
+}
+/* A host that names its theme says it twice (a data-theme attribute and an inline color-scheme,
+   which applyDocumentTheme sets), and either one makes light-dark() choose that half, whatever the system prefers. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 body {
@@ -24,10 +59,10 @@ body {
     max(8px, var(--safe-bottom, 0px), env(safe-area-inset-bottom))
     max(8px, var(--safe-left, 0px), env(safe-area-inset-left));
   font-family: var(--font-sans, system-ui, sans-serif);
-  font-size: var(--font-text-sm-size, 14px);
-  line-height: var(--font-text-sm-line-height, 1.4);
-  color: var(--color-text-primary, CanvasText);
-  background: var(--color-background-primary, transparent);
+  font-size: var(--font-text-sm-size, var(--text-prose));
+  line-height: var(--font-text-sm-line-height, var(--leading-prose));
+  color: var(--wl-ink);
+  background: var(--wl-bg);
   overflow-wrap: anywhere;
 }
 
@@ -42,9 +77,10 @@ body {
    slot is two of the same lines high, so the "More" that opens it takes no room of its own. */
 .title-slot {
   position: relative;
-  font-size: var(--font-heading-sm-size, 1.1em);
-  line-height: var(--font-heading-sm-line-height, 1.3);
-  font-weight: var(--font-weight-semibold, 600);
+  font-size: var(--text-title);
+  line-height: var(--leading-title);
+  font-weight: var(--weight-strong);
+  color: var(--wl-ink-strong);
 }
 .title {
   margin: 0;
@@ -56,9 +92,9 @@ body {
   right: 0;
   bottom: 0;
   z-index: 1;
-  font-size: 0.85rem;
+  font-size: var(--text-trace);
   font-weight: normal;
-  line-height: 1.3;
+  line-height: var(--leading-title);
 }
 .title-more-summary {
   display: flex;
@@ -73,8 +109,8 @@ body {
 }
 .more-label {
   padding-left: 0.6em;
-  color: var(--color-text-info, LinkText);
-  background: var(--color-background-primary, Canvas);
+  color: var(--wl-accent);
+  background: var(--wl-bg);
 }
 .more-off,
 .title-more[open] .more-on {
@@ -84,7 +120,7 @@ body {
   display: inline;
 }
 .title-more-summary:focus-visible {
-  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline: 2px solid var(--wl-accent);
   outline-offset: 2px;
 }
 /* Open, the whole title is in the flow, and the control follows it. This is a press of the person's, and the
@@ -107,24 +143,33 @@ body {
   flex-wrap: wrap;
   gap: 2px 12px;
   margin: 2px 0 0;
-  color: var(--dim);
+  font-size: var(--text-meta);
+  color: var(--wl-ink-faint);
 }
 .status {
-  font-weight: var(--font-weight-semibold, 600);
+  font-weight: var(--weight-strong);
 }
 .tone-running {
-  color: var(--warn);
+  color: var(--wl-accent);
+}
+.tone-warn {
+  color: var(--wl-warn);
 }
 .tone-ok {
-  color: var(--ok);
+  color: var(--wl-ok);
 }
 .tone-bad {
-  color: var(--bad);
+  color: var(--wl-bad);
 }
 .tone-neutral,
 .tone-active,
 .tone-other {
   color: inherit;
+}
+/* Idle, and a session that has not started: the quiet status. */
+.status.tone-neutral,
+.sstatus.tone-neutral {
+  color: var(--wl-ink-faint);
 }
 /* The pull requests stand below the footer: whatever they grow into is below the last button. */
 .prs {
@@ -138,7 +183,7 @@ body {
   display: list-item;
   min-height: 32px;
   padding: 4px 0 4px 4px;
-  color: var(--color-text-info, LinkText);
+  color: var(--wl-accent);
   cursor: pointer;
 }
 .del {
@@ -150,7 +195,7 @@ body {
 }
 .del-summary {
   /* Quiet: it is not the colour of the links above it. */
-  color: var(--dim);
+  color: var(--wl-ink-faint);
 }
 .del-form {
   display: flex;
@@ -166,17 +211,17 @@ body {
   margin: 0;
 }
 .del-stops {
-  font-weight: var(--font-weight-semibold, 600);
+  font-weight: var(--weight-strong);
 }
 .del-stays,
 .del-changed {
-  color: var(--dim);
+  color: var(--wl-ink-faint);
 }
 .del-stays {
   font-size: 0.9em;
 }
 .pr-summary:focus-visible {
-  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline: 2px solid var(--wl-accent);
   outline-offset: 2px;
 }
 .pr-form {
@@ -187,7 +232,7 @@ body {
   min-width: 0;
 }
 .pr-label {
-  font-weight: var(--font-weight-semibold, 600);
+  font-weight: var(--weight-strong);
 }
 .pr-field {
   display: block;
@@ -198,15 +243,15 @@ body {
   font: inherit;
   font-size: max(16px, 1em);
   color: inherit;
-  background: var(--color-background-primary, Field);
-  border: 1px solid var(--color-border-primary, ButtonBorder);
+  background: var(--wl-surface);
+  border: 1px solid var(--wl-border);
   border-radius: var(--border-radius-md, 6px);
 }
 .pr-field[aria-invalid="true"] {
-  border-color: var(--bad);
+  border-color: var(--wl-bad);
 }
 .pr-field:focus-visible {
-  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline: 2px solid var(--wl-accent);
   outline-offset: 2px;
 }
 .pr-buttons {
@@ -221,7 +266,8 @@ body {
 .pr-wake,
 .pr-closes {
   margin: 0;
-  color: var(--dim);
+  font-size: var(--text-hint);
+  color: var(--wl-ink-faint);
 }
 /* One line, always there: what is typed changes it and moves nothing. A longer reason goes to the
    place at the end of the part. */
@@ -242,13 +288,13 @@ body {
 /* The one place for the one click on pull requests: last in the part. */
 .pr-place {
   padding: 6px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--wl-border);
   border-radius: var(--border-radius-md, 6px);
-  background: var(--color-background-secondary, transparent);
+  background: var(--wl-surface);
 }
 .pc-words {
   margin: 0;
-  font-weight: var(--font-weight-semibold, 600);
+  font-weight: var(--weight-strong);
 }
 .pc-buttons {
   display: flex;
@@ -271,7 +317,7 @@ body {
   min-width: 0;
 }
 .pull:focus-visible {
-  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline: 2px solid var(--wl-accent);
   outline-offset: 2px;
 }
 .pull-line {
@@ -279,7 +325,7 @@ body {
 }
 .pull .rel,
 .pull .state {
-  color: var(--dim);
+  color: var(--wl-ink-faint);
 }
 /* A link's state keeps the room of the longest, " \b7 merged", whatever it says, also none: a read
    that changes it changes no line of the row. */
@@ -309,24 +355,24 @@ body {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  color: var(--dim);
+  color: var(--wl-ink-faint);
 }
 .gone-ref {
-  font-weight: var(--font-weight-semibold, 600);
+  font-weight: var(--weight-strong);
 }
 a {
-  color: var(--color-text-info, LinkText);
+  color: var(--wl-accent);
 }
 
 .notice {
   margin: 0;
   padding: 6px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--wl-border);
   border-radius: var(--border-radius-md, 6px);
-  background: var(--color-background-secondary, transparent);
+  background: var(--wl-surface);
 }
 .notice.bad {
-  border-color: var(--bad);
+  border-color: var(--wl-bad);
 }
 
 .logbox {
@@ -339,7 +385,7 @@ a {
   overflow-anchor: auto;
   overscroll-behavior: contain;
   padding: 2px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--wl-border);
   border-radius: var(--border-radius-md, 6px);
 }
 .jump {
@@ -348,8 +394,8 @@ a {
   bottom: 8px;
   font: inherit;
   padding: 4px 10px;
-  color: var(--color-text-inverse, Canvas);
-  background: var(--color-background-inverse, CanvasText);
+  color: var(--wl-accent-ink);
+  background: var(--wl-accent);
   border: 0;
   border-radius: var(--border-radius-full, 999px);
   cursor: pointer;
@@ -357,7 +403,7 @@ a {
 
 .turn {
   padding: 6px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--wl-border);
   min-width: 0;
 }
 .turn:first-child {
@@ -370,18 +416,20 @@ a {
   gap: 2px 8px;
 }
 .who {
-  font-weight: var(--font-weight-semibold, 600);
+  font-weight: var(--weight-strong);
+  color: var(--wl-ink-strong);
 }
 .who.github {
   padding: 0 6px;
+  color: var(--wl-info);
   border: 1px solid currentColor;
   border-radius: var(--border-radius-full, 999px);
-  font-size: 0.9em;
+  font-size: var(--text-meta);
 }
 .asked {
   flex: 1 1 10rem;
   min-width: 0;
-  color: var(--dim);
+  color: var(--wl-ink-soft);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -389,16 +437,16 @@ a {
   overflow: hidden;
 }
 .live {
-  color: var(--warn);
-  font-weight: var(--font-weight-semibold, 600);
+  color: var(--wl-accent);
+  font-weight: var(--weight-strong);
 }
 /* The space inside `content` does not show beside the word: the margin does. */
 .live::before {
+  content: "\25CF ";
   margin-right: 0.35em;
 }
 @media (prefers-reduced-motion: no-preference) {
   .live::before {
-    content: "\25CF ";
     animation: pulse 1.6s ease-in-out infinite;
   }
   @keyframes pulse {
@@ -407,18 +455,13 @@ a {
     }
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .live::before {
-    content: "\25CF ";
-  }
-}
 /* A running turn that is read on time but quiet or long: no pulse. */
 .live.still::before {
   animation: none;
 }
 /* A running turn that the card cannot vouch for: no pulse, and a hollow mark. */
 .live.stale {
-  color: var(--dim);
+  color: var(--wl-warn);
 }
 .live.stale::before {
   content: "\25CB ";
@@ -447,45 +490,49 @@ a {
   column-gap: 4px;
   padding: 1px 0;
 }
+.row.step {
+  font-size: var(--text-trace);
+  color: var(--wl-ink-soft);
+}
 .row.step .mark {
   text-align: center;
-  color: var(--dim);
+  color: var(--wl-ink-faint);
 }
 .row.step.step-ok .mark {
-  color: var(--ok);
+  color: var(--wl-ok);
 }
 .row.step.step-bad .mark,
 .row.step.step-bad .what {
-  color: var(--bad);
+  color: var(--wl-bad);
 }
 .cmd {
   grid-column: 2;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.92em;
-  color: var(--dim);
+  font-size: var(--text-mono);
+  color: var(--wl-ink-soft);
   white-space: pre-wrap;
 }
 .row.said {
   margin: 3px 0;
   padding-left: 6px;
-  border-left: 2px solid var(--line);
+  border-left: 2px solid var(--wl-border);
 }
 .row.said .text {
   margin: 0;
   white-space: pre-wrap;
 }
 .row.said .cut {
-  color: var(--dim);
+  color: var(--wl-ink-faint);
   font-style: italic;
 }
 
 .ending {
   margin: 2px 0 0;
-  font-weight: var(--font-weight-semibold, 600);
+  font-weight: var(--weight-strong);
 }
 .empty {
   margin: 6px 0;
-  color: var(--dim);
+  color: var(--wl-ink-faint);
 }
 
 .foot {
@@ -493,33 +540,33 @@ a {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-  color: var(--dim);
+  font-size: var(--text-hint);
+  color: var(--wl-ink-faint);
 }
 .fresh {
   flex: 1 1 auto;
 }
 .btn {
   font: inherit;
+  font-size: var(--text-button);
+  font-weight: var(--weight-strong);
   min-height: 32px;
   padding: 4px 12px;
-  color: var(--color-text-primary, ButtonText);
-  background: var(--color-background-secondary, ButtonFace);
-  border: 1px solid var(--color-border-primary, ButtonBorder);
+  color: var(--wl-ink-strong);
+  background: var(--wl-surface);
+  border: 1px solid var(--wl-border);
   border-radius: var(--border-radius-md, 6px);
   cursor: pointer;
-}
-.btn:hover {
-  background: var(--color-background-tertiary, ButtonFace);
 }
 .back {
   align-self: flex-start;
   margin-bottom: 6px;
 }
-.title:focus {
+.title:focus:not(:focus-visible) {
   outline: none;
 }
 .title:focus-visible {
-  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline: 2px solid var(--wl-accent);
   outline-offset: 2px;
 }
 
@@ -533,7 +580,7 @@ a {
   list-style: none;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--wl-border);
   border-radius: var(--border-radius-md, 6px);
   /* As the log: a long list scrolls inside the card, and "Load more" stays in reach below it. */
   max-height: 28rem;
@@ -547,7 +594,7 @@ a {
   min-width: 0;
 }
 .session + .session {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--wl-border);
 }
 .srow {
   display: flex;
@@ -558,16 +605,16 @@ a {
   padding: 8px 10px;
   font: inherit;
   text-align: left;
-  color: inherit;
+  color: var(--wl-ink-strong);
   background: transparent;
   border: 0;
   cursor: pointer;
 }
-.srow:hover {
-  background: var(--color-background-secondary, transparent);
-}
 .stitle {
-  font-weight: var(--font-weight-semibold, 600);
+  font-size: var(--text-title);
+  line-height: var(--leading-title);
+  font-weight: var(--weight-strong);
+  color: var(--wl-ink-strong);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -580,10 +627,11 @@ a {
   flex-wrap: wrap;
   gap: 0 12px;
   min-width: 0;
-  color: var(--dim);
+  font-size: var(--text-meta);
+  color: var(--wl-ink-faint);
 }
 .sstatus {
-  font-weight: var(--font-weight-semibold, 600);
+  font-weight: var(--weight-strong);
 }
 .srepos {
   min-width: 0;
@@ -597,14 +645,14 @@ a {
   align-self: flex-start;
 }
 .srow:focus-visible {
-  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline: 2px solid var(--wl-accent);
   outline-offset: -2px;
 }
 .log:focus-visible,
 .btn:focus-visible,
 .jump:focus-visible,
 a:focus-visible {
-  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline: 2px solid var(--wl-accent);
   outline-offset: 2px;
 }
 
@@ -616,7 +664,7 @@ a:focus-visible {
   min-width: 0;
 }
 .compose-label {
-  font-weight: var(--font-weight-semibold, 600);
+  font-weight: var(--weight-strong);
 }
 .compose-text {
   display: block;
@@ -629,14 +677,14 @@ a:focus-visible {
   font: inherit;
   font-size: max(16px, 1em);
   color: inherit;
-  background: var(--color-background-primary, Field);
-  border: 1px solid var(--color-border-primary, ButtonBorder);
+  background: var(--wl-surface);
+  border: 1px solid var(--wl-border);
   border-radius: var(--border-radius-md, 6px);
   resize: none;
   overflow-y: auto;
 }
 .compose-text[readonly] {
-  background: var(--color-background-secondary, transparent);
+  background: var(--wl-bg);
 }
 .compose-bar {
   display: flex;
@@ -649,29 +697,22 @@ a:focus-visible {
   /* A row of its own, so that a longer label on the button does not move the button. */
   flex: 1 0 100%;
   margin: 0;
-  color: var(--dim);
+  font-size: var(--text-hint);
+  color: var(--wl-ink-faint);
 }
 .compose-note {
   margin: 0;
-  color: var(--dim);
+  color: var(--wl-ink-faint);
 }
 .btn.primary {
-  color: var(--color-text-inverse, Canvas);
-  background: var(--color-background-inverse, CanvasText);
+  color: var(--wl-accent-ink);
+  background: var(--wl-accent);
   border-color: transparent;
-}
-.btn.primary:hover {
-  background: var(--color-background-inverse, CanvasText);
-  opacity: 0.9;
 }
 .btn.danger {
-  color: light-dark(#fff, #1a1a1a);
-  background: var(--bad);
+  color: var(--wl-bad-ink);
+  background: var(--wl-bad);
   border-color: transparent;
-}
-.btn.danger:hover {
-  background: var(--bad);
-  opacity: 0.9;
 }
 .btn[aria-disabled="true"] {
   opacity: 0.5;
@@ -696,13 +737,13 @@ a:focus-visible {
 .follow {
   margin: 4px 0;
   padding: 6px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--wl-border);
   border-radius: var(--border-radius-md, 6px);
-  background: var(--color-background-secondary, transparent);
+  background: var(--wl-surface);
 }
 .fu-words {
   margin: 0;
-  font-weight: var(--font-weight-semibold, 600);
+  font-weight: var(--weight-strong);
 }
 .fu-text {
   max-height: 10rem;
@@ -714,7 +755,7 @@ a:focus-visible {
 .fu-note,
 .fu-detail {
   margin: 2px 0;
-  color: var(--dim);
+  color: var(--wl-ink-faint);
 }
 .fu-buttons {
   display: flex;
@@ -724,7 +765,7 @@ a:focus-visible {
 }
 .fu-text:focus-visible,
 .compose-text:focus-visible {
-  outline: 2px solid var(--color-ring-primary, Highlight);
+  outline: 2px solid var(--wl-accent);
   outline-offset: 2px;
 }
 
@@ -847,5 +888,42 @@ a:focus-visible {
   .discuss .btn {
     min-height: 44px;
     padding: 8px 16px;
+  }
+}
+
+/* Ages, counts and pull request numbers keep their width when a digit changes. */
+.smeta,
+.meta,
+.fresh,
+.earlier,
+.live,
+.ending,
+.pull,
+.pc-words,
+.pr-wake,
+.pr-closes,
+.compose-hint,
+.fu-words,
+.fu-note {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hover shows only where a pointer can hover: a touch screen never keeps it after a tap. */
+@media (hover: hover) and (pointer: fine) {
+  .btn.primary:hover {
+    background: var(--wl-accent-hover);
+  }
+  .btn.danger:hover {
+    opacity: 0.9;
+  }
+}
+
+/* The one block for reduced motion: nothing moves, and every end state shows. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none;
+    transition: none;
   }
 }
