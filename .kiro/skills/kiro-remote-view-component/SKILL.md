@@ -1,0 +1,63 @@
+---
+name: kiro-remote-view-component
+description: Use when adding or changing any screen, row, timeline entry, control, disclosure or button in packages/mcp/src/view/ (the kiro-remote MCP App sessions card). A step-by-step recipe for DOM construction, keyed reconciliation, layout stability, button tests, accessibility and verification.
+---
+
+# Adding or changing a part of the card
+
+Read [`kiro-remote-design`](../kiro-remote-design/SKILL.md) first for how it must look, and [`docs/design/session-view-design-spec.md`](../../../docs/design/session-view-design-spec.md) for the section of your part. This recipe is how to build it in the code that exists. Planned files of the spec (such as `icons.ts`) may not exist yet: `ls packages/mcp/src/view/` before you import one.
+
+## 1. Build the DOM with the helpers
+
+Use `packages/mcp/src/view/dom.ts`:
+
+- `el(doc, tag, className, text?)` makes an element. `text` is set as `textContent`.
+- `setText(node, text)` and `setClass(node, className)` write only when the value differs, so a read that changes nothing touches nothing. `growText` adds to a log text so a screen reader hears only what is new.
+- `sync(parent, items, key, make, update)` makes a parent's children a keyed list (see step 2).
+
+Icons come from the shared SVG helper (planned `icons.ts`; until it exists, add it in the slice that needs the first icon, with `document.createElementNS("http://www.w3.org/2000/svg", ...)`, `viewBox="0 0 16 16"`, `currentColor`, `aria-hidden="true"`).
+
+Never use `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `DOMParser`, or `setAttribute` of `href`, `src`, `srcdoc`, `style` or `on*` (SV-25, checked by `page.test.ts`). Text from a session is text. A link is opened through the host, never built from session text.
+
+Colors, type and motion for the part come from the tokens of the design skill, not from literals.
+
+## 2. Keep it keyed so focus and selection survive
+
+The card re-reads every 3 seconds. A draw must update nodes in place:
+
+- Give each list item a stable key (`data-key`): a tool call id, a turn id, a session id, a pull request. Draw lists with `sync`, and write the item's parts with `setText` and `setClass`.
+- Do not rebuild a parent to change a child. Do not replace a node that may hold the focus or a selection.
+- Wrap a draw that may remove the focused element with `focusedIn` before it and `keepFocus` after it, as `render.ts` does. Never take the keyboard from the chat: `focusedIn` already checks `doc.hasFocus()`.
+
+## 3. Place it where nothing moves
+
+- While the follow-up box is offered the card is `boxed` (`.card.boxed` in `style.css`): the log, title, status, footer and send button have fixed boxes. A new element above `footer.foot` must have a fixed size, or must not change size when a read changes its text.
+- Anything that comes and goes (pull requests, delete, notices of a click) stands below `footer.foot`, so nothing above the last button moves.
+- A button whose label changes (Send now, Send after the running turn, Copied) keeps the size of its longest label. Stack every label in one grid cell with only one seen, as `.discuss` does, or reserve the longest label's width, as `#compose-send` does with a hidden `::after` that holds `--send-longest`.
+- Surfaces differ in height (inline, side pane, fullscreen). Do not fix a height that clips in a full-height container; use flex with `min-height: 0`.
+
+## 4. Register every button
+
+- Each new `button` or `summary` gets a row in `TABLE` of [`packages/mcp/test/browser/every-button.test.ts`](../../../packages/mcp/test/browser/every-button.test.ts): the key is its id, or the id of its part plus `[data-act=...]`, `[data-discuss]` or its class; `writes` says what it writes (or `null` for a read); `second` says what a second press may do, and why, where it is not "nothing".
+- Add a state of that test that shows the button. The test cannot see a button that an existing place draws in a new case other than an offer, so add the state yourself. It fails for a row that no state shows.
+- A write happens at most once per press. Use the card's idempotency key and the existing hold logic; do not write a second path around them ([the test](../../../docs/testing.md#the-session-view-turned-on)).
+- A destructive confirm respects `DELETE_STILL_MS = 700` (`main.ts`): it ignores presses until it has been still that long. Do not shorten it, do not animate it.
+- Disclosures (`details` and `summary`) open and close with no animation.
+
+## 5. Accessibility and touch
+
+- Visible focus ring on the new control (`outline: 2px solid var(--wl-accent)` with offset 2px once PR 2 lands; until then use the ring that `style.css` has).
+- Announce a change a person must hear through the one `#announce` element (`role="status"`, `aria-live="polite"`). Do not add another live region for the same event.
+- Targets of 44x44px on `@media (pointer: coarse)` (copy the `title-more-summary` rule).
+- Inputs and textareas are at least 16px on a coarse pointer.
+- Every icon has `aria-hidden="true"` and a word or an `aria-label` beside it.
+- Keep `safeAreaInsets` working: padding comes from the `--safe-*` properties on `body`.
+- Hover styles only inside `@media (hover: hover) and (pointer: fine)`.
+
+## 6. Verify
+
+1. Unit tests next to the code in `packages/mcp/src/view/`: `page.test.ts` (SV-25, SV-26, ASCII, size), `render.test.ts` (what is drawn), `views.test.ts` (what each view says). Add a case for the new part.
+2. Browser tests in `packages/mcp/test/browser/`: `session-page.test.ts` (the page in a browser, and the screenshots with `KIRO_REMOTE_SCREENSHOTS`) and `every-button.test.ts` (the button matrix). Run the ones your change touches; `ci` runs all.
+3. Run `pnpm check` in the foreground and read the result.
+4. Take the screenshots in Light and Dark at 390px and 680px, **open them**, and say in the PR what they show. A screenshot that was not looked at is not a check.
+5. Update the spec and both skills where your change alters a rule, a measure or the state of a planned slice.

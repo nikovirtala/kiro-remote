@@ -4,6 +4,10 @@ A proposed decision is accepted by a person, on the pull request's own branch an
 
 Issues in this repository are tracked with issues: if your agent doesn't load skills, read .kiro/skills/issues/SKILL.md before starting, continuing or finishing work, and follow it.
 
+Before you change the sessions view (`packages/mcp/src/view/` or `packages/mcp/src/mcp-apps.ts`), read `.kiro/skills/kiro-remote-design/SKILL.md` for how it looks and behaves, and follow it.
+
+Before you add or change a screen, row, control or button there, read `.kiro/skills/kiro-remote-view-component/SKILL.md` and follow it.
+
 ## A pull request is done when `ci` is green
 
 GitHub checks every pull request on its own ([`ci.yml`](.github/workflows/ci.yml); [what runs where](docs/testing.md#what-runs-where)): lint, build and verify always, and every unit test, the browser tests and the emulator suites unless the pull request changes only documents and records (`scripts/suites-needed.sh` lists them; a file it does not list is tested). A pull request is done when its `ci` check is green **on its last commit**, and the ruleset `main` requires `ci` to merge into `main`. After a push, wait for the checks (`gh run list --branch <branch>`, `gh run watch <id>`), read a failure with `gh run view <id> --log-failed`, repair it and push again. You need not run the browser and emulator suites on your own machine first; run the unit tests and `pnpm check` for a quick answer. Never make a failing check pass by retrying a test or skipping it: a flaky test is a race to repair, and a fault of the product is an issue.
@@ -22,6 +26,7 @@ These skills are read where they live, in [nikovirtala/skills](https://github.co
 | plan-work                    | `plan-work/SKILL.md`                    | Turning a design into phases and tasks, recorded as issues                              |
 | documentation                | `documentation/SKILL.md`                | Writing or reviewing pages under `docs/`                                                |
 | coding-agent-feature-prompts | `coding-agent-feature-prompts/SKILL.md` | Choosing the next feature and writing the prompt for a coding agent                     |
+| design-agent-prompts         | `design-agent-prompts/SKILL.md`         | Choosing the next piece of design work and writing the prompt for a design agent        |
 | code-review                  | `code-review/SKILL.md`                  | Reviewing a pull request, or before saying that a coding agent's work is ready to merge |
 
 **Every review of a pull request ends in a file** in [`docs/reviews/`](docs/reviews/README.md), `<date>-pr-<number>.md`, in the form the skill's `code-review/references/review-file.md` describes. The skill writes it only where that folder exists, so do not delete it. The reviewer commits the file alone to the pull request's branch and waits for `ci` on that commit. A file in `docs/reviews/` is a document: a pull request that changes nothing else skips the test suites ([documents and records](docs/testing.md#documents-and-records)). The pull request is tested as a whole, so one that also changes code still runs them.

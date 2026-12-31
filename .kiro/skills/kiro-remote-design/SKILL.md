@@ -1,0 +1,91 @@
+---
+name: kiro-remote-design
+description: Use before styling or changing how the kiro-remote MCP App sessions card looks or behaves for a person, and before merging any change in packages/mcp/src/view/ or packages/mcp/src/mcp-apps.ts. Covers design tokens, Wisteria Lily Day & Night colors, typography and copy, inline SVG icons, motion, accessibility, performance budgets, and MCP App surfaces (inline, fullscreen, Antigravity aux_pane and global).
+---
+
+# kiro-remote design
+
+The source of truth is [`docs/design/session-view-design-spec.md`](../../../docs/design/session-view-design-spec.md). Read the section for your change before you start. If this skill and the spec disagree, the spec wins, and you fix the skill in the same change. Behavior of the card is in [`docs/design/session-views.md`](../../../docs/design/session-views.md) and wins over the spec on behavior.
+
+Direction D1: a Conversation Native card (thread, inbox list, pill composer) in Wisteria Lily Day & Night colors.
+
+**Planned, not built.** PR 2 (tokens, type scale, CI guardrails, contact sheet), PR 3 (list, `icons.ts`), PR 4 (thread, composer), PR 5 (chips, disclosures, micro-motion) and PR 6 (fullscreen, Antigravity) are planned. Until a slice lands, `style.css` has no `--wl-*` tokens, there is no `icons.ts`, and the guardrail tests do not exist. Do not assume a file or a test from a planned slice is there: `ls` it. When your PR lands a slice, mark it in spec section 11 and delete the "planned" notes here.
+
+## Tokens & Color Rules
+
+- Palette is `--wl-*` (spec section 4): defined once in `:root` as `light-dark(day, night)`, with `color-scheme: light dark`. Theme follows the host through `applyDocumentTheme(ctx.theme)`.
+- No color literal (hex, `rgb()`, `hsl()`, `oklch()`, named) outside the `:root` rule. Everywhere else: `var(--wl-*)`, `currentColor`, `transparent`, or `color-mix(in oklab, <token> N%, <token>)`.
+- One accent, `--wl-accent` (purple): actions, focus ring, links, live state. Status hues are the only exceptions: `--wl-ok` done, `--wl-warn` waiting or stale, `--wl-bad` failed or destructive, `--wl-info` outside information. Running uses the accent, idle uses `--wl-ink-faint`.
+- Text sits on `--wl-bg`, `--wl-surface` or `--wl-accent` (with `--wl-accent-ink`). Never on a derived mix unless the contrast audit covers the pair. All text pairs are at least 4.5:1.
+- Elevation is a surface step (`--wl-surface`, `--wl-surface-hi`), not a shadow. No gradients without a job.
+- Changing a token value: update spec section 4 (hex, OKLCH, ratios) in the same change.
+
+## Type & Copy
+
+- `--font-sans` for UI and prose, `--font-mono` for commands, repos and PR refs. Natural casing: no `text-transform`, no ALL-CAPS eyebrows.
+- `font-variant-numeric: tabular-nums` on ages, counts and PR numbers.
+- Inputs are at least 16px on `@media (pointer: coarse)`.
+- Active voice, sentence case, verb buttons. Existing button words that the tests and `docs/session-view.md` name stay unless you update both.
+- No `(completed)`, `(failed)`, `(in progress)` or bare `...` text: a status glyph plus the title, with an accessible name on the glyph. One status per place.
+- No middle-dot metadata soup (`a · b · c`). Use separate elements, chips or lines.
+- Empty and error states say what is true and what to do next. No blame, no exclamation marks.
+- The built page is ASCII only: `&hellip;` and `&larr;` in the template, `\u2026` in script strings.
+
+## Inline SVGs
+
+- Built only with `document.createElementNS("http://www.w3.org/2000/svg", ...)` in one shared module under `packages/mcp/src/view/` (planned: `icons.ts`, PR 3).
+- `viewBox="0 0 16 16"`, shown at 12 to 16px, `currentColor`, `aria-hidden="true"`, `focusable="false"`. Meaning comes from a word or an accessible name beside it.
+- Never `innerHTML`, `<img>`, `data:` URIs, external URLs, icon fonts, emoji icons, or `setAttribute("style", ...)`. This keeps SV-25 and SV-26 true.
+
+## Anatomy & Multi-Surface Rules
+
+- List: inbox rows with a 32px status orb (Running spark with pulse, Waiting for permission amber shield, Failed cross, Starting spinner, Idle dot) plus the status word. Waiting and Failed are visibly more urgent than Idle. Empty state is inviting and honest. (Planned, PR 3.)
+- Detail: header (back, one status, fullscreen toggle where allowed), thread (right-aligned user bubble, GitHub wake pill, Kiro prose, indented compact traces, "Kiro is working" dot-wave), Discuss in chat pill, pill composer, footer, then PR chips and expanding disclosures below the footer. (Planned, PR 4 and 5.)
+- Surfaces (planned, PR 6): inline 390px and 680px, Antigravity `aux_pane` (about 420 to 520px, full height, `hideFloatingComposer: true`), fullscreen and `global` (above 900px). No fixed heights that clip in a full-height container. Fullscreen only through `app.requestDisplayMode()` when `hostContext.availableDisplayModes` includes it. A change of a tool or resource metadata contract needs an ADR first (see the `adr` skill).
+
+## Motion & Frequency Gates
+
+- No animation on high-frequency actions: back, Refresh, Load more, row press, disclosure open or close, Unlink. No animation on the Delete confirm.
+- Only `transform` and `opacity` move. Never layout properties.
+- Values (spec section 8): live pulse 1600ms `ease-in-out` infinite; dot-wave 1200ms, dots 150ms apart; tactile press `scale(0.97)`, 90ms in and 120ms out; one-shot confirmations 180ms.
+- Loops run only while visible and only while true (running, reads on time).
+- `:hover` only inside `@media (hover: hover) and (pointer: fine)`.
+- Exactly one `@media (prefers-reduced-motion: reduce)` block, and it disables all motion.
+
+## Safety & Stability Invariants
+
+- SV-25: no `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `DOMParser`, `eval`, or `setAttribute` of `href`, `src`, `style` and `on*`. Session text is text.
+- SV-26: the page loads and connects to nothing; under 400 KB raw and 110 KB gzipped; ASCII only.
+- Keyed DOM sync (`sync` in `dom.ts`): focus and text selection survive the 3-second reads.
+- `boxed` layout: nothing above `footer.foot` moves when a read changes the text. Parts that come and go stand below the footer.
+- `every-button.test.ts`: every new `button` or `summary` has a `TABLE` row and a state that shows it.
+- `DELETE_STILL_MS = 700` is untouched.
+
+## Accessibility Checklist
+
+- [ ] Text contrast at least 4.5:1 in Light and Dark.
+- [ ] Visible focus ring (2px `--wl-accent`, offset 2px) on every focusable element.
+- [ ] Targets at least 44x44px on coarse pointers.
+- [ ] Color is never the only cue: glyph plus word.
+- [ ] Live changes announced through the one `#announce` region.
+- [ ] Keyboard: Tab order follows reading order, Enter sends, Shift+Enter adds a line, the log is focusable.
+- [ ] Works at 200% text and at 390px.
+- [ ] `safeAreaInsets` honored.
+- [ ] Reduced motion shows the end state with no loop.
+
+## Performance & Bundle Checklist
+
+- [ ] `page.test.ts` size test passes (under 400 KB raw, 110 KB gzipped).
+- [ ] No new request, font, image, `@import` or `url(...)`.
+- [ ] No layout shift during polling (target CLS under 0.05; automated in PR 2).
+- [ ] Animations use `transform` and `opacity` only.
+- [ ] No work on a timer that the schedule in `schedule.ts` does not already pace.
+
+## Pre-merge Checklist
+
+- [ ] The spec section for this change was read, and spec and skills are updated in the same PR where the change alters them.
+- [ ] `pnpm check` (or `mise exec -- pnpm check`) is green, run in the foreground.
+- [ ] `every-button.test.ts` is green: a new button has its `TABLE` row and a state ([how](../../../docs/testing.md#the-session-view-turned-on)).
+- [ ] Screenshots in Light and Dark at 390px and 680px were taken (`KIRO_REMOTE_SCREENSHOTS`, [how](../../../docs/testing.md#the-sessions-page-in-a-browser)) and opened, and the PR says what they show.
+- [ ] No color literal outside `:root`, no `text-transform`, no second reduced-motion block.
+- [ ] `ci` is green on the last commit.
