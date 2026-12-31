@@ -261,6 +261,8 @@ async function main(): Promise<void> {
   watchScreen(refs.logBox.closest("main") ?? document.body, (visible) => {
     onScreen = visible;
     views.setOnScreen(visible);
+    // The ring of a running session's orb stops while the card cannot be seen.
+    refs.card.classList.toggle("off-screen", !visible);
   });
 
   /** Send what is in the box. The rules decide whether it goes: an empty text, or a click that is still out, sends nothing. */

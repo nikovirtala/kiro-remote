@@ -580,8 +580,6 @@ a {
   list-style: none;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--wl-border);
-  border-radius: var(--border-radius-md, 6px);
   /* As the log: a long list scrolls inside the card, and "Load more" stays in reach below it. */
   max-height: 28rem;
   overflow-y: auto;
@@ -593,22 +591,95 @@ a {
 .session {
   min-width: 0;
 }
+/* Rows are separated by a hairline, not boxed. */
 .session + .session {
   border-top: 1px solid var(--wl-border);
 }
+/* A row: the orb, then the title above a line of status, repositories and age. Every row has the
+   edge, clear unless the row needs a person, so that a status that changes moves nothing. */
 .srow {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  gap: 12px;
   width: 100%;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 12px 12px 12px 9px;
   font: inherit;
   text-align: left;
   color: var(--wl-ink-strong);
   background: transparent;
   border: 0;
+  border-inline-start: 3px solid transparent;
   cursor: pointer;
+}
+.srow-urgent-warn {
+  border-inline-start-color: var(--wl-warn);
+}
+.srow-urgent-bad {
+  border-inline-start-color: var(--wl-bad);
+}
+.sbody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* The orb: 32px, with a 16px glyph in the color of the status. */
+.sorb {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--wl-ink-faint);
+  background: var(--wl-surface);
+}
+.srow-running .sorb {
+  color: var(--wl-accent);
+  background: color-mix(in oklab, var(--wl-accent) 14%, var(--wl-bg));
+}
+.srow-urgent-warn .sorb {
+  color: var(--wl-warn);
+  background: color-mix(in oklab, var(--wl-warn) 16%, var(--wl-bg));
+}
+.srow-urgent-bad .sorb {
+  color: var(--wl-bad);
+  background: color-mix(in oklab, var(--wl-bad) 14%, var(--wl-bg));
+}
+.srow-starting .sorb {
+  color: var(--wl-ink-soft);
+}
+/* The ring of a running session: a pseudo-element that is scaled and faded, never the orb. */
+.srow-running .sorb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--wl-accent);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .srow-running .sorb::after {
+    animation: ring 1.6s ease-in-out infinite;
+  }
+  /* Nobody sees the ring while the card is off the screen or its tab is hidden. */
+  .card.off-screen .srow-running .sorb::after {
+    animation: none;
+  }
+  @keyframes ring {
+    from {
+      transform: scale(1);
+      opacity: 0.6;
+    }
+    to {
+      transform: scale(1.6);
+      opacity: 0;
+    }
+  }
 }
 .stitle {
   font-size: var(--text-title);
@@ -625,7 +696,8 @@ a {
 .smeta {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 12px;
+  align-items: baseline;
+  gap: 2px 12px;
   min-width: 0;
   font-size: var(--text-meta);
   color: var(--wl-ink-faint);
@@ -633,13 +705,43 @@ a {
 .sstatus {
   font-weight: var(--weight-strong);
 }
+/* What needs a person says so in the strongest ink; Starting is quiet but not faint. */
+.srow-urgent-warn .sstatus,
+.srow-urgent-bad .sstatus {
+  color: var(--wl-ink-strong);
+}
+.srow-starting .sstatus {
+  color: var(--wl-ink-soft);
+}
 .srepos {
   min-width: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-mono);
+  color: var(--wl-ink-soft);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
+}
+.sage {
+  color: var(--wl-ink-faint);
+}
+/* An empty list: the sentence of the spec, with a small spark in an orb of the same size as a row's. */
+.welcome {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 12px 12px 12px;
+  color: var(--wl-ink);
+}
+.welcome .sorb {
+  color: var(--wl-accent);
+  background: color-mix(in oklab, var(--wl-accent) 14%, var(--wl-bg));
+}
+.welcome-text {
+  min-width: 0;
 }
 .more {
   align-self: flex-start;
@@ -719,6 +821,9 @@ a:focus-visible {
   cursor: default;
 }
 @media (pointer: coarse) {
+  .srow {
+    min-height: 44px;
+  }
   .compose .btn,
   .fu-buttons .btn,
   .prs .btn,
@@ -925,6 +1030,10 @@ a:focus-visible {
   .srow:hover {
     background: var(--wl-surface);
   }
+}
+/* Pressed: after the hover rule, so that a press shows on a mouse too. */
+.srow:active {
+  background: var(--wl-surface-hi);
 }
 
 /* The one block for reduced motion: nothing moves, and every end state shows. */

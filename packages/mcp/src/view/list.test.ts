@@ -98,7 +98,9 @@ describe("a round of the list", () => {
     expect(s.loaded).toBe(true);
     expect(s.cursor).toBeNull();
     expect(s.cutShort).toBe(false);
-    expect(listNoteFor(s)).toBe("You have no sessions.");
+    expect(listNoteFor(s)).toBe(
+      "No Kiro sessions yet. Ask your assistant to launch one, and it will show up here.",
+    );
   });
 
   it("only deleted sessions, and the bound is reached first: does not say that there are none", () => {

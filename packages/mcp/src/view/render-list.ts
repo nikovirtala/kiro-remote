@@ -7,6 +7,7 @@
  */
 
 import { ago, statusWords } from "./format.ts";
+import { type IconKind, sparkIcon, statusIcon } from "./icons.ts";
 import type { ListState } from "./list.ts";
 import {
   el,
@@ -100,6 +101,10 @@ export function listFreshness(l: ListState, now: number): string {
   return listStopFor(l, now)?.kind === "quiet" ? `${read}, not reading now` : read;
 }
 
+/** What the list says when there is nothing to show and the whole list was read (spec section 5). */
+export const EMPTY_LIST =
+  "No Kiro sessions yet. Ask your assistant to launch one, and it will show up here.";
+
 /** What the list says about itself when it has no rows to say it, or stopped before the end. */
 export function listNoteFor(l: ListState): string {
   if (!l.loaded) {
@@ -108,34 +113,72 @@ export function listNoteFor(l: ListState): string {
   if (l.rows.length === 0) {
     return l.cutShort
       ? `No sessions among the newest ${l.scanned}. Choose Load more to look further.`
-      : "You have no sessions.";
+      : EMPTY_LIST;
   }
   return l.cutShort
     ? `Stopped after looking through ${l.scanned} sessions. Choose Load more to go on.`
     : "";
 }
 
+/**
+ * How a session's status looks in its row: the glyph in the orb and the class that colors the row
+ * (the urgency edge, and how loud the word is). A status the page does not know, or a deleted one,
+ * is the quiet dot, and never an error.
+ */
+export function orbFor(status: string): { icon: IconKind; tone: string } {
+  switch (status) {
+    case "running":
+      return { icon: "spark", tone: "srow-running" };
+    case "awaiting_permission":
+      return { icon: "shield", tone: "srow-urgent-warn" };
+    case "failed":
+      return { icon: "cross", tone: "srow-urgent-bad" };
+    case "provisioning":
+      return { icon: "spinner", tone: "srow-starting" };
+    case "idle":
+      return { icon: "dot", tone: "srow-idle" };
+    default:
+      return { icon: "dot", tone: "srow-other" };
+  }
+}
+
+/** A row: the orb, then the title above a line of status, repositories and age. */
 function makeRow(doc: Document): HTMLElement {
   const li = el(doc, "li", "session");
   const button = el(doc, "button", "srow");
   button.type = "button";
+  const orb = el(doc, "span", "sorb");
+  orb.setAttribute("aria-hidden", "true");
+  const body = el(doc, "span", "sbody");
   const title = el(doc, "span", "stitle");
   const meta = el(doc, "span", "smeta");
   meta.append(el(doc, "span", "sstatus"), el(doc, "span", "srepos"), el(doc, "span", "sage"));
-  button.append(title, meta);
+  body.append(title, meta);
+  button.append(orb, body);
   li.append(button);
   return li;
 }
 
 function drawRow(li: HTMLElement, s: ListedSession, now: number): void {
+  const doc = li.ownerDocument;
   const button = li.children[0] as HTMLButtonElement;
   button.dataset.id = s.id;
   const name = rowName(s, now);
   if (button.getAttribute("aria-label") !== name) {
     button.setAttribute("aria-label", name);
   }
-  setText(button.children[0] as HTMLElement, titleOfListed(s));
-  const meta = button.children[1] as HTMLElement;
+  const look = orbFor(s.status);
+  setClass(button, `srow ${look.tone}`);
+  // The glyph is replaced only when the status changed it, so that a read that changes nothing
+  // touches nothing.
+  const orb = button.children[0] as HTMLElement;
+  if (orb.dataset.icon !== look.icon) {
+    orb.dataset.icon = look.icon;
+    orb.replaceChildren(statusIcon(doc, look.icon));
+  }
+  const body = button.children[1] as HTMLElement;
+  setText(body.children[0] as HTMLElement, titleOfListed(s));
+  const meta = body.children[1] as HTMLElement;
   const status = meta.children[0] as HTMLElement;
   setText(status, statusWords(s.status, false));
   setClass(status, `sstatus tone-${statusTone(s.status, false)}`);
@@ -146,6 +189,32 @@ function drawRow(li: HTMLElement, s: ListedSession, now: number): void {
   const words = rowAge(s, now);
   setText(age, words);
   age.hidden = words === "";
+}
+
+/**
+ * The line about the list. The sentence of an empty list comes with a small spark, and is drawn
+ * once: a read that changes nothing touches nothing. Any other note is text alone.
+ */
+function drawListNote(note: HTMLElement, text: string, welcome: boolean): void {
+  const doc = note.ownerDocument;
+  if (!welcome) {
+    if (note.dataset.welcome !== undefined) {
+      delete note.dataset.welcome;
+      note.className = "empty";
+      note.replaceChildren();
+    }
+    setText(note, text);
+    return;
+  }
+  if (note.dataset.welcome === undefined) {
+    note.dataset.welcome = "";
+    note.className = "empty welcome";
+    const orb = el(doc, "span", "sorb");
+    orb.setAttribute("aria-hidden", "true");
+    orb.append(sparkIcon(doc));
+    note.replaceChildren(orb, el(doc, "span", "welcome-text"));
+  }
+  setText(note.children[1] as HTMLElement, text);
 }
 
 const sessions = (n: number): string => `${n} ${n === 1 ? "session" : "sessions"}`;
@@ -315,7 +384,7 @@ export function renderList(refs: Refs, l: ListState, now: number): void {
   );
 
   const listNote = listNoteFor(l);
-  setText(refs.listNote, listNote);
+  drawListNote(refs.listNote, listNote, l.loaded && l.rows.length === 0 && !l.cutShort);
   refs.listNote.hidden = listNote === "";
 
   followUp(refs, l);

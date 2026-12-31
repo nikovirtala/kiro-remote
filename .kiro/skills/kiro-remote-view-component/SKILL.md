@@ -5,7 +5,7 @@ description: Use when adding or changing any screen, row, timeline entry, contro
 
 # Adding or changing a part of the card
 
-Read [`kiro-remote-design`](../kiro-remote-design/SKILL.md) first for how it must look, and [`docs/design/session-view-design-spec.md`](../../../docs/design/session-view-design-spec.md) for the section of your part. This recipe is how to build it in the code that exists. Planned files of the spec (such as `icons.ts`) may not exist yet: `ls packages/mcp/src/view/` before you import one.
+Read [`kiro-remote-design`](../kiro-remote-design/SKILL.md) first for how it must look, and [`docs/design/session-view-design-spec.md`](../../../docs/design/session-view-design-spec.md) for the section of your part. This recipe is how to build it in the code that exists. Files of a planned slice may not exist yet: `ls packages/mcp/src/view/` before you import one.
 
 ## 1. Build the DOM with the helpers
 
@@ -15,7 +15,7 @@ Use `packages/mcp/src/view/dom.ts`:
 - `setText(node, text)` and `setClass(node, className)` write only when the value differs, so a read that changes nothing touches nothing. `growText` adds to a log text so a screen reader hears only what is new.
 - `sync(parent, items, key, make, update)` makes a parent's children a keyed list (see step 2).
 
-Icons come from the shared SVG helper (planned `icons.ts`; until it exists, add it in the slice that needs the first icon, with `document.createElementNS("http://www.w3.org/2000/svg", ...)`, `viewBox="0 0 16 16"`, `currentColor`, `aria-hidden="true"`).
+Icons come from `icons.ts` (`sparkIcon(doc)`, `statusIcon(doc, kind)`, ...). A new icon is one more function there that calls its `svg(doc, ...)` box, which sets `viewBox="0 0 16 16"`, `currentColor`, `aria-hidden="true"` and `focusable="false"`; swap an icon in place only when its kind changed (`dataset.icon`). `createElementNS` outside that file fails `design-rules.test.ts`.
 
 Never use `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `DOMParser`, or `setAttribute` of `href`, `src`, `srcdoc`, `style` or `on*` (SV-25, checked by `page.test.ts`). Text from a session is text. A link is opened through the host, never built from session text.
 
