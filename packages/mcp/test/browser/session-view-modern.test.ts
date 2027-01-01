@@ -58,7 +58,7 @@ describe.skipIf(reason !== undefined)("the view against the real server, in 2026
     await pw(view.locator("#status")).toHaveText("Running");
     await pw(view.locator(".turn .asked")).toContainText("trailing commas");
     await pw(view.locator(".row.step")).toHaveCount(1);
-    await pw(view.locator(".live")).toHaveText("Running");
+    await pw(view.locator(".live")).toHaveText("Kiro is working");
 
     // A step and a text arrive while the card reads, with no call from the model.
     await w.event("run", toolCall("T1", "b", "Run Command", "npm test -- --run parser"));
