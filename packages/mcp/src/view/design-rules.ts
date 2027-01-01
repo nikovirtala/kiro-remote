@@ -623,12 +623,12 @@ const STYLE_WRITES: Record<string, RegExp[]> = {
   "render.ts": [/\blog\.style\.paddingBottom\b/, /\bbox\.style\.height\b/],
 };
 /** The custom properties that `setProperty` may write: not a color, and named. */
-const CUSTOM_PROPERTIES = /^--(safe-(top|right|bottom|left)|send-longest)$/;
+const CUSTOM_PROPERTIES = /^--(safe-(top|right|bottom|left)|send-longest|fill-(log|list))$/;
 
 /**
  * Rule "no inline style": no `style=` in the template, no `setAttribute("style", ...)`, no
  * `cssText`, and on `.style` only the writes that the spec lists (the two measurements of
- * `render.ts`, `setProperty` of `--safe-*` and `--send-longest`).
+ * `render.ts`, `setProperty` of `--safe-*`, `--send-longest` and `--fill-log` / `--fill-list`).
  */
 export function checkInlineStyles(text: string, name: string): Violation[] {
   const found: Violation[] = [];

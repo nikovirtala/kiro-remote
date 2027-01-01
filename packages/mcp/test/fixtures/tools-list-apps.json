@@ -626,7 +626,20 @@
           "resourceUri": "ui://kiro-remote/sessions.html",
           "visibility": ["model", "app"]
         },
-        "ui/resourceUri": "ui://kiro-remote/sessions.html"
+        "ui/resourceUri": "ui://kiro-remote/sessions.html",
+        "com.google.antigravity/ui": {
+          "entrypoints": [
+            {
+              "type": "aux_pane",
+              "title": "Kiro sessions",
+              "hideFloatingComposer": true
+            },
+            {
+              "type": "global",
+              "title": "Kiro sessions"
+            }
+          ]
+        }
       }
     },
     {

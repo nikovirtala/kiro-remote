@@ -1285,6 +1285,82 @@ a:focus-visible {
   background: var(--wl-surface-hi);
 }
 
+/*
+ * The surfaces (spec section 7.3). One single column in all of them. Inline, the frame grows with
+ * the card. Where the host gives a container of its own height (full screen, the side pane and the
+ * sidebar view of Antigravity), main.ts puts `full-height` on the root and the card, and render.ts
+ * (`fillHeight`) measures the room that the parts above the footer leave, so that the footer stands
+ * at the bottom of the container. The log, or the list, takes that room and never less than it has
+ * inline: a container that is shorter scrolls as the inline card does. The parts below the footer
+ * take none of it, so a panel that opens there moves nothing above it. ext-apps measures the page
+ * with `height: max-content` for its size, and a fixed height measures the same there.
+ */
+.card.full-height .log,
+.card.full-height.boxed .log {
+  height: max(24rem, var(--fill-log, 24rem));
+  max-height: none;
+}
+.card.full-height .list {
+  max-height: max(28rem, var(--fill-list, 28rem));
+}
+/* A wide container keeps the one column, centered, with room at the sides. */
+@media (min-width: 900px) {
+  .card.full-height {
+    width: 100%;
+    max-width: 780px;
+    margin-inline: auto;
+  }
+}
+/* The page asks the host for no frame (prefersBorder: false), so the inline card draws its own hairline, inside its box. Full-height surfaces are the host's window already. */
+html:not(.full-height) body {
+  box-shadow: inset 0 0 0 1px var(--wl-border);
+}
+/* .btn.fullscreen and not .fullscreen: the card has the class .fullscreen while it is shown full screen. */
+.btn.fullscreen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  padding: 4px;
+}
+/* Full screen and back: the last part of the header's first row, beside the back button or the title. */
+.card.has-fs .head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: start;
+}
+.card.has-fs .head > * {
+  grid-column: 1;
+}
+.card.has-fs .head > .btn.fullscreen {
+  grid-column: 2;
+  grid-row: 1;
+}
+@media (pointer: coarse) {
+  .btn.fullscreen {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+/* Entering full screen: the log or the list settles in once, 200 ms, on the GPU (spec section 8). */
+@media (prefers-reduced-motion: no-preference) {
+  .card.expanding #log,
+  .card.expanding #sessions {
+    animation: expand-in 200ms ease-out 1 both;
+  }
+  @keyframes expand-in {
+    from {
+      transform: scale(0.98);
+      opacity: 0.8;
+    }
+    to {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+}
+
 /* The one block for reduced motion: nothing moves, and every end state shows. */
 @media (prefers-reduced-motion: reduce) {
   *,

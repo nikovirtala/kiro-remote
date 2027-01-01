@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: decision
+schema: decision/v1
+id: 01MB8PG48C6DSGGF3YBNR4HW6C
+subject: c0zam4ng
+type: proposed
+at: 2027-01-01T13:19:47Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: Name the session view's surfaces in the tool's and the page's metadata
+  template: nygard
+  template_version: 1

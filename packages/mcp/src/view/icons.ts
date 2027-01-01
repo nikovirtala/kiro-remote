@@ -107,6 +107,28 @@ export function branchIcon(doc: Document): SVGSVGElement {
   );
 }
 
+/** Two diagonal arrows that point out to opposite corners: show the card full screen. */
+export function expandIcon(doc: Document): SVGSVGElement {
+  return svg(
+    doc,
+    line(doc, "M9.75 2.5H13.5V6.25"),
+    line(doc, "M13.5 2.5L9 7"),
+    line(doc, "M6.25 13.5H2.5V9.75"),
+    line(doc, "M2.5 13.5L7 9"),
+  );
+}
+
+/** Two diagonal arrows that point in to the middle: leave full screen. */
+export function collapseIcon(doc: Document): SVGSVGElement {
+  return svg(
+    doc,
+    line(doc, "M9.5 2.5V6.5H13.5"),
+    line(doc, "M13.5 2.5L9.5 6.5"),
+    line(doc, "M6.5 13.5V9.5H2.5"),
+    line(doc, "M2.5 13.5L6.5 9.5"),
+  );
+}
+
 /** The icons that a status can show. */
 export const ICON_KINDS = ["spark", "shield", "cross", "spinner", "dot"] as const;
 export type IconKind = (typeof ICON_KINDS)[number];

@@ -3,8 +3,10 @@ import {
   branchIcon,
   checkIcon,
   chevronIcon,
+  collapseIcon,
   crossIcon,
   dotIcon,
+  expandIcon,
   ICON_KINDS,
   shieldIcon,
   sparkIcon,
@@ -64,6 +66,8 @@ const ICONS = {
   check: checkIcon,
   chevron: chevronIcon,
   branch: branchIcon,
+  expand: expandIcon,
+  collapse: collapseIcon,
   spark: sparkIcon,
   shield: shieldIcon,
   cross: crossIcon,
@@ -120,6 +124,19 @@ describe("the icons", () => {
     expect(all(checkIcon(fakeDocument()) as unknown as FakeNode).length).toBe(2);
     const branch = all(branchIcon(fakeDocument()) as unknown as FakeNode);
     expect(branch.filter((n) => n.tag === "circle").length).toBe(3);
+  });
+
+  it("expand and collapse are two diagonal arrows each, drawn by strokes that differ", () => {
+    const expand = all(expandIcon(fakeDocument()) as unknown as FakeNode);
+    const collapse = all(collapseIcon(fakeDocument()) as unknown as FakeNode);
+    for (const icon of [expand, collapse]) {
+      const paths = icon.filter((n) => n.tag === "path");
+      expect(paths).toHaveLength(4);
+      expect(icon.filter((n) => n.tag === "circle")).toHaveLength(0);
+    }
+    const drawn = (nodes: FakeNode[]) => nodes.map((n) => n.attrs.get("d")).join("|");
+    expect(drawn(expand)).not.toBe(drawn(collapse));
+    expect(expand[0]?.attrs.get("stroke-width")).toBe("1.5");
   });
 
   it("makes a new node at each call, so that two rows never share one", () => {

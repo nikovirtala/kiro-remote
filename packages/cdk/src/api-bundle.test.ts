@@ -335,7 +335,13 @@ describe("the API handler of the bundle serves the session view to clients that 
     const { call } = await deployed();
     const read = await call("resources/read", { uri: PAGE_URI }, { capabilities: declares });
     expect(read.json.result.contents).toEqual([
-      { uri: PAGE_URI, mimeType: MIME, text: await buildPage() },
+      // The card asks the host for no border of its own (ADR c0zam4ng).
+      {
+        uri: PAGE_URI,
+        mimeType: MIME,
+        text: await buildPage(),
+        _meta: { ui: { prefersBorder: false } },
+      },
     ]);
     expect(read.json.result.contents[0].text).toBe(sessionsPage());
     const list = await call("resources/list", {}, { capabilities: declares });

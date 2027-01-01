@@ -36,6 +36,15 @@ list to open it, and **All sessions** (the button with a back chevron at the top
 
 ![The list of sessions](./images/session-view-list.png)
 
+Where the host can show the card full screen (it lists the mode), the header has a button with two
+arrows at its right end: **Expand to full screen**, and **Exit full screen** to come back. The host
+decides; if it says no, the card stays where it is. Full screen, and in a side pane of the host's
+own height, the log fills the height, and on a wide screen the card stays one column in the middle.
+
+In Antigravity the card can also open from the **+** menu of the side pane (**Kiro sessions**, with
+Antigravity's own floating prompt box hidden, so the card's box is the only one) and as a view of
+its own in the sidebar. Other hosts ignore these entry points.
+
 ## 2. Follow a turn
 
 An open session reads as a conversation. The header has the title and the session's status once,

@@ -491,7 +491,15 @@ export const APP_TOOL_DEFS: readonly ToolDef[] = [
     action: "read",
     inputZod: ShowSessionsSchema,
     annotations: { title: "Show Sessions", readOnlyHint: true, openWorldHint: false },
-    meta: appToolMeta(SESSIONS_PAGE_URI),
+    // Antigravity may also show the page in its side pane and as a sidebar view; other hosts ignore the key.
+    meta: appToolMeta(
+      SESSIONS_PAGE_URI,
+      ["model", "app"],
+      [
+        { type: "aux_pane", title: "Kiro sessions", hideFloatingComposer: true },
+        { type: "global", title: "Kiro sessions" },
+      ],
+    ),
     async run(client, principal, args) {
       const { sessionId } = ShowSessionsSchema.parse(args);
       const read = findTool(sessionId === undefined ? "kiro_list_sessions" : "kiro_get_session");

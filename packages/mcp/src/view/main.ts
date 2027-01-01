@@ -19,7 +19,9 @@ import { NoteSender } from "./note.ts";
 import {
   clearConfirm,
   clearSession,
+  EXPAND_MS,
   enterSends,
+  fillHeight,
   fitTitle,
   flashConfirm,
   focusHere,
@@ -30,11 +32,13 @@ import {
   renderCompose,
   renderMessage,
   renderSession,
+  renderSurface,
   SLOW_READ_MS,
   setRefresh,
 } from "./render.ts";
 import { renderList, renderListReading } from "./render-list.ts";
 import { renderPullForm } from "./render-pulls.ts";
+import { type Mode, surfaceOf } from "./surface.ts";
 import { Views } from "./views.ts";
 import { openingOf, outcomeOf, type ToolResultLike } from "./wire.ts";
 
@@ -269,7 +273,74 @@ async function main(): Promise<void> {
       renderMessage(refs, "Kiro session", "The call that opens this session did not finish.");
     }
   });
-  app.addEventListener("hostcontextchanged", () => applyContext(app.getHostContext()));
+  // Where the host shows the card (surface.ts). `granted` is the mode that an answer to our own
+  // request named, kept until the host's context says a mode itself: a host may answer the request
+  // and send no change.
+  let granted: Mode | undefined;
+  let shownMode: Mode | undefined;
+  let expanding: number | undefined;
+  /** The mode a press of the toggle asked for, until the host's answer is drawn. */
+  let asked: Mode | undefined;
+  /** The host's context, with the mode that the host's answer named while its context does not say one. */
+  const context = (): McpUiHostContext | undefined => {
+    const ctx = app.getHostContext();
+    return ctx && granted ? { ...ctx, displayMode: granted } : ctx;
+  };
+  const applySurface = () => {
+    applyContext(app.getHostContext());
+    const ctx = context();
+    if (!ctx) {
+      return;
+    }
+    const shown = ctx.displayMode;
+    const surface = surfaceOf(ctx);
+    renderSurface(refs, surface);
+    fillHeight(refs);
+    // Entering full screen after a press of the toggle is shown once, by the one-shot motion of
+    // style.css. A host that shows the card full screen by itself (as it opens) gets no motion.
+    if (surface.fullscreen && shownMode !== "fullscreen" && asked === "fullscreen") {
+      refs.card.classList.add("expanding");
+      clock.clearTimeout(expanding);
+      expanding = clock.setTimeout(
+        () => refs.card.classList.remove("expanding"),
+        EXPAND_MS,
+      ) as never;
+    }
+    shownMode = shown ?? shownMode;
+  };
+  app.addEventListener("hostcontextchanged", (changed) => {
+    if (changed.displayMode !== undefined) {
+      granted = undefined;
+    }
+    applySurface();
+  });
+  // Full screen and back. One request at a time: a double click, a double tap and a key that is
+  // held send one. A host that refuses or fails leaves the card where it is, and nothing is said.
+  let requesting = false;
+  refs.fullscreen.addEventListener("keydown", (e) => {
+    if (e.repeat && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+    }
+  });
+  refs.fullscreen.addEventListener("click", () => {
+    const want = surfaceOf(context()).toggle;
+    if (requesting || want === null) {
+      return;
+    }
+    requesting = true;
+    asked = want;
+    app
+      .requestDisplayMode({ mode: want })
+      .then((answer) => {
+        granted = answer.mode;
+        applySurface();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        requesting = false;
+        asked = undefined;
+      });
+  });
 
   watchScreen(refs.logBox.closest("main") ?? document.body, (visible) => {
     onScreen = visible;
@@ -491,7 +562,11 @@ async function main(): Promise<void> {
     }
     // The width or the size of the text may have changed what the title's two lines hold.
     fitTitle(refs);
+    // And the room that the log takes in a container of its own height.
+    fillHeight(refs);
   }).observe(refs.card);
+  // The container itself may change its height (a pane that is dragged, a window made smaller).
+  window.addEventListener("resize", () => fillHeight(refs));
   document.addEventListener(
     "pointerdown",
     (e) => {
@@ -627,7 +702,7 @@ async function main(): Promise<void> {
       },
     });
   }
-  applyContext(app.getHostContext());
+  applySurface();
 }
 
 main().catch((err: unknown) => {

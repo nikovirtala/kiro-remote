@@ -178,6 +178,8 @@ export function buildMcpServer(
             uri: SESSIONS_PAGE_URI,
             html: apps.page,
             cacheHint: SKILLS_CACHE_HINT,
+            // The card paints its own paper in both themes: no frame of the host's colour round it.
+            prefersBorder: false,
           }),
         ]
       : []),

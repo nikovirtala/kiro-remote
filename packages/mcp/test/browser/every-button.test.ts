@@ -153,6 +153,11 @@ const TABLE: Record<string, Rule> = {
       "Nothing for about 3 seconds after a press (SV-59); after that the button says Ask again, and a press sends one more message, as it says.",
   },
   "#back": { writes: null },
+  "#fullscreen": {
+    writes: null,
+    second:
+      "Asks the host for the other mode: the first press asks for full screen and the second, once the host has answered, asks to leave it, so two presses end where they began. While a request is out a press is ignored, so a double click, a double tap and a key held down send one request.",
+  },
   "#jump": { writes: null },
   "#compose-copy": { writes: null },
   "#pr-summary": {
@@ -217,7 +222,15 @@ interface State {
   long?: true | string[];
   /** How late the reads after the first press answer, in milliseconds (default 700). */
   readsLate?: number;
+  /** The host lists these display modes (`hostContext.availableDisplayModes`), so that the header offers full screen. */
+  modes?: Array<"inline" | "fullscreen" | "pip">;
 }
+
+/** The host of a state: a frame of 900 pixels with a mouse, of 390 with a finger, and the modes the state lists. */
+const hostFor = (state: State, device: "mouse" | "touch") => ({
+  ...(device === "mouse" ? { width: 900, height: 900 } : { width: 390, height: 844, touch: true }),
+  ...(state.modes ? { displayMode: "inline" as const, availableDisplayModes: state.modes } : {}),
+});
 
 const w = () => server.world;
 
@@ -290,6 +303,12 @@ const STATES: State[] = [
   },
   {
     name: "a session that is idle, with a turn that said something",
+    setup: (world, c) => base(world, c),
+  },
+  {
+    // The header offers full screen where the host lists it, and nowhere else (spec section 7.3).
+    name: "a session in a host that lists full screen",
+    modes: ["inline", "fullscreen"],
     setup: (world, c) => base(world, c),
   },
   {
@@ -858,9 +877,7 @@ async function run(plan: Plan, pattern: Pattern): Promise<Failure | null> {
   const rule = TABLE[found.name];
   // A host that takes messages (Discuss in chat), in a frame of 900 pixels with a mouse and of 390
   // with a finger: the script stands between the card and the host.
-  const card = await host.newCard(
-    device === "mouse" ? { width: 900, height: 900 } : { width: 390, height: 844, touch: true },
-  );
+  const card = await host.newCard(hostFor(state, device));
   const { context, page } = card;
   cards.set(page, card);
   // What happened when, for a failure to be read from: the test's own steps, and the calls that
@@ -1326,7 +1343,7 @@ const SITE_HOOK = () => {
 
 /** Open the card in a state and find its buttons. */
 async function harvest(state: State): Promise<void> {
-  const card = await host.newCard({ width: 900, height: 900 });
+  const card = await host.newCard(hostFor(state, "mouse"));
   const { context, page } = card;
   await context.addInitScript(SITE_HOOK);
   page.on("console", (m) => {

@@ -92,7 +92,28 @@ export interface CardOptions {
    * app from an address with `autoOpen`.
    */
   sendsNoInput?: boolean;
+  /**
+   * What the host says of the surface in its context (`ui/initialize`), over what the Inspector says:
+   * `displayMode` (the Inspector says "fullscreen" when it is maximized), `availableDisplayModes`, and
+   * `containerDimensions` (a container of its own size, `{ width, height }`, as the side pane of
+   * Antigravity). The frame's own size is `width` and `height` above. Not for a plain host.
+   */
+  displayMode?: DisplayMode;
+  availableDisplayModes?: DisplayMode[];
+  containerDimensions?: { width: number; height: number };
+  /**
+   * How the host answers `ui/request-display-mode`: "accepts" (the default: it grants a mode in
+   * `availableDisplayModes`, answers with it and tells the card in a host context change), "refuses"
+   * (it answers with the mode the card is in) or "fails" (it answers with an error). It takes
+   * effect when `availableDisplayModes` or `displayMode` is given; the Inspector answers otherwise.
+   */
+  displayAnswer?: DisplayAnswer;
+  /** The time the host takes to answer `ui/request-display-mode`, so that a test can press twice meanwhile. */
+  displayDelayMs?: number;
 }
+
+export type DisplayMode = "inline" | "fullscreen" | "pip";
+export type DisplayAnswer = "accepts" | "refuses" | "fails";
 
 /** A `ui/message` request, as the host received it. */
 export interface HostMessage {
@@ -178,7 +199,15 @@ function standBetween(setup: {
   refuses: string[];
   neverAnswers: string[];
   sendsNoInput: boolean;
+  /** What the host says of the surface; `hosted` is true when the host answers display mode requests itself. */
+  context: Record<string, unknown>;
+  hosted: boolean;
+  mode: string;
+  answer: string;
+  delayMs: number;
 }): void {
+  /** A key on a change of context that this script sent, so that the card's frame passes it on. */
+  const MARK = "__kiroCardHost";
   const KEYS: Record<string, string> = {
     "ui/message": "message",
     "ui/update-model-context": "updateModelContext",
@@ -188,6 +217,8 @@ function standBetween(setup: {
       received: [] as unknown[],
       refuses: [...setup.refuses],
       neverAnswers: [...setup.neverAnswers],
+      mode: setup.mode,
+      answer: setup.answer,
     };
     Object.assign(window, { __cardHost: state });
     window.addEventListener(
@@ -198,6 +229,37 @@ function standBetween(setup: {
           return;
         }
         state.received.push(JSON.parse(JSON.stringify(rpc)));
+        if (
+          setup.hosted &&
+          rpc.method === "ui/request-display-mode" &&
+          rpc.id !== undefined &&
+          event.source
+        ) {
+          event.stopImmediatePropagation();
+          const asked = (rpc as { params?: { mode?: string } }).params?.mode ?? "inline";
+          const source = event.source as Window;
+          const origin = event.origin;
+          const available = (setup.context.availableDisplayModes as string[] | undefined) ?? [];
+          window.setTimeout(() => {
+            const send = (body: Record<string, unknown>) =>
+              source.postMessage({ jsonrpc: "2.0", ...body }, origin);
+            if (state.answer === "fails") {
+              send({ id: rpc.id, error: { code: -32000, message: "no" } });
+              return;
+            }
+            if (state.answer === "accepts" && available.includes(asked) && asked !== state.mode) {
+              state.mode = asked;
+              send({ id: rpc.id, result: { mode: asked } });
+              send({
+                method: "ui/notifications/host-context-changed",
+                params: { displayMode: asked, [MARK]: true },
+              });
+              return;
+            }
+            send({ id: rpc.id, result: { mode: state.mode } });
+          }, setup.delayMs);
+          return;
+        }
         const key = rpc.method === undefined ? undefined : KEYS[rpc.method];
         if (key === undefined || rpc.id === undefined) {
           return;
@@ -221,6 +283,26 @@ function standBetween(setup: {
       true,
     );
   } else if (location.protocol === "about:") {
+    /**
+     * The surface in a context (the host's answer to `ui/initialize`, or a change of it): the
+     * test's own where it gives one. Where it gives none, the card is inline in a frame that follows
+     * it, as in Claude's conversation: the Inspector's Maximize says "fullscreen" and its column a
+     * fixed height, and the tests use them only to get a frame of a size.
+     */
+    const surface = (ctx: Record<string, unknown>, change = false) => {
+      const own = setup.context as Record<string, unknown>;
+      for (const key of ["displayMode", "availableDisplayModes", "containerDimensions"]) {
+        if (change) {
+          delete ctx[key];
+        } else if (own[key] !== undefined) {
+          ctx[key] = own[key];
+        } else if (key === "displayMode") {
+          ctx[key] = "inline";
+        } else {
+          delete ctx[key];
+        }
+      }
+    };
     window.addEventListener(
       "message",
       (event) => {
@@ -231,11 +313,43 @@ function standBetween(setup: {
           event.stopImmediatePropagation();
           return;
         }
-        const caps = (
-          event.data as { result?: { hostCapabilities?: Record<string, unknown> } } | null
-        )?.result?.hostCapabilities;
+        // A change of the host's context that the Inspector sends (its Maximize, its frame's size)
+        // says what the test's host says instead; one that says nothing else is not passed on.
+        const changed = event.data as {
+          method?: string;
+          params?: Record<string, unknown>;
+        } | null;
+        if (
+          changed?.method === "ui/notifications/host-context-changed" &&
+          changed.params &&
+          event.source !== window
+        ) {
+          const fromScript = (changed.params as { [MARK]?: unknown })[MARK] === true;
+          if (fromScript) {
+            delete (changed.params as { [MARK]?: unknown })[MARK];
+          } else {
+            surface(changed.params, true);
+            if (Object.keys(changed.params).length === 0) {
+              event.stopImmediatePropagation();
+              return;
+            }
+          }
+        }
+        const answered = (
+          event.data as {
+            result?: {
+              hostCapabilities?: Record<string, unknown>;
+              hostContext?: Record<string, unknown>;
+            };
+          } | null
+        )?.result;
+        const caps = answered?.hostCapabilities;
         if (!caps) {
           return;
+        }
+        // What the host says of the surface, over what the Inspector says.
+        if (answered.hostContext) {
+          surface(answered.hostContext);
         }
         for (const [name, value] of Object.entries(setup.declare)) {
           if (!setup.lacks.includes(name)) {
@@ -489,6 +603,18 @@ export class Card {
       (window as never as { __cardHost: { refuses: string[] } }).__cardHost.refuses = list;
     }, requests);
   }
+  /** The `ui/request-display-mode` requests that the host received, as the modes they asked for. */
+  async displayRequests(): Promise<string[]> {
+    return (await this.received())
+      .filter((r) => r.method === "ui/request-display-mode")
+      .map((r) => String((r.params as { mode?: unknown }).mode));
+  }
+  /** From now on the host answers `ui/request-display-mode` this way. */
+  async answerDisplayMode(answer: DisplayAnswer): Promise<void> {
+    await this.page.evaluate((a) => {
+      (window as never as { __cardHost: { answer: string } }).__cardHost.answer = a;
+    }, answer);
+  }
   /** From now on the host never answers these requests (an empty list: it answers them). */
   async neverAnswer(requests: HostRequest[]): Promise<void> {
     await this.page.evaluate((list) => {
@@ -542,7 +668,12 @@ export class CardHost {
         options.lacks ||
         options.refuses ||
         options.neverAnswers ||
-        options.sendsNoInput)
+        options.sendsNoInput ||
+        options.displayMode ||
+        options.availableDisplayModes ||
+        options.containerDimensions ||
+        options.displayAnswer ||
+        options.displayDelayMs)
     ) {
       throw new Error("a plain host keeps its own frame and has no switches");
     }
@@ -563,6 +694,19 @@ export class CardHost {
         refuses: options.refuses ?? [],
         neverAnswers: options.neverAnswers ?? [],
         sendsNoInput: options.sendsNoInput === true,
+        context: {
+          ...(options.displayMode ? { displayMode: options.displayMode } : {}),
+          ...(options.availableDisplayModes
+            ? { availableDisplayModes: options.availableDisplayModes }
+            : {}),
+          ...(options.containerDimensions
+            ? { containerDimensions: options.containerDimensions }
+            : {}),
+        },
+        hosted: options.displayMode !== undefined || options.availableDisplayModes !== undefined,
+        mode: options.displayMode ?? "inline",
+        answer: options.displayAnswer ?? "accepts",
+        delayMs: options.displayDelayMs ?? 0,
       });
     }
     return new Card(await context.newPage(), context, this, options);

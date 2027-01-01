@@ -208,6 +208,20 @@ describe("the declaration the server counts", () => {
     });
     expect(appToolMeta("ui://x/y.html", ["app"]).ui).toMatchObject({ visibility: ["app"] });
   });
+
+  it("adds Antigravity's entrypoints only when it is given some", () => {
+    expect(Object.keys(appToolMeta("ui://x/y.html", ["model", "app"], [])).sort()).toEqual([
+      "ui",
+      "ui/resourceUri",
+    ]);
+    expect(
+      appToolMeta("ui://x/y.html", ["model", "app"], [{ type: "global", title: "T" }]),
+    ).toEqual({
+      ui: { resourceUri: "ui://x/y.html", visibility: ["model", "app"] },
+      "ui/resourceUri": "ui://x/y.html",
+      "com.google.antigravity/ui": { entrypoints: [{ type: "global", title: "T" }] },
+    });
+  });
 });
 
 describe("the four rows of the table (section 5.2), on the servers as they are served", () => {
@@ -284,6 +298,8 @@ describe("the four rows of the table (section 5.2), on the servers as they are s
       const page = await client.readResource({ uri: SESSIONS_PAGE_URI });
       const [content] = json(page.contents);
       expect(content).toMatchObject({ uri: SESSIONS_PAGE_URI, mimeType: MCP_APPS_MIME_TYPE });
+      // The card asks for no frame of the host's (ADR c0zam4ng).
+      expect(content._meta).toEqual({ ui: { prefersBorder: false } });
       expect(content.text).toBe(buildSessionsPage());
       expect((await client.listResources()).resources.map((r) => r.uri)).toEqual([
         "skill://kiro-remote-sessions/SKILL.md",
@@ -312,6 +328,13 @@ describe("the longer list", () => {
     expect(naming.map((t: RpcAnswer) => t.name)).toEqual(["kiro_show_sessions"]);
     expect(show._meta.ui.resourceUri).toBe(SESSIONS_PAGE_URI);
     expect(show._meta["ui/resourceUri"]).toBe(SESSIONS_PAGE_URI);
+    // The side pane and the sidebar view of Antigravity (ADR c0zam4ng); other hosts ignore the key.
+    expect(show._meta["com.google.antigravity/ui"]).toEqual({
+      entrypoints: [
+        { type: "aux_pane", title: "Kiro sessions", hideFloatingComposer: true },
+        { type: "global", title: "Kiro sessions" },
+      ],
+    });
     expect(show.annotations.readOnlyHint).toBe(true);
     expect(show.inputSchema.properties).toEqual({
       sessionId: { type: "string", minLength: 1 },
@@ -374,7 +397,12 @@ describe("the page", () => {
       const { client, close } = await read(wire);
       const page = await client.readResource({ uri: SESSIONS_PAGE_URI });
       expect(json(page.contents)).toEqual([
-        { uri: SESSIONS_PAGE_URI, mimeType: MCP_APPS_MIME_TYPE, text: PAGE },
+        {
+          uri: SESSIONS_PAGE_URI,
+          mimeType: MCP_APPS_MIME_TYPE,
+          text: PAGE,
+          _meta: { ui: { prefersBorder: false } },
+        },
       ]);
       const listed = await client.listResources();
       expect(listed.resources.map((r) => r.uri)).toEqual(["skill://kiro-remote-sessions/SKILL.md"]);
@@ -408,7 +436,14 @@ describe("the page", () => {
     expect(out.result).toMatchObject({
       ttlMs: SKILLS_CACHE_HINT.ttlMs,
       cacheScope: SKILLS_CACHE_HINT.cacheScope,
-      contents: [{ uri: SESSIONS_PAGE_URI, mimeType: MCP_APPS_MIME_TYPE, text: PAGE }],
+      contents: [
+        {
+          uri: SESSIONS_PAGE_URI,
+          mimeType: MCP_APPS_MIME_TYPE,
+          text: PAGE,
+          _meta: { ui: { prefersBorder: false } },
+        },
+      ],
     });
     const skill = await modernCall(handler, principal(), "resources/read", {
       uri: "skill://kiro-remote-sessions/SKILL.md",
