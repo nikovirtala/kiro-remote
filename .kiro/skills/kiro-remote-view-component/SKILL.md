@@ -5,7 +5,7 @@ description: Use when adding or changing any screen, row, timeline entry, contro
 
 # Adding or changing a part of the card
 
-Read [`kiro-remote-design`](../kiro-remote-design/SKILL.md) first for how it must look, and [`docs/design/session-view-design-spec.md`](../../../docs/design/session-view-design-spec.md) for the section of your part. This recipe is how to build it in the code that exists. Files of a planned slice may not exist yet: `ls packages/mcp/src/view/` before you import one.
+Read [`kiro-remote-design`](../kiro-remote-design/SKILL.md) first for how it must look, and [`docs/design/session-view-design-spec.md`](../../../docs/design/session-view-design-spec.md) for the section of your part. This recipe is how to build it in the code that exists. Files of a planned slice (PR 5 and PR 6) may not exist yet: `ls packages/mcp/src/view/` before you import one.
 
 ## 1. Build the DOM with the helpers
 
@@ -15,7 +15,7 @@ Use `packages/mcp/src/view/dom.ts`:
 - `setText(node, text)` and `setClass(node, className)` write only when the value differs, so a read that changes nothing touches nothing. `growText` adds to a log text so a screen reader hears only what is new.
 - `sync(parent, items, key, make, update)` makes a parent's children a keyed list (see step 2).
 
-Icons come from `icons.ts` (`sparkIcon(doc)`, `statusIcon(doc, kind)`, ...). A new icon is one more function there that calls its `svg(doc, ...)` box, which sets `viewBox="0 0 16 16"`, `currentColor`, `aria-hidden="true"` and `focusable="false"`; swap an icon in place only when its kind changed (`dataset.icon`). `createElementNS` outside that file fails `design-rules.test.ts`.
+Icons come from `icons.ts` (`sparkIcon(doc)`, `statusIcon(doc, kind)`, ...). A new icon is one more function there that calls its `svg(doc, ...)` box (`checkIcon`, `chevronIcon` and `branchIcon` are the newest), which sets `viewBox="0 0 16 16"`, `currentColor`, `aria-hidden="true"` and `focusable="false"`; swap an icon in place only when its kind changed (`dataset.icon`). `createElementNS` outside that file fails `design-rules.test.ts`.
 
 Never use `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `DOMParser`, or `setAttribute` of `href`, `src`, `srcdoc`, `style` or `on*` (SV-25, checked by `page.test.ts`). Text from a session is text. A link is opened through the host, never built from session text.
 
@@ -32,6 +32,7 @@ The card re-reads every 3 seconds. A draw must update nodes in place:
 ## 3. Place it where nothing moves
 
 - While the follow-up box is offered the card is `boxed` (`.card.boxed` in `style.css`): the log, title, status, footer and send button have fixed boxes. A new element above `footer.foot` must have a fixed size, or must not change size when a read changes its text.
+- A part whose height depends on the width must not change it between the width the host first gives the frame (wide) and the card's final width, or the whole footer moves once at open. The composer pill keeps its button on its own row for this reason (`layout-shift.test.ts`).
 - Anything that comes and goes (pull requests, delete, notices of a click) stands below `footer.foot`, so nothing above the last button moves.
 - A button whose label changes (Send now, Send after the running turn, Copied) keeps the size of its longest label. Stack every label in one grid cell with only one seen, as `.discuss` does, or reserve the longest label's width, as `#compose-send` does with a hidden `::after` that holds `--send-longest`.
 - Surfaces differ in height (inline, side pane, fullscreen). Do not fix a height that clips in a full-height container; use flex with `min-height: 0`.
