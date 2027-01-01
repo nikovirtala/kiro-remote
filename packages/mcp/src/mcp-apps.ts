@@ -86,6 +86,17 @@ export function clientDeclaresMcpApps(
   return declaresMcpApps(clientCapabilitiesOf(server, ctx));
 }
 
+/** The key under which a tool's `_meta` names the places Antigravity may show its page. A host that does not know it ignores it. */
+export const ANTIGRAVITY_UI_KEY = "com.google.antigravity/ui";
+
+/** A place Antigravity shows a tool's page: its side pane (`aux_pane`) or a full-height sidebar view (`global`). */
+export interface AntigravityEntrypoint {
+  type: "aux_pane" | "global";
+  title: string;
+  /** For `aux_pane`: the host's floating composer is hidden while the pane shows. */
+  hideFloatingComposer?: boolean;
+}
+
 /**
  * The `_meta` of a tool that opens the page at `resourceUri`, with the
  * visibility the model and the page get of it. Both the current and the older
@@ -94,10 +105,14 @@ export function clientDeclaresMcpApps(
 export function appToolMeta(
   resourceUri: string,
   visibility: readonly ("model" | "app")[] = ["model", "app"],
+  entrypoints?: readonly AntigravityEntrypoint[],
 ): Record<string, unknown> {
   return {
     ui: { resourceUri, visibility: [...visibility] },
     [MCP_APPS_RESOURCE_URI_KEY]: resourceUri,
+    ...(entrypoints && entrypoints.length > 0
+      ? { [ANTIGRAVITY_UI_KEY]: { entrypoints: entrypoints.map((e) => ({ ...e })) } }
+      : {}),
   };
 }
 
@@ -117,6 +132,12 @@ export interface McpAppsPageOptions {
   html: string | (() => string);
   /** How long a client may reuse a read, and who may share it. */
   cacheHint?: { ttlMs: number; cacheScope: "public" | "private" };
+  /**
+   * `_meta.ui.prefersBorder` of the page's content item: whether the page asks the host for a
+   * visible border and background (`true`), for none (`false`), or leaves it to the host (omitted).
+   * It is on the resource only: `McpUiHostContext` of ext-apps 2.2.0 has no such field.
+   */
+  prefersBorder?: boolean;
 }
 
 /**
@@ -136,14 +157,19 @@ export class McpAppsPage implements McpExtension {
   }
 
   attach(mcp: McpServer): void {
-    const { uri, html, cacheHint } = this.#options;
+    const { uri, html, cacheHint, prefersBorder } = this.#options;
     mcp.registerResource(
       "mcp-apps-page",
       uri,
       { mimeType: MCP_APPS_MIME_TYPE, ...(cacheHint ? { cacheHint } : {}) },
       async () => ({
         contents: [
-          { uri, mimeType: MCP_APPS_MIME_TYPE, text: typeof html === "function" ? html() : html },
+          {
+            uri,
+            mimeType: MCP_APPS_MIME_TYPE,
+            text: typeof html === "function" ? html() : html,
+            ...(prefersBorder === undefined ? {} : { _meta: { ui: { prefersBorder } } }),
+          },
         ],
       }),
     );
