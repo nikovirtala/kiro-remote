@@ -15,7 +15,9 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 
 **Landed:** PR 4. The detail view is a thread: header with a chevron Back and one status glyph and word (`#status-icon` before `#status`), a right-aligned user bubble, the GitHub wake pill, plain Kiro prose, indented traces with SVG glyphs, the "Kiro is working" dot-wave at the end of a running turn, a pill Discuss in chat, and the pill composer (`.compose-pill`). `icons.ts` has `check`, `chevron` and `branch`.
 
-**Planned, not built.** PR 5 (chips, disclosures, micro-motion) and PR 6 (fullscreen, Antigravity) are planned. Do not assume a file or a test from a planned slice is there: `ls` it. When your PR lands a slice, mark it in spec section 11 and delete the "planned" notes here.
+**Landed:** PR 5. Pull requests are wrapping chips (mono ref, state glyph from `branch`, `check` or `cross`, no middle dot, a fixed state slot), the two disclosures below the footer match (custom chevron, no triangle, no animation), primary buttons and pills press with `scale(0.97)`, and a copy or an accepted send flashes a check (`.confirm-glyph`) in the same box.
+
+**Planned, not built.** PR 6 (fullscreen, Antigravity) is planned. Do not assume a file or a test from a planned slice is there: `ls` it. When your PR lands a slice, mark it in spec section 11 and delete the "planned" notes here.
 
 ## Tokens & Color Rules
 
@@ -48,14 +50,14 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 ## Anatomy & Multi-Surface Rules
 
 - List: inbox rows with a 32px status orb (Running spark with pulse, Waiting for permission amber shield, Failed cross, Starting spinner, Idle dot) plus the status word. Waiting and Failed are visibly more urgent than Idle. Empty state is inviting and honest, with a small spark.
-- Detail: header (back, one status, fullscreen toggle where allowed), thread (right-aligned user bubble, GitHub wake pill, Kiro prose, indented compact traces, "Kiro is working" dot-wave), Discuss in chat pill, pill composer, footer, then PR chips and expanding disclosures below the footer. (The header, thread and composer landed in PR 4; the chips and disclosures are planned, PR 5.)
+- Detail: header (back, one status, fullscreen toggle where allowed), thread (right-aligned user bubble, GitHub wake pill, Kiro prose, indented compact traces, "Kiro is working" dot-wave), Discuss in chat pill, pill composer, footer, then PR chips and expanding disclosures below the footer. (All of it has landed, PR 4 and PR 5.)
 - Surfaces (planned, PR 6): inline 390px and 680px, Antigravity `aux_pane` (about 420 to 520px, full height, `hideFloatingComposer: true`), fullscreen and `global` (above 900px). No fixed heights that clip in a full-height container. Fullscreen only through `app.requestDisplayMode()` when `hostContext.availableDisplayModes` includes it. A change of a tool or resource metadata contract needs an ADR first (see the `adr` skill).
 
 ## Motion & Frequency Gates
 
 - No animation on high-frequency actions: back, Refresh, Load more, row press, disclosure open or close, Unlink. No animation on the Delete confirm.
 - Only `transform` and `opacity` move. Never layout properties.
-- Values (spec section 8): live pulse 1600ms `ease-in-out` infinite; dot-wave 1200ms, dots 150ms apart; tactile press `scale(0.97)`, 90ms in and 120ms out; one-shot confirmations 180ms.
+- Motion that PR 5 added lives only in `@media (prefers-reduced-motion: no-preference)` blocks (the one `reduce` block cannot outrank a class selector). Values (spec section 8): live pulse 1600ms `ease-in-out` infinite; dot-wave 1200ms, dots 150ms apart; tactile press `scale(0.97)`, 90ms in and 120ms out; one-shot confirmations 180ms.
 - Loops (live pulse, dot-wave) run only while visible and only while the running-turn badge of `fresh.ts` is `live`. In `still` (reads on time, but quiet for 2 minutes or more, or a catch-up turn of 13.5 minutes or more) they stay still and the running text stays. In `stale` (reads late or failed) they stay still and the wording is "may be out of date".
 - `:hover` only inside `@media (hover: hover) and (pointer: fine)`.
 - Exactly one `@media (prefers-reduced-motion: reduce)` block, and it disables all motion.

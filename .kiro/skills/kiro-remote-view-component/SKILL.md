@@ -5,7 +5,7 @@ description: Use when adding or changing any screen, row, timeline entry, contro
 
 # Adding or changing a part of the card
 
-Read [`kiro-remote-design`](../kiro-remote-design/SKILL.md) first for how it must look, and [`docs/design/session-view-design-spec.md`](../../../docs/design/session-view-design-spec.md) for the section of your part. This recipe is how to build it in the code that exists. Files of a planned slice (PR 5 and PR 6) may not exist yet: `ls packages/mcp/src/view/` before you import one.
+Read [`kiro-remote-design`](../kiro-remote-design/SKILL.md) first for how it must look, and [`docs/design/session-view-design-spec.md`](../../../docs/design/session-view-design-spec.md) for the section of your part. This recipe is how to build it in the code that exists. Files of a planned slice (PR 6) may not exist yet: `ls packages/mcp/src/view/` before you import one.
 
 ## 1. Build the DOM with the helpers
 
@@ -43,7 +43,8 @@ The card re-reads every 3 seconds. A draw must update nodes in place:
 - Add a state of that test that shows the button. The test cannot see a button that an existing place draws in a new case other than an offer, so add the state yourself. It fails for a row that no state shows.
 - A write happens at most once per press. Use the card's idempotency key and the existing hold logic; do not write a second path around them ([the test](../../../docs/testing.md#the-session-view-turned-on)).
 - A destructive confirm respects `DELETE_STILL_MS = 700` (`main.ts`): it ignores presses until it has been still that long. Do not shorten it, do not animate it.
-- Disclosures (`details` and `summary`) open and close with no animation.
+- Disclosures (`details` and `summary`) open and close with no animation. The two below the footer share one look (`.pr-panel`, `.pr-summary`, and a `.disclosure-chevron` that `disclosureChevron(doc)` of `render-pulls.ts` appends once, after the line's text is set, so that `textContent` stays the words).
+- A check that confirms a copy or a send is `flashConfirm(button, inline)` of `render.ts`, cleared by `clearConfirm`. It adds no words and no size: test the box before and during.
 
 ## 5. Accessibility and touch
 

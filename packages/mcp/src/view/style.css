@@ -1266,6 +1266,10 @@ a:focus-visible {
   .pr-summary:hover {
     background: var(--wl-hover);
   }
+  /* The quiet line takes the strong ink on the hover fill: its soft ink is 4.33:1 there by day. */
+  .del-summary:hover {
+    color: var(--wl-ink-strong);
+  }
   /* Rows hover to the surface step, the one that every text color of the row is audited on. */
   .srow:hover {
     background: var(--wl-surface);

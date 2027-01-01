@@ -284,7 +284,9 @@ describe.skipIf(reason !== undefined)("the card in a plain host, against the rea
       w.session(id, { title: "A long session", status: "idle", repos: ["me/tool"] });
       // A pull request links to one session at most: each display has numbers of its own.
       const first = display === "inline" ? 1 : 101;
-      for (let n = first; n < first + 30; n++) {
+      // Chips wrap in a row, and a full-screen frame takes many in a line: enough of them that the list is
+      // taller than any frame, so that what comes of a press stands below its edge.
+      for (let n = first; n < first + 80; n++) {
         await w.repo.createLink({
           repo: "me/tool",
           number: n,
