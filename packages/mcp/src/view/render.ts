@@ -741,11 +741,49 @@ export function renderClock(refs: Refs, s: ViewState, now: number): void {
   refs.earlier.hidden = !earlier;
 }
 
+/** How long a check stands in a button after a copy or a queued send. */
+export const CONFIRM_MS = 1_200;
+
+/** Take a button's check away at once, and stop its timer. Safe where there is none. */
+export function clearConfirm(button: HTMLElement): void {
+  globalThis.clearTimeout(Number(button.dataset.confirmTimer));
+  delete button.dataset.confirmTimer;
+  button.classList.remove("confirming");
+  for (const glyph of Array.from(button.querySelectorAll(".confirm-glyph"))) {
+    glyph.remove();
+  }
+}
+
+/**
+ * Show a check in a button's own box for {@link CONFIRM_MS}: in the cell of its grid over the
+ * hidden label (`inline` false, Send), or after the word in its label (`inline` true, Copy). It
+ * restarts cleanly when it is already there, takes no room (the label's box is unchanged) and
+ * says nothing to a screen reader: the button's words and the announcer do.
+ */
+export function flashConfirm(button: HTMLElement, inline: boolean): void {
+  clearConfirm(button);
+  const doc = button.ownerDocument;
+  const glyph = el(doc, "span", "confirm-glyph");
+  glyph.setAttribute("aria-hidden", "true");
+  glyph.append(checkIcon(doc));
+  const label = button.querySelector<HTMLElement>(".send-label");
+  if (inline && label) {
+    label.append(glyph);
+  } else {
+    button.append(glyph);
+    button.classList.add("confirming");
+  }
+  button.dataset.confirmTimer = String(
+    globalThis.setTimeout(() => clearConfirm(button), CONFIRM_MS),
+  );
+}
+
 /**
  * Empty what a session left on the screen, before another one is drawn. The page draws
  * into the same elements for every session, and keeps what it drew for the one before.
  */
 export function clearSession(refs: Refs): void {
+  clearConfirm(refs.composeSend);
   refs.composeText.value = "";
   growBox(refs.composeText);
   refs.discarded = false;

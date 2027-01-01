@@ -17,9 +17,11 @@ import { DISCUSS_WORDS, Discuss } from "./discuss.ts";
 import { rowTitle } from "./list.ts";
 import { NoteSender } from "./note.ts";
 import {
+  clearConfirm,
   clearSession,
   enterSends,
   fitTitle,
+  flashConfirm,
   focusHere,
   growBox,
   mount,
@@ -112,7 +114,12 @@ async function copyText(
   const said = (words: string, now: string) => {
     refs.announce.textContent = "";
     refs.announce.textContent = words;
+    clearConfirm(button);
     shown.textContent = now;
+    // A check beside "Copied" where the button has a label of its own to keep its box; not for "Selected".
+    if (now === "Copied" && shown !== button) {
+      flashConfirm(button, true);
+    }
     globalThis.clearTimeout(Number(button.dataset.timer));
     button.dataset.timer = String(
       globalThis.setTimeout(() => {
@@ -185,7 +192,13 @@ async function main(): Promise<void> {
       outcomeOf(await app.callServerTool({ name, arguments: callArgs }, { timeout })),
     // Where an accepted action is known: the note for the model is sent from here, for every kind
     // of action, and its words are in `actions/words.ts`.
-    onAccepted: (click, state) => notes.accepted(click, state),
+    onAccepted: (click, state) => {
+      notes.accepted(click, state);
+      // A queued or sent follow-up: a check in Send's own box for a moment.
+      if (click.action === "send") {
+        flashConfirm(refs.composeSend, false);
+      }
+    },
     onChanged: (state) => notes.changed(state),
     onList: (state) => renderList(refs, state, clock.now()),
     onSession: (state) => {
@@ -273,6 +286,7 @@ async function main(): Promise<void> {
     }
     // The person has sent something: show it, even if they had scrolled up.
     refs.stick = true;
+    clearConfirm(refs.composeSend);
     if (follower.send(refs.composeText.value)) {
       refs.discarded = false;
       refs.composeText.value = "";
@@ -282,6 +296,7 @@ async function main(): Promise<void> {
   };
   refs.composeSend.addEventListener("click", sendNow);
   refs.composeText.addEventListener("input", () => {
+    clearConfirm(refs.composeSend);
     growBox(refs.composeText);
     const state = views.sessionState;
     if (state) {

@@ -1059,9 +1059,9 @@ describe.skipIf(reason !== undefined)("the pull requests in the plain host", () 
       ),
     );
     expect(lines).toEqual([
-      "Linked me/tool#1 \u00b7 open | Unlink",
-      "Linked me/tool#2 \u00b7 merged | Unlink",
-      "Linked me/tool#3 \u00b7 closed | Unlink",
+      "Linked me/tool#1 open | Unlink",
+      "Linked me/tool#2 merged | Unlink",
+      "Linked me/tool#3 closed | Unlink",
       "Linked me/tool#4 | Unlink",
       "Waiting for me/other#5 | Stop waiting",
     ]);
@@ -1291,6 +1291,141 @@ describe.skipIf(reason !== undefined)("the pull requests in the plain host", () 
     await context.close();
   }, 40_000);
 
+  it("draws wrapping chips with a glyph per state and no middle dot, and the chip keeps its box when the state changes", async () => {
+    session("chips", {
+      links: [
+        { repo: "me/tool", number: 1, prState: "open" },
+        { repo: "me/tool", number: 2, prState: "merged" },
+        { repo: "me/tool", number: 3, prState: "closed" },
+        { repo: "me/tool", number: 4, prState: "unknown" },
+      ],
+      waits: [{ repo: "me/other", number: 5 }],
+    });
+    const { context, view } = await card("chips");
+    await pw(items(view)).toHaveCount(5);
+    const look = await view.locator("#pulls").evaluate((ul) => {
+      const list = getComputedStyle(ul);
+      const chips = Array.from(ul.querySelectorAll<HTMLElement>(".pull")).map((li) => {
+        const c = getComputedStyle(li);
+        return {
+          border: c.borderTopWidth,
+          radius: c.borderTopLeftRadius,
+          icon: li.querySelector<HTMLElement>(".state-icon")?.dataset.icon ?? null,
+          svgs: li.querySelectorAll(".state-icon svg").length,
+          mono: getComputedStyle(li.querySelector(".ref") as HTMLElement).fontFamily,
+        };
+      });
+      return { display: list.display, wrap: list.flexWrap, chips, text: ul.textContent ?? "" };
+    });
+    expect(look.display).toBe("flex");
+    expect(look.wrap).toBe("wrap");
+    expect(look.text).not.toContain("\u00b7");
+    expect(look.chips.map((c) => c.icon)).toEqual(["branch", "check", "cross", null, null]);
+    expect(look.chips.map((c) => c.svgs)).toEqual([1, 1, 1, 0, 0]);
+    for (const c of look.chips) {
+      expect(c.border).toBe("1px");
+      expect(c.radius).toBe("12px");
+      expect(c.mono).toMatch(/mono/i);
+    }
+    // One chip goes through every state: its box does not change.
+    const box = () =>
+      items(view)
+        .nth(3)
+        .evaluate((li) => {
+          const r = li.getBoundingClientRect();
+          return [Math.round(r.width), Math.round(r.height)];
+        });
+    const first = await box();
+    for (const state of ["open", "merged", "closed", "unknown"]) {
+      (server.world.get("chips").links.find((l) => l.number === 4) as { prState: string }).prState =
+        state;
+      await view.locator("#refresh").click();
+      if (state !== "unknown") {
+        await pw(items(view).nth(3)).toContainText(state, { timeout: 10_000 });
+      }
+      await sleep(400);
+      expect(await box()).toEqual(first);
+    }
+    await context.close();
+  }, 60_000);
+
+  it("turns both disclosures with a chevron at once: no browser triangle, no transition, no animation", async () => {
+    session("chevrons");
+    const { context, view } = await card("chevrons");
+    await pw(view.locator("#del-panel")).toBeVisible({ timeout: 15_000 });
+    const read = (id: string) =>
+      view.locator(`#${id}`).evaluate((summary) => {
+        const c = getComputedStyle(summary);
+        const chevron = summary.querySelector(".disclosure-chevron") as HTMLElement;
+        const t = getComputedStyle(chevron);
+        return {
+          marker: c.listStyleType,
+          display: c.display,
+          height: summary.getBoundingClientRect().height,
+          hidden: chevron.getAttribute("aria-hidden"),
+          text: summary.textContent,
+          transform: t.transform,
+          duration: t.transitionDuration,
+          animation: t.animationName,
+          ring: chevron.querySelector("svg")?.getAttribute("aria-hidden"),
+        };
+      });
+    const pr = await read("pr-summary");
+    const del = await read("del-summary");
+    for (const one of [pr, del]) {
+      expect(one.marker).toBe("none");
+      expect(one.display).toBe("flex");
+      expect(one.hidden).toBe("true");
+      expect(one.ring).toBe("true");
+      expect(one.duration).toBe("0s");
+      expect(one.animation).toBe("none");
+      expect(one.height).toBeLessThan(48);
+    }
+    expect(pr.text).toBe("Link or wait for a pull request");
+    expect(del.text).toBe("Delete this session");
+    await view.locator("#pr-summary").click();
+    await pw(field(view)).toBeVisible();
+    const open = await read("pr-summary");
+    expect(open.transform).not.toBe(pr.transform);
+    expect(open.text).toBe(pr.text);
+    await context.close();
+  }, 40_000);
+
+  it("presses primary buttons and pills with a transform only, and reduced motion takes every transition and the check's animation away", async () => {
+    session("motion");
+    const look = async (reduced: boolean) => {
+      const { context, view } = await card("motion", { reduced });
+      const got = await view.locator("body").evaluate(() => {
+        const of = (sel: string) => {
+          const n = document.querySelector(sel) as HTMLElement;
+          const c = getComputedStyle(n);
+          return { property: c.transitionProperty, duration: c.transitionDuration };
+        };
+        const glyph = document.createElement("span");
+        glyph.className = "confirm-glyph";
+        document.body.append(glyph);
+        const animation = getComputedStyle(glyph).animationName;
+        glyph.remove();
+        return {
+          link: of("#pr-link"),
+          refresh: of("#refresh"),
+          unlink: of("#pr-summary"),
+          animation,
+        };
+      });
+      await context.close();
+      return got;
+    };
+    const on = await look(false);
+    expect(on.link).toEqual({ property: "transform", duration: "0.12s" });
+    expect(on.refresh.duration).toBe("0s");
+    expect(on.unlink.duration).toBe("0s");
+    expect(on.animation).toBe("confirm-in");
+    const off = await look(true);
+    expect(off.link.duration).toBe("0s");
+    expect(off.animation).toBe("none");
+  }, 60_000);
+
   it("shows a record's words as text: a repository that is not one has no address, and no markup is made", async () => {
     session("words", {
       links: [
@@ -1303,7 +1438,7 @@ describe.skipIf(reason !== undefined)("the pull requests in the plain host", () 
     await pw(items(view).first().locator("a")).toHaveCount(0);
     await pw(items(view).nth(1).locator("a")).toHaveCount(0);
     await pw(items(view).nth(1)).toContainText(
-      "<img src=x onerror=alert(1)>/<b>x</b>#8 \u00b7 <i>open</i>",
+      "<img src=x onerror=alert(1)>/<b>x</b>#8 <i>open</i>",
     );
     expect(await view.locator("#prs img, #prs b, #prs i").count()).toBe(0);
     await pw(items(view).nth(1).locator("button")).toBeHidden();

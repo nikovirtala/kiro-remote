@@ -39,6 +39,7 @@ import {
 } from "./actions/index.ts";
 import { el, focusedIn, keepFocus, setClass, setText, sync } from "./dom.ts";
 import { pullName, pullUrl } from "./format.ts";
+import { branchIcon, checkIcon, chevronIcon, crossIcon } from "./icons.ts";
 import type { ViewState } from "./state.ts";
 import type { PullRef } from "./wire.ts";
 
@@ -105,6 +106,7 @@ export function mountPulls(doc: Document): PullRefs {
     sent: null,
     said: null,
   };
+  refs.summary.append(disclosureChevron(doc));
   setText(refs.linkMeans, LINK_MEANS);
   setText(refs.waitMeans, WAIT_MEANS);
   // The part can take the focus when nothing in it can: see `keepFocus`.
@@ -130,6 +132,17 @@ export function clearPulls(refs: PullRefs): void {
   refs.panel.open = false;
 }
 
+/**
+ * The trailing chevron of a disclosure's line: it points right when the part is closed and down when
+ * it is open, turned at once by CSS (no animation), and says nothing to a screen reader.
+ */
+export function disclosureChevron(doc: Document): HTMLElement {
+  const chevron = el(doc, "span", "disclosure-chevron");
+  chevron.setAttribute("aria-hidden", "true");
+  chevron.append(chevronIcon(doc));
+  return chevron;
+}
+
 /** The comparison key of a record's pull request: `owner/repo#n` in lower case. */
 function keyOfRef(ref: Pick<PullRef, "repo" | "number">): string {
   return pullName(ref).toLowerCase();
@@ -148,10 +161,34 @@ const TONE = {
   bad: "tone-bad",
 } as const;
 
-/** A link's state as the record has it. "unknown", which a link that was just made has, says nothing. */
-function stateWords(ref: PullRef): string {
-  // A no-break space: a leading space is dropped at the start of the state's own box.
-  return ref.prState && ref.prState !== "unknown" ? `\u00a0\u00b7 ${ref.prState}` : "";
+/** The glyph of a link's state: none for "unknown" and for words the page does not know. */
+export type StateGlyph = "branch" | "check" | "cross";
+
+/** What a link's state shows: its word, as the record has it, and its glyph. "unknown", which a link that was just made has, says nothing. */
+export function stateView(ref: Pick<PullRef, "prState">): {
+  word: string;
+  glyph: StateGlyph | null;
+} {
+  const word = ref.prState && ref.prState !== "unknown" ? ref.prState : "";
+  const glyph =
+    word === "open" ? "branch" : word === "merged" ? "check" : word === "closed" ? "cross" : null;
+  return { word, glyph };
+}
+
+function glyphNode(doc: Document, glyph: StateGlyph): SVGSVGElement {
+  return glyph === "branch" ? branchIcon(doc) : glyph === "check" ? checkIcon(doc) : crossIcon(doc);
+}
+
+/** Draw a link's state in its slot: the glyph is swapped in place only when it changed, the word is text. */
+function drawState(doc: Document, slot: HTMLElement, ref: PullRef): void {
+  const [icon, word] = Array.from(slot.children) as [HTMLElement, HTMLElement];
+  const view = stateView(ref);
+  const want = view.glyph ?? "";
+  if ((icon.dataset.icon ?? "") !== want) {
+    icon.dataset.icon = want;
+    icon.replaceChildren(...(view.glyph ? [glyphNode(doc, view.glyph)] : []));
+  }
+  setText(word, view.word);
 }
 
 interface Row {
@@ -208,12 +245,11 @@ function drawRows(
       // A row that leaves the record takes the focus from its button, where Enter does nothing.
       li.tabIndex = -1;
       const line = el(doc, "span", "pull-line");
-      line.append(
-        el(doc, "span", "rel"),
-        doc.createTextNode(" "),
-        el(doc, "span", "ref"),
-        el(doc, "span", "state"),
-      );
+      const state = el(doc, "span", "state");
+      const stateIcon = el(doc, "span", "state-icon");
+      stateIcon.setAttribute("aria-hidden", "true");
+      state.append(stateIcon, doc.createTextNode(" "), el(doc, "span", "state-word"));
+      line.append(el(doc, "span", "rel"), doc.createTextNode(" "), el(doc, "span", "ref"), state);
       const slot = el(doc, "span", "pull-slot");
       const act = el(doc, "button", "btn pull-act");
       act.type = "button";
@@ -239,8 +275,10 @@ function drawRows(
       setClass(li, row.listed ? "pull" : "pull gone");
       setText(line.children[0] as HTMLElement, row.kind === "link" ? "Linked" : "Waiting for");
       drawName(doc, line.children[1] as HTMLElement, row.ref, on);
-      if (row.listed) {
-        setText(line.children[2] as HTMLElement, row.kind === "link" ? stateWords(row.ref) : "");
+      const state = line.children[2] as HTMLElement;
+      state.hidden = row.kind !== "link";
+      if (row.listed && row.kind === "link") {
+        drawState(doc, state, row.ref);
       }
       setText(gone.children[0] as HTMLElement, pullName(row.ref));
       setText(
