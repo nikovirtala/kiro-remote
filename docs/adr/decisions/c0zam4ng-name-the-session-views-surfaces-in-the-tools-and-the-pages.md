@@ -9,7 +9,7 @@ The session view (ADR-0004) opens inline in the conversation. Antigravity lists 
 Options considered:
 1. Add the entrypoints to the tool only (chosen together with the resource hint).
 2. Add a second tool for the side pane. It lists one more tool for every MCP Apps client and repeats the page.
-3. Leave `prefersBorder` out and let each host decide. Hosts differ, and a default grey frame round the card's own paper is seen in some.
+3. Leave `prefersBorder` out and let each host decide. The default of a host is not known and differs between hosts (the specification says so), so the card's own paper may get a frame of another colour.
 
 ## Scope
 `tools/list` metadata of `kiro_show_sessions` and the `resources/read` answer for the sessions page, in `packages/mcp/src/mcp-apps.ts`, `tools.ts` and `server.ts`.
