@@ -1315,6 +1315,14 @@ a:focus-visible {
 html:not(.full-height) body {
   box-shadow: inset 0 0 0 1px var(--wl-border);
 }
+/* .btn.fullscreen and not .fullscreen: the card has the class .fullscreen while it is shown full screen. */
+.btn.fullscreen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  padding: 4px;
+}
 /* Full screen and back: the last part of the header's first row, beside the back button or the title. */
 .card.has-fs .head {
   display: grid;
@@ -1328,14 +1336,6 @@ html:not(.full-height) body {
 .card.has-fs .head > .btn.fullscreen {
   grid-column: 2;
   grid-row: 1;
-}
-/* .btn.fullscreen and not .fullscreen: the card has the class .fullscreen while it is shown full screen. */
-.btn.fullscreen {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 32px;
-  padding: 4px;
 }
 @media (pointer: coarse) {
   .btn.fullscreen {
