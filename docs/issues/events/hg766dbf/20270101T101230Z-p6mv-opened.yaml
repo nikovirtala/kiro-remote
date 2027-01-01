@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB8BS62P5T65TEE18YXBP6MV
+subject: hg766dbf
+type: opened
+at: 2027-01-01T10:12:30Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: The card host fails to start the Inspector when its port is taken
+  template: task
+  template_version: 1
