@@ -965,6 +965,7 @@ a:focus-visible {
 }
 .fu-text {
   max-height: 10rem;
+  color: var(--wl-ink-strong);
   margin: 4px 0;
   overflow: auto;
   font: inherit;

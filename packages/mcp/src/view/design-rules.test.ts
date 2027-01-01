@@ -370,6 +370,19 @@ describe("each rule fails on a snippet that breaks it", () => {
       3,
       "outline: none",
     );
+    // A pill rule inside an at-rule does not unlock it, and neither does a box rule inside one.
+    failsAt(
+      checkFocusRing(`@media (min-width: 1px) {\n  ${pill}\n}\n${inner}`),
+      5,
+      "outline: none",
+    );
+    failsAt(
+      checkFocusRing(
+        `${pill}\n@media (min-width: 1px) {\n  .compose-text:focus-visible {\n    outline: none;\n  }\n}`,
+      ),
+      4,
+      "outline: none",
+    );
     // Any other element, and :focus-within, are not on the list.
     failsAt(
       checkFocusRing(`${pill}\n.other:focus-visible {\n  outline: none;\n}`),

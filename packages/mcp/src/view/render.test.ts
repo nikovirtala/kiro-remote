@@ -15,6 +15,7 @@ import {
   noticeFor,
   noticeTone,
   setLive,
+  showsAsked,
   statusGlyph,
   stepLabel,
   WORKING,
@@ -410,5 +411,22 @@ describe("Kiro is working, at the end of a running turn", () => {
     setLive(b.node, false, "live");
     expect(b.state.hidden).toBe(true);
     expect(b.text.textContent).toBe("");
+  });
+});
+
+describe("the words of a prompt in the thread", () => {
+  const follow = {} as never;
+
+  it("shows them when there is something to say, for a person's turn and GitHub's", () => {
+    expect(showsAsked("Fix the parser", null)).toBe(true);
+  });
+
+  it("hides an empty or blank prompt, so that no empty bubble or gap is left", () => {
+    expect(showsAsked("", null)).toBe(false);
+    expect(showsAsked("  \n\t ", null)).toBe(false);
+  });
+
+  it("hides them while a follow-up that is kept shows its whole text below", () => {
+    expect(showsAsked("Fix the parser", follow)).toBe(false);
   });
 });

@@ -1,0 +1,17 @@
+envelope: ledger/v1
+kind: issue
+schema: issue/v1
+id: 01MB8B4AMJKM0A9JSJBFSRVZ82
+subject: y8t1qcny
+type: opened
+at: 2027-01-01T10:01:06Z
+actor:
+  kind: agent
+  name: kiro
+  email: null
+  agent: kiro
+  on_behalf_of: 244629292+kiro-agent@users.noreply.github.com
+data:
+  title: Unit tests time out under the parallel pnpm -r test load in CI
+  template: task
+  template_version: 1

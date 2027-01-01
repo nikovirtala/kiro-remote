@@ -373,6 +373,14 @@ interface Moment {
 export const WORKING = "Kiro is working";
 export const WORKING_NOT_LIVE = "Running, may be out of date";
 
+/**
+ * Whether the words of a prompt are drawn: not when a follow-up that is kept shows its whole text
+ * below, and not when there is nothing to say, which would leave an empty bubble or gap.
+ */
+export function showsAsked(askedText: string, follow: Follow | null): boolean {
+  return follow === null && askedText.trim() !== "";
+}
+
 function drawEntry(doc: Document, section: HTMLElement, entry: Entry, at: Moment): void {
   // The head: who began it and what was asked. GitHub's turns are marked.
   let head = section.querySelector<HTMLElement>(":scope > .turn-head");
@@ -412,8 +420,9 @@ function drawEntry(doc: Document, section: HTMLElement, entry: Entry, at: Moment
   setClass(head, github ? "turn-head by-github" : "turn-head by-person");
   // A follow-up that is kept shows its whole text below, so the start of it is not said twice.
   const asked = head.children[1] as HTMLElement;
-  setText(asked, askedWords(entry.asked));
-  asked.hidden = entry.follow !== null;
+  const askedText = askedWords(entry.asked);
+  setText(asked, askedText);
+  asked.hidden = !showsAsked(askedText, entry.follow);
   const live = section.querySelector<HTMLElement>(":scope > .live") as HTMLElement;
   setLive(live, running, at.badge);
   setClass(section, `turn turn-${ending.tone}${entry.source === "queue" ? " queued" : ""}`);
