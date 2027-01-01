@@ -747,6 +747,13 @@ server from before the field has none, and the card says only that the session w
 The page is read at `ui://kiro-remote/sessions.html` with `resources/read` and is **not** in
 `resources/list`. Only `kiro_show_sessions` names it. The same address always serves the current page.
 
+Besides `ui.resourceUri` (and the older `ui/resourceUri`), the `_meta` of `kiro_show_sessions` has
+`com.google.antigravity/ui` with two entry points, `{ type: "aux_pane", title: "Kiro sessions",
+hideFloatingComposer: true }` and `{ type: "global", title: "Kiro sessions" }`, so that Antigravity
+can open the card in its side pane and as a sidebar view; hosts that do not know the key ignore it.
+The page's content item in `resources/read` has `_meta: { ui: { prefersBorder: false } }`: the card
+asks for no host border, and draws its own hairline inline. Both are proposed in ADR `c0zam4ng`.
+
 Who is listed what depends on whether the server can see the client's declaration:
 
 | Client                        | Transport | Tools |

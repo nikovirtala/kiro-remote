@@ -908,7 +908,7 @@ mise exec -- pnpm --filter @nikovirtala/kiro-remote-mcp test session-page
 `KIRO_REMOTE_SCREENSHOTS=<folder>` also writes the screenshots (five states of a session and three
 of the list: full, empty and with more to load; wide and phone, light and dark) into the folder.
 
-The look of the card has three more browser files. `layout-shift.test.ts` follows a running session
+The look of the card has four more browser files. `layout-shift.test.ts` follows a running session
 for 30 seconds of the page's fake clock, with a step or a line of text every 3 seconds, and fails when
 the card's cumulative layout shift is 0.05 or more (at 390 and 680 pixels, light and dark).
 `theme.test.ts` checks that the card shows Wisteria Day or Night as the host's theme says
@@ -917,7 +917,21 @@ fonts and no colors. `contact-sheet.test.ts` runs only with `KIRO_REMOTE_SCREENS
 writes seven states (the list, a running session, an ended turn, a failed session, the empty list, and the pull request and delete disclosures open), light and dark, at 390 and 680
 pixels, into `<folder>/contact-sheet/`, with an `index.html` and one labelled `contact-sheet.png`. Its
 clock is fixed and its motion reduced, so two runs write the same files
-(`docs/design/session-view-design-spec.md`, section 9).
+(`docs/design/session-view-design-spec.md`, section 9). `multi-surface.test.ts` opens the card on
+the surfaces of spec section 7.3: inline at 390 and 680 pixels (the log at 24rem, no toggle where the
+host lists inline only), the Antigravity side pane (460 by 800, a fixed `containerDimensions`: the log
+fills the height with the footer at the bottom, CLS under 0.05 while a running session is followed),
+the sidebar view (1024 by 768, one centered column, no Discuss in chat and no note without the
+capabilities) and full screen (the toggle asks the host once for a double click, the card goes full
+height and back, a refusal or an error leaves it inline and silent, the 200 ms expand runs once and
+not with reduced motion, and never when the host opens the card full screen by itself); and in the
+plain host, where the Inspector's own answer to `ui/request-display-mode` takes the card there and
+back. The card host's script says what a test's host says of the surface (`displayMode`,
+`availableDisplayModes`, `containerDimensions`, and how it answers `ui/request-display-mode`), over
+what the Inspector says; where a test says nothing it is an inline frame that follows the card, as
+the card was tested before, since the Inspector's Maximize says "fullscreen" and its column a fixed
+height. With `KIRO_REMOTE_SCREENSHOTS=<folder>` it writes the side pane and full screen (session and
+list) and the inline toggle at 390 and 680, light and dark, into `<folder>/multi-surface/`.
 
 ```bash
 KIRO_REMOTE_SCREENSHOTS=/tmp/shots mise exec -- pnpm --filter @nikovirtala/kiro-remote-mcp test contact-sheet

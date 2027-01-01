@@ -5,7 +5,7 @@ description: Use when adding or changing any screen, row, timeline entry, contro
 
 # Adding or changing a part of the card
 
-Read [`kiro-remote-design`](../kiro-remote-design/SKILL.md) first for how it must look, and [`docs/design/session-view-design-spec.md`](../../../docs/design/session-view-design-spec.md) for the section of your part. This recipe is how to build it in the code that exists. Files of a planned slice (PR 6) may not exist yet: `ls packages/mcp/src/view/` before you import one.
+Read [`kiro-remote-design`](../kiro-remote-design/SKILL.md) first for how it must look, and [`docs/design/session-view-design-spec.md`](../../../docs/design/session-view-design-spec.md) for the section of your part. This recipe is how to build it in the code that exists. All six slices of the redesign have landed; `ls packages/mcp/src/view/` before you import a module all the same.
 
 ## 1. Build the DOM with the helpers
 
@@ -35,7 +35,7 @@ The card re-reads every 3 seconds. A draw must update nodes in place:
 - A part whose height depends on the width must not change it between the width the host first gives the frame (wide) and the card's final width, or the whole footer moves once at open. The composer pill keeps its button on its own row for this reason (`layout-shift.test.ts`).
 - Anything that comes and goes (pull requests, delete, notices of a click) stands below `footer.foot`, so nothing above the last button moves.
 - A button whose label changes (Send now, Send after the running turn, Copied) keeps the size of its longest label. Stack every label in one grid cell with only one seen, as `.discuss` does, or reserve the longest label's width, as `#compose-send` does with a hidden `::after` that holds `--send-longest`.
-- Surfaces differ in height (inline, side pane, fullscreen). Do not fix a height that clips in a full-height container; use flex with `min-height: 0`.
+- Surfaces differ in height (inline, side pane, fullscreen). Do not fix a height that clips in a full-height container. In `.card.full-height` the log and the list take the room that `fillHeight` (`render.ts`) measures above the footer (`--fill-log`, `--fill-list`, never less than inline); a new part above the footer changes that room and must not change size on a read. A flex fill (`flex: 1 1 0; min-height: 0`) is not used: ext-apps measures the page with `height: max-content`, where it collapses. Check a new part in `multi-surface.test.ts` too.
 
 ## 4. Register every button
 
@@ -62,4 +62,4 @@ The card re-reads every 3 seconds. A draw must update nodes in place:
 2. Browser tests in `packages/mcp/test/browser/`: `session-page.test.ts` (the page in a browser), `every-button.test.ts` (the button matrix), `layout-shift.test.ts` (CLS under 0.05 while polling) and `theme.test.ts` (Day and Night follow the host). Run the ones your change touches; `ci` runs all.
 3. Run `pnpm check` in the foreground and read the result.
 4. Take the contact sheet (`KIRO_REMOTE_SCREENSHOTS=<folder>` and `contact-sheet.test.ts`: Light and Dark at 390px and 680px, in `<folder>/contact-sheet/`), **open every shot**, and say in the PR what they show. Add a state to the sheet when your part is not in one of its seven (list, running, ended, pulls, delete, failed, empty). A screenshot that was not looked at is not a check.
-5. Update the spec and both skills where your change alters a rule, a measure or the state of a planned slice.
+5. Update the spec and both skills where your change alters a rule, a measure or the state of a slice.
