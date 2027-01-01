@@ -50,7 +50,7 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 ## Anatomy & Multi-Surface Rules
 
 - List: inbox rows with a 32px status orb (Running spark with pulse, Waiting for permission amber shield, Failed cross, Starting spinner, Idle dot) plus the status word. Waiting and Failed are visibly more urgent than Idle. Empty state is inviting and honest, with a small spark.
-- Detail: header (back, one status, fullscreen toggle where allowed), thread (right-aligned user bubble, GitHub wake pill, Kiro prose, indented compact traces, "Kiro is working" dot-wave), Discuss in chat pill, pill composer, footer, then PR chips and expanding disclosures below the footer. (All of it has landed, PR 4 and PR 5.)
+- Detail: header (back, one status, fullscreen toggle where allowed), thread (right-aligned user bubble, GitHub wake pill, Kiro prose, indented compact traces, "Kiro is working" dot-wave), Discuss in chat pill, pill composer, footer, then PR chips and expanding disclosures below the footer. (All of it has landed, PR 4 and PR 5, except the fullscreen toggle, which is PR 6.)
 - Surfaces (planned, PR 6): inline 390px and 680px, Antigravity `aux_pane` (about 420 to 520px, full height, `hideFloatingComposer: true`), fullscreen and `global` (above 900px). No fixed heights that clip in a full-height container. Fullscreen only through `app.requestDisplayMode()` when `hostContext.availableDisplayModes` includes it. A change of a tool or resource metadata contract needs an ADR first (see the `adr` skill).
 
 ## Motion & Frequency Gates
