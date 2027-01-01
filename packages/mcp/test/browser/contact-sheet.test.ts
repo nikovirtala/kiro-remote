@@ -1,7 +1,7 @@
 /**
  * The contact sheet of the session card (docs/design/session-view-design-spec.md section 9):
- * five named states (the list, a running session, an ended turn, a failed session and the empty
- * list), each in Light and Dark at 390 and 680 pixels, twenty screenshots of the card's own body, and one
+ * seven named states (the list, a running session, an ended turn, a failed session, the empty
+ * list, and the pull request and delete disclosures open), each in Light and Dark at 390 and 680 pixels, twenty-eight screenshots of the card's own body, and one
  * `index.html` and `contact-sheet.png` that lay them out with a label under each.
  *
  * It runs only with KIRO_REMOTE_SCREENSHOTS=<folder> and is skipped in every CI job. It is
@@ -49,6 +49,8 @@ const STATES: Array<{
   rows?: number;
   /** What the page shows once it is ready, checked before the shot is taken. */
   expect?: (view: FrameLocator) => Promise<void>;
+  /** What a person does before the shot: open a disclosure. */
+  act?: (view: FrameLocator) => Promise<void>;
 }> = [
   {
     name: "list",
@@ -142,6 +144,55 @@ const STATES: Array<{
     },
   },
   {
+    name: "pulls",
+    label: "Pull requests, link panel open",
+    args: { sessionId: "pulls" },
+    fill: (w: World) => {
+      w.add("pulls", {
+        title: "Fix the parser",
+        links: [
+          { repo: "me/tool", number: 1, prState: "open" },
+          { repo: "me/tool", number: 2, prState: "merged" },
+          { repo: "me/tool", number: 3, prState: "closed" },
+          { repo: "me/tool", number: 4, prState: "unknown" },
+          { repo: "me/infrastructure-with-a-long-name", number: 1234, prState: "open" },
+        ],
+        waits: [{ repo: "me/docs", number: 8 }],
+      });
+      w.startTurn("pulls", "T1", "Fix the parser so that it accepts trailing commas");
+      w.say("pulls", "T1", "I opened the pull requests and will wait for the docs one.");
+      w.endTurn("pulls", "T1");
+    },
+    expect: async (view) => {
+      await pw(view.locator(".pull")).toHaveCount(6, { timeout: 15_000 });
+    },
+    act: async (view) => {
+      await view.locator("#pr-summary").click();
+      await pw(view.locator("#pr-field")).toBeVisible();
+    },
+  },
+  {
+    name: "delete",
+    label: "Delete, confirm open",
+    args: { sessionId: "delete" },
+    fill: (w: World) => {
+      w.add("delete", {
+        title: "Fix the parser",
+        links: [{ repo: "me/tool", number: 7, prState: "open" }],
+      });
+      w.startTurn("delete", "T1", "Fix the parser so that it accepts trailing commas");
+      w.say("delete", "T1", "Done.");
+      w.endTurn("delete", "T1");
+    },
+    expect: async (view) => {
+      await pw(view.locator("#del-summary")).toBeVisible({ timeout: 15_000 });
+    },
+    act: async (view) => {
+      await view.locator("#del-summary").click();
+      await pw(view.locator("#del-now")).toBeVisible({ timeout: 15_000 });
+    },
+  },
+  {
     name: "empty",
     label: "Empty list",
     args: {},
@@ -169,7 +220,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("the contact sheet"
 
   for (const theme of THEMES) {
     for (const width of WIDTHS) {
-      it(`takes the five states in ${theme} at ${width} pixels`, async () => {
+      it(`takes the states in ${theme} at ${width} pixels`, async () => {
         const folder = join(SHOTS as string, "contact-sheet");
         mkdirSync(folder, { recursive: true });
         for (const state of STATES) {
@@ -194,6 +245,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("the contact sheet"
               await pw(view.locator(".session")).toHaveCount(state.rows ?? 0, { timeout: 15_000 });
             }
             await state.expect?.(view);
+            await state.act?.(view);
             // The host animates the height of the card's frame.
             await made.page.waitForTimeout(800);
             const file = `${state.name}-${theme}-${width}.png`;
