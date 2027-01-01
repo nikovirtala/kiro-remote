@@ -112,7 +112,7 @@ describe.skipIf(reason !== undefined)(
             await made.context.addInitScript(countShifts);
             await made.page.clock.install({ time: Date.parse("2026-01-15T10:00:00.000Z") });
             const view = await made.open({ sessionId: id });
-            await pw(view.locator(".live")).toHaveText("Running", { timeout: 15_000 });
+            await pw(view.locator(".live")).toHaveText("Kiro is working", { timeout: 15_000 });
             await pw(view.locator(".row")).toHaveCount(1, { timeout: 15_000 });
             expect(await view.locator("body").evaluate(() => window.__cls?.value)).not.toBeNaN();
 

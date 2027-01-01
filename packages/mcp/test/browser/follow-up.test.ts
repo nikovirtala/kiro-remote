@@ -179,7 +179,7 @@ describe.skipIf(reason !== undefined)("the follow-up box in the plain host", () 
     await pw(view.locator(".follow")).toHaveCount(0, { timeout: 6_000 });
     await pw(view.locator(".turn")).toHaveCount(2);
     await pw(view.locator(".turn").nth(1).locator(".asked")).toHaveText(text);
-    await pw(view.locator(".turn").nth(1).locator(".live")).toHaveText("Running");
+    await pw(view.locator(".turn").nth(1).locator(".live")).toHaveText("Kiro is working");
     expect(sendsOf("fu")).toHaveLength(1);
     expect(
       await view.locator("#announce").evaluate(() => (window as never as { said: string[] }).said),
@@ -434,7 +434,7 @@ describe.skipIf(reason !== undefined)("the follow-up box in the plain host", () 
     await pw(focused).toHaveClass(/\bturn\b/);
     await pw(focused).toHaveAttribute("role", "group");
     await pw(focused).toHaveAccessibleName(
-      /^Turn: GitHub, Review the comments on the pull request/,
+      /^Turn: GitHub woke this session, Review the comments on the pull request/,
     );
     await context.close();
   }, 40_000);

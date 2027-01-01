@@ -90,7 +90,7 @@ describe.skipIf(reason !== undefined)("the view in the plain host, against the r
     await pw(view.locator(".turn .asked")).toContainText("trailing commas");
     await pw(view.locator(".row.step")).toHaveCount(2);
     await pw(view.locator(".cmd:not([hidden])").first()).toHaveText("npm test -- --run parser");
-    await pw(view.locator(".live")).toHaveText("Running");
+    await pw(view.locator(".live")).toHaveText("Kiro is working");
     if (SHOTS) {
       mkdirSync(SHOTS, { recursive: true });
       await page.screenshot({ path: join(SHOTS, "view-running.png") });

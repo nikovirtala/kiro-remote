@@ -118,7 +118,7 @@ describe.skipIf(reason !== undefined)("the page in the plain host", () => {
     await pw(view.locator(".turn .who")).toHaveText("You");
     await pw(view.locator(".turn .asked")).toContainText("trailing commas");
     await pw(view.locator(".cmd:not([hidden])").first()).toHaveText("npm test -- --run parser");
-    await pw(view.locator(".live")).toHaveText("Running");
+    await pw(view.locator(".live")).toHaveText("Kiro is working");
     // The link is built from the record and the host opens it.
     const link = view.getByRole("link", { name: "me/tool#7" });
     await pw(link).toHaveAttribute("href", "https://github.com/me/tool/pull/7");
@@ -135,7 +135,13 @@ describe.skipIf(reason !== undefined)("the page in the plain host", () => {
     await pw(view.getByText("Edit file")).toBeVisible({ timeout: 5_000 });
     expect(Date.now() - t0).toBeLessThan(5_000);
     await pw(view.locator(".row.step")).toHaveCount(3);
-    await pw(view.getByText("Run Command (completed)")).toBeVisible();
+    await pw(
+      view
+        .locator(".row.step")
+        .filter({ hasText: "Run Command" })
+        .locator('.mark[aria-label="completed"]'),
+    ).toBeVisible();
+    await pw(view.getByText("(completed)")).toHaveCount(0);
     w.say("run", "T1", "Done.");
     await pw(view.locator(".row.said .text")).toHaveText("Tests pass now. Done.", {
       timeout: 5_000,
@@ -214,10 +220,93 @@ describe.skipIf(reason !== undefined)("the page in the plain host", () => {
     w.endTurn("gh", "T2");
     const recordReads = reads("gh", ["kiro_get_session"]).length;
     await view.getByRole("button", { name: "Refresh" }).click();
-    await pw(view.locator(".who.github")).toHaveText("GitHub", { timeout: 5_000 });
+    await pw(view.locator(".who.github")).toHaveText("GitHub woke this session", {
+      timeout: 5_000,
+    });
     await pw(view.locator(".turn").nth(1).locator(".ending")).toContainText("Finished");
     await pw(view.getByText("I addressed the comments.")).toBeVisible();
     expect(reads("gh", ["kiro_get_session"]).length).toBeGreaterThan(recordReads);
+    await context.close();
+  }, 60_000);
+
+  it("reads as a conversation: a bubble at the end, a wake pill, prose, indented traces with named glyphs", async () => {
+    const w = server.world;
+    w.add("thread", { title: "Thread" });
+    w.startTurn("thread", "T1", "Fix the parser");
+    w.step("thread", "T1", "a", { title: "Fetch notes" });
+    w.step("thread", "T1", "b", { title: "Run tests", command: "npm test", status: "failed" });
+    w.step("thread", "T1", "c", { title: "Edit file", status: "in_progress" });
+    w.say("thread", "T1", "I will fix it.");
+    w.endTurn("thread", "T1");
+    w.startTurn("thread", "T2", "A review asked for changes", "github");
+    const { page, context } = await newPage({ width: 390, height: 1300 });
+    const view = await open(page, { sessionId: "thread" });
+    await pw(view.locator(".row.step")).toHaveCount(3, { timeout: 15_000 });
+    // The names of the glyphs, and no words of status after the titles.
+    const marks = view.locator(".row.step .mark");
+    await pw(marks.nth(0)).toHaveAttribute("aria-label", "completed");
+    await pw(marks.nth(1)).toHaveAttribute("aria-label", "failed");
+    await pw(marks.nth(2)).toHaveAttribute("aria-label", "running");
+    await pw(marks.nth(0)).toHaveAttribute("role", "img");
+    await pw(view.locator(".row.step .what").nth(1)).toHaveText("Run tests");
+    await pw(view.locator(".row.step svg")).toHaveCount(3);
+    await pw(view.locator(".row.step svg").first()).toHaveAttribute("aria-hidden", "true");
+    const body = await view.locator("#log").evaluate((log) => {
+      const box = (sel: string, from: ParentNode = log) =>
+        (from.querySelector(sel) as HTMLElement).getBoundingClientRect();
+      const turns = [...log.querySelectorAll(".turn")];
+      const first = turns[0] as HTMLElement;
+      const bubble = box(".asked", first);
+      const prose = box(".row.said .text", first);
+      const step = box(".row.step .what", first);
+      const logBox = log.getBoundingClientRect();
+      const pill = turns[1]?.querySelector(".who.github") as HTMLElement;
+      return {
+        bubbleEnd: logBox.right - bubble.right,
+        bubbleStart: bubble.left - logBox.left,
+        bubbleWidth: bubble.width / logBox.width,
+        proseStart: prose.left - logBox.left,
+        stepStart: step.left - logBox.left,
+        pill: pill.textContent,
+        pillSvg: pill.querySelectorAll("svg").length,
+        pillHeight: pill.getBoundingClientRect().height,
+        personWho: getComputedStyle(first.querySelector(".who") as HTMLElement).position,
+        bar: getComputedStyle(first.querySelector(".row.said") as HTMLElement).borderLeftWidth,
+        cmdLines: getComputedStyle(first.querySelector(".cmd") as HTMLElement).webkitLineClamp,
+      };
+    });
+    expect(body.bubbleEnd).toBeLessThan(16);
+    expect(body.bubbleStart).toBeGreaterThan(20);
+    expect(body.bubbleWidth).toBeLessThanOrEqual(0.86);
+    expect(body.stepStart).toBeGreaterThan(body.proseStart + 10);
+    expect(body.pill).toBe("GitHub woke this session");
+    expect(body.pillSvg).toBe(1);
+    expect(body.pillHeight).toBeLessThan(30);
+    expect(body.personWho).toBe("absolute");
+    expect(body.bar).toBe("0px");
+    expect(body.cmdLines).toBe("2");
+
+    // The pill's outline lights up while the box has the focus, and the box draws none of its own.
+    const ring = () =>
+      view.locator(".compose-pill").evaluate((pill) => {
+        const pillStyle = getComputedStyle(pill);
+        const text = getComputedStyle(pill.querySelector(".compose-text") as HTMLElement);
+        return {
+          outline: pillStyle.outlineStyle === "none" ? "none" : `${pillStyle.outlineWidth} solid`,
+          edge: pillStyle.borderTopColor === pillStyle.outlineColor,
+          inner: text.outlineStyle,
+          radius: Number.parseFloat(pillStyle.borderTopLeftRadius),
+        };
+      });
+    const rest = await ring();
+    expect(rest.outline).toBe("none");
+    expect(rest.edge).toBe(false);
+    expect(rest.radius).toBeGreaterThanOrEqual(20);
+    await view.locator("#compose-text").focus();
+    const lit = await ring();
+    expect(lit.outline).toBe("2px solid");
+    expect(lit.edge).toBe(true);
+    expect(lit.inner).toBe("none");
     await context.close();
   }, 60_000);
 
@@ -348,7 +437,7 @@ describe.skipIf(reason !== undefined)("the page in the plain host", () => {
     const before = await view.locator(".turn").elementHandle();
     w.startTurn("starting", "P1", "Fix the parser so that it accepts trailing commas");
     w.step("starting", "P1", "a", { title: "Fetch notes" });
-    await pw(view.locator(".live")).toHaveText("Running", { timeout: 8_000 });
+    await pw(view.locator(".live")).toHaveText("Kiro is working", { timeout: 8_000 });
     await pw(view.locator(".turn")).toHaveCount(1);
     await pw(view.locator(".row.step")).toHaveCount(1);
     // The same element: the prompt moved through its states in one place.
@@ -367,7 +456,7 @@ describe.skipIf(reason !== undefined)("the page in the plain host", () => {
     const view = await open(page, { sessionId: "quiet" });
     const live = view.locator(".live");
     await pw(view.locator("#fresh")).toHaveText("Read just now", { timeout: 15_000 });
-    await pw(live).toHaveText("Running");
+    await pw(live).toHaveText("Kiro is working");
     await pw(live).toHaveClass("live");
 
     // Three minutes without a new step, read every 3 seconds: quiet, and not out of date.
@@ -375,11 +464,13 @@ describe.skipIf(reason !== undefined)("the page in the plain host", () => {
     await pw(view.locator("#fresh")).toHaveText("Read just now, no new step for 3 minutes", {
       timeout: 15_000,
     });
-    await pw(live).toHaveText("Running");
+    await pw(live).toHaveText("Kiro is working");
     await pw(live).toHaveClass("live still");
-    expect(await live.evaluate((el) => getComputedStyle(el, "::before").animationName)).toBe(
-      "none",
-    );
+    expect(
+      await live
+        .locator(".live-dot")
+        .evaluateAll((all) => all.map((d) => getComputedStyle(d).animationName)),
+    ).toEqual(["none", "none", "none"]);
 
     // Past 13.5 minutes the catch-up function follows it, and the silence is still said.
     await page.clock.fastForward("11:00");
@@ -387,7 +478,7 @@ describe.skipIf(reason !== undefined)("the page in the plain host", () => {
       /^Read just now, up to a minute behind, no new step for 1[34] minutes$/,
       { timeout: 15_000 },
     );
-    await pw(live).toHaveText("Running");
+    await pw(live).toHaveText("Kiro is working");
 
     // A read that fails: now the card cannot vouch for what it shows.
     server.failNext("kiro_view_activity", 1, "quiet");
@@ -400,7 +491,7 @@ describe.skipIf(reason !== undefined)("the page in the plain host", () => {
     await pw(view.locator("#fresh")).toHaveText("Read just now, up to a minute behind", {
       timeout: 15_000,
     });
-    await pw(live).toHaveText("Running");
+    await pw(live).toHaveText("Kiro is working");
     w.endTurn("quiet", "T1");
     await pw(view.locator(".ending")).toContainText("Finished", { timeout: 15_000 });
     await pw(view.locator("#fresh")).toHaveText(/^Read (just now|\d+ seconds ago)$/);
@@ -419,7 +510,7 @@ describe.skipIf(reason !== undefined)("the page in the plain host", () => {
     await view.locator("#refresh").click();
     w.startTurn("woke", "T1", "Also update the changelog");
     await view.locator("#refresh").click();
-    await pw(view.locator(".live")).toHaveText("Running", { timeout: 15_000 });
+    await pw(view.locator(".live")).toHaveText("Kiro is working", { timeout: 15_000 });
     await pw(view.locator(".live")).toHaveClass("live");
     await pw(view.locator("#fresh")).toHaveText("Read just now");
     await context.close();
@@ -557,32 +648,73 @@ describe.skipIf(reason !== undefined)("the page in the plain host", () => {
     await context.close();
   }, 40_000);
 
-  it("keeps a space between the mark of a running turn and the word", async () => {
+  it("ends a running turn with three dots and the words, apart, with the turn's one status in the header", async () => {
     const w = server.world;
     w.add("gap", { title: "Gap" });
     w.startTurn("gap", "T1", "Fix the parser");
+    w.step("gap", "T1", "a", { title: "Fetch notes" });
     const { page, context } = await newPage();
     const view = await open(page, { sessionId: "gap" });
-    await pw(view.locator(".live")).toHaveText("Running", { timeout: 15_000 });
-    const gap = await view.locator(".live").evaluate((live) => {
-      const word = (live.firstChild as Text).data;
-      const range = live.ownerDocument.createRange();
-      range.setStart(live.firstChild as Text, 0);
-      range.setEnd(live.firstChild as Text, word.length);
-      const wordLeft = range.getBoundingClientRect().left;
-      // The mark alone, in the same font.
-      const probe = live.ownerDocument.createElement("span");
-      probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
-      probe.textContent = "\u25CF";
-      live.append(probe);
-      const mark = probe.getBoundingClientRect().width;
-      probe.remove();
-      return wordLeft - live.getBoundingClientRect().left - mark;
-    });
-    // A space of the card's font is about 4 px.
-    expect(gap).toBeGreaterThanOrEqual(3);
+    await pw(view.locator(".live")).toHaveText("Kiro is working", { timeout: 15_000 });
+    const found = await view
+      .locator(".turn")
+      .first()
+      .evaluate((turn) => {
+        const live = turn.querySelector(".live") as HTMLElement;
+        const dots = live.querySelector(".live-dots") as HTMLElement;
+        const text = live.querySelector(".live-text") as HTMLElement;
+        const rows = turn.querySelector(".rows") as HTMLElement;
+        return {
+          last: [...turn.children].filter((c) => !(c as HTMLElement).hidden).at(-1) === live,
+          gap: text.getBoundingClientRect().left - dots.getBoundingClientRect().right,
+          below: live.getBoundingClientRect().top >= rows.getBoundingClientRect().bottom,
+          dots: live.querySelectorAll(".live-dot").length,
+          hidden: dots.getAttribute("aria-hidden"),
+          head: turn.querySelector(".turn-head")?.textContent ?? "",
+        };
+      });
+    expect(found.last).toBe(true);
+    expect(found.below).toBe(true);
+    expect(found.gap).toBeGreaterThanOrEqual(6);
+    expect(found.dots).toBe(3);
+    expect(found.hidden).toBe("true");
+    // "Running" is said once, in the header, and not again in the thread.
+    expect(found.head).not.toContain("Running");
+    await pw(view.locator("#status")).toHaveText("Running");
     await context.close();
   }, 40_000);
+
+  it("moves the dots only while the turn is live, on screen and motion is allowed", async () => {
+    const w = server.world;
+    w.add("wave", { title: "Wave" });
+    w.startTurn("wave", "T1", "Fix the parser");
+    const { page, context } = await newPage();
+    await page.clock.install();
+    const view = await open(page, { sessionId: "wave" });
+    const dots = view.locator(".live .live-dot");
+    const names = () =>
+      dots.evaluateAll((all) => all.map((d) => getComputedStyle(d).animationName));
+    const delays = () =>
+      dots.evaluateAll((all) => all.map((d) => getComputedStyle(d).animationDelay));
+    await pw(view.locator(".live")).toHaveText("Kiro is working", { timeout: 15_000 });
+    expect(await names()).toEqual(["dot-wave", "dot-wave", "dot-wave"]);
+    expect(await delays()).toEqual(["0s", "0.15s", "0.3s"]);
+    // Off screen, the dots stop.
+    await view.locator("#card").evaluate((c) => c.classList.add("off-screen"));
+    expect(await names()).toEqual(["none", "none", "none"]);
+    await view.locator("#card").evaluate((c) => c.classList.remove("off-screen"));
+    expect(await names()).toEqual(["dot-wave", "dot-wave", "dot-wave"]);
+    // Quiet for three minutes, read on time: the words stay and the dots stand still.
+    await page.clock.fastForward("03:00");
+    await pw(view.locator(".live")).toHaveClass("live still", { timeout: 15_000 });
+    await pw(view.locator(".live")).toHaveText("Kiro is working");
+    expect(await names()).toEqual(["none", "none", "none"]);
+    // A read that fails: the words change, the dots still stand.
+    server.failNext("kiro_view_activity", 1, "wave");
+    await pw(view.locator(".live")).toHaveText("Running, may be out of date", { timeout: 15_000 });
+    expect(await names()).toEqual(["none", "none", "none"]);
+    await context.close();
+  }, 60_000);
 
   it("leaves the keyboard focus in the host when the person types there while Load more loads", async () => {
     const w = server.world;
@@ -789,9 +921,9 @@ describe.skipIf(reason !== undefined)("the page in the plain host", () => {
     await pw(log).toHaveAttribute("aria-relevant", "additions text");
     await pw(view.locator("#notice")).toHaveAttribute("role", "status");
     const animation = await view
-      .locator(".live")
-      .evaluate((el) => getComputedStyle(el, "::before").animationName);
-    expect(animation).toBe("none");
+      .locator(".live .live-dot")
+      .evaluateAll((all) => all.map((d) => getComputedStyle(d).animationName));
+    expect(animation).toEqual(["none", "none", "none"]);
     // Tab reaches the log and then Refresh, and Enter on Refresh reads.
     await view.locator("#refresh").focus();
     const n = reads("a11y", ["kiro_view_activity"]).length;
@@ -1474,7 +1606,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("screenshots of the
       {
         const { page, context } = await newPage(combo);
         const view = await open(page, { sessionId: "turn" });
-        await pw(view.locator(".live")).toHaveText("Running", { timeout: 15_000 });
+        await pw(view.locator(".live")).toHaveText("Kiro is working", { timeout: 15_000 });
         await sleep(500);
         await page.screenshot({ path: join(SHOTS as string, `running-mark-${combo.name}.png`) });
         await context.close();

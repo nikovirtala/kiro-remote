@@ -1,7 +1,7 @@
 /**
  * The contact sheet of the session card (docs/design/session-view-design-spec.md section 9):
- * four named states (the list, a running session, a failed session and the empty list), each in
- * Light and Dark at 390 and 680 pixels, sixteen screenshots of the card's own body, and one
+ * five named states (the list, a running session, an ended turn, a failed session and the empty
+ * list), each in Light and Dark at 390 and 680 pixels, twenty screenshots of the card's own body, and one
  * `index.html` and `contact-sheet.png` that lay them out with a label under each.
  *
  * It runs only with KIRO_REMOTE_SCREENSHOTS=<folder> and is skipped in every CI job. It is
@@ -33,6 +33,10 @@ function listed(w: World, id: string, minutesAgo: number, over: Parameters<World
   const row = w.listAdd(id, minutesAgo, over);
   row.updatedAt = new Date(BASE - minutesAgo * 60_000).toISOString();
 }
+
+/** Ids that look like the server's (ULIDs): Discuss in chat is offered only for those. */
+const ENDED = "01MAPK8SH6V2AHZ7HHZQ9E0AZ1";
+const TURN = "01MAPK8SH6V2AHZ7HHZQ9E0BZ2";
 
 const STATES: Array<{
   name: string;
@@ -100,6 +104,22 @@ const STATES: Array<{
     },
   },
   {
+    name: "ended",
+    label: "Ended turn",
+    args: { sessionId: ENDED },
+    fill: (w: World) => {
+      w.add(ENDED, { title: "Update the changelog for 2.1" });
+      w.startTurn(ENDED, TURN, "Update the changelog for 2.1");
+      w.step(ENDED, TURN, "a", { title: "Read CHANGELOG.md", command: "cat CHANGELOG.md" });
+      w.say(ENDED, TURN, "I added the 2.1 entry and ran the checks. They pass.");
+      w.endTurn(ENDED, TURN);
+    },
+    expect: async (view) => {
+      await pw(view.locator("#status")).toHaveText("Idle", { timeout: 15_000 });
+      await pw(view.locator(".discuss .btn")).toBeVisible({ timeout: 15_000 });
+    },
+  },
+  {
     name: "failed",
     label: "Failed session",
     args: { sessionId: "failed" },
@@ -149,7 +169,7 @@ describe.skipIf(reason !== undefined || SHOTS === undefined)("the contact sheet"
 
   for (const theme of THEMES) {
     for (const width of WIDTHS) {
-      it(`takes the four states in ${theme} at ${width} pixels`, async () => {
+      it(`takes the five states in ${theme} at ${width} pixels`, async () => {
         const folder = join(SHOTS as string, "contact-sheet");
         mkdirSync(folder, { recursive: true });
         for (const state of STATES) {
