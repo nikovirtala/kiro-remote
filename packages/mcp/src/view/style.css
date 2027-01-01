@@ -141,6 +141,7 @@ body {
 .meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 2px 12px;
   margin: 2px 0 0;
   font-size: var(--text-meta);
@@ -148,6 +149,16 @@ body {
 }
 .status {
   font-weight: var(--weight-strong);
+}
+/* The glyph of the status stands against its word: the gap of the line is taken back. */
+.status-icon {
+  display: inline-flex;
+  flex: none;
+  margin-inline-end: -8px;
+}
+.status-icon svg {
+  width: 14px;
+  height: 14px;
 }
 .tone-running {
   color: var(--wl-accent);
@@ -411,70 +422,113 @@ a {
 }
 
 .turn {
-  padding: 6px 0;
-  border-top: 1px solid var(--wl-border);
+  padding: 8px 0;
   min-width: 0;
-}
-.turn:first-child {
-  border-top: 0;
 }
 .turn-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
+/* A person's turn: its words are a bubble at the end of the line, and "You" is for a screen reader. */
 .who {
   font-weight: var(--weight-strong);
   color: var(--wl-ink-strong);
 }
+/* GitHub woke the session: a small pill with a branch glyph, in the color of outside information,
+   on the page's paper with a hairline of the same color. */
 .who.github {
-  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px 2px 8px;
   color: var(--wl-info);
-  border: 1px solid currentColor;
+  background: var(--wl-bg);
+  border: 1px solid color-mix(in oklab, var(--wl-info) 45%, var(--wl-bg));
   border-radius: var(--border-radius-full, 999px);
   font-size: var(--text-meta);
 }
+.who-icon {
+  display: inline-flex;
+}
+.who-icon svg {
+  width: 14px;
+  height: 14px;
+}
 .asked {
-  flex: 1 1 10rem;
   min-width: 0;
-  color: var(--wl-ink-soft);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
 }
+.by-person .asked {
+  max-width: 85%;
+  margin-inline-start: auto;
+  padding: 8px 12px;
+  color: var(--wl-ink-strong);
+  background: var(--wl-surface);
+  border-inline-end: 2px solid var(--wl-accent);
+  border-radius: 12px;
+}
+.by-github .asked {
+  max-width: 70ch;
+  color: var(--wl-ink-soft);
+}
+/* Kiro is working: the last line of a running turn. The dots move with transform and opacity only. */
 .live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
   color: var(--wl-accent);
   font-weight: var(--weight-strong);
 }
-/* The space inside `content` does not show beside the word: the margin does. */
-.live::before {
-  content: "\25CF ";
-  margin-right: 0.35em;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .live::before {
-    animation: pulse 1.6s ease-in-out infinite;
-  }
-  @keyframes pulse {
-    50% {
-      opacity: 0.35;
-    }
-  }
-}
-/* A running turn that is read on time but quiet or long: no pulse. */
-.live.still::before {
-  animation: none;
-}
-/* A running turn that the card cannot vouch for: no pulse, and a hollow mark. */
 .live.stale {
   color: var(--wl-warn);
 }
-.live.stale::before {
-  content: "\25CB ";
-  animation: none;
+.live-dots {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 8px;
+}
+.live-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .live-dot {
+    animation: dot-wave 1200ms ease-in-out infinite;
+  }
+  .live-dot:nth-child(2) {
+    animation-delay: 150ms;
+  }
+  .live-dot:nth-child(3) {
+    animation-delay: 300ms;
+  }
+  /* Quiet, long, or not to be trusted: the dots stay. Off screen nobody sees them. */
+  .live.still .live-dot,
+  .live.stale .live-dot,
+  .card.off-screen .live-dot {
+    animation: none;
+  }
+  @keyframes dot-wave {
+    0%,
+    100% {
+      transform: translateY(0);
+      opacity: 0.4;
+    }
+    50% {
+      transform: translateY(-3px);
+      opacity: 1;
+    }
+  }
 }
 /* Read by screen readers, seen by nobody. */
 .sr-only {
@@ -493,22 +547,33 @@ a {
   margin: 2px 0 0;
   padding: 0;
 }
+/* A trace: one step, indented under the words that led to it, with no box. */
 .row.step {
   display: grid;
-  grid-template-columns: 1.2em minmax(0, 1fr);
-  column-gap: 4px;
-  padding: 1px 0;
-}
-.row.step {
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 6px;
+  padding: 1px 0 1px 12px;
   font-size: var(--text-trace);
   color: var(--wl-ink-soft);
 }
+.what {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  overflow: hidden;
+}
 .row.step .mark {
-  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  height: 1lh;
   color: var(--wl-ink-faint);
 }
 .row.step.step-ok .mark {
   color: var(--wl-ok);
+}
+.row.step.step-active .mark {
+  color: var(--wl-accent);
 }
 .row.step.step-bad .mark,
 .row.step.step-bad .what {
@@ -516,15 +581,21 @@ a {
 }
 .cmd {
   grid-column: 2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: var(--text-mono);
   color: var(--wl-ink-soft);
   white-space: pre-wrap;
 }
+/* Kiro's words are plain prose on the paper. */
 .row.said {
-  margin: 3px 0;
-  padding-left: 6px;
-  border-left: 2px solid var(--wl-border);
+  max-width: 70ch;
+  margin: 6px 0;
+  color: var(--wl-ink);
 }
 .row.said .text {
   margin: 0;
@@ -568,8 +639,15 @@ a {
   cursor: pointer;
 }
 .back {
+  display: inline-flex;
+  align-items: center;
   align-self: flex-start;
+  gap: 4px;
   margin-bottom: 6px;
+  padding-inline-start: 8px;
+}
+.back-icon {
+  display: inline-flex;
 }
 .title:focus:not(:focus-visible) {
   outline: none;
@@ -775,38 +853,56 @@ a:focus-visible {
   min-width: 0;
 }
 .compose-label {
+  font-size: var(--text-meta);
   font-weight: var(--weight-strong);
+  color: var(--wl-ink-soft);
 }
+/* One rounded pill holds the box and the button at its end. Its outline lights up while the box has the focus. */
+.compose-pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 8px;
+  min-width: 0;
+  padding: 4px 6px 6px 12px;
+  background: var(--wl-surface);
+  border: 1px solid color-mix(in oklab, var(--wl-ink-soft) 60%, var(--wl-bg));
+  border-radius: 20px;
+}
+.compose-pill:has(.compose-text:focus-visible) {
+  border-color: var(--wl-accent);
+  outline: 2px solid var(--wl-accent);
+  outline-offset: 2px;
+}
+/* A box that is kept to copy its text is on the paper: another fill, and the same size. */
+.compose-pill:has(.compose-text[readonly]) {
+  background: var(--wl-bg);
+}
+/* The box takes the pill's whole first row and Send stands at the end of the second, at every width:
+   the frame is opened wide and then sized by the host, and a pill that wrapped only when narrow
+   would change its height, and move everything under it, at that moment. */
 .compose-text {
   display: block;
-  width: 100%;
+  flex: 1 1 100%;
+  min-width: 0;
   min-height: 2.6em;
   max-height: 12rem;
   margin: 0;
-  padding: 8px 10px;
+  padding: 8px 6px 8px 0;
   /* 16px at least: a phone's browser zooms in on a field that is smaller when it takes the focus. */
   font: inherit;
   font-size: max(16px, 1em);
   color: inherit;
-  background: var(--wl-surface);
-  border: 1px solid color-mix(in oklab, var(--wl-ink-soft) 60%, var(--wl-bg));
-  border-radius: var(--border-radius-md, 6px);
+  background: transparent;
+  border: 0;
   resize: none;
   overflow-y: auto;
 }
-.compose-text[readonly] {
-  background: var(--wl-bg);
-}
-.compose-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px 12px;
+/* The pill draws the ring for the box (see .compose-pill:has above). */
+.compose-text:focus-visible {
+  outline: none;
 }
 .compose-hint {
-  /* A row of its own, so that a longer label on the button does not move the button. */
-  flex: 1 0 100%;
   margin: 0;
   font-size: var(--text-hint);
   color: var(--wl-ink-faint);
@@ -845,15 +941,23 @@ a:focus-visible {
     min-height: 44px;
     padding-top: 10px;
   }
+  .back {
+    min-height: 44px;
+  }
 }
 
 /* A follow-up that the person sent and whose turn has not started: its text is kept here. */
 .follow {
-  margin: 4px 0;
-  padding: 6px 8px;
-  border: 1px solid var(--wl-border);
-  border-radius: var(--border-radius-md, 6px);
+  width: fit-content;
+  max-width: 85%;
+  margin: 4px 0 4px auto;
+  padding: 8px 12px;
   background: var(--wl-surface);
+  border-inline-end: 2px solid var(--wl-accent);
+  border-radius: 12px;
+}
+.follow:has(.fu-words.tone-bad) {
+  border-inline-end-color: var(--wl-bad);
 }
 .fu-words {
   margin: 0;
@@ -877,8 +981,7 @@ a:focus-visible {
   gap: 6px;
   margin-top: 6px;
 }
-.fu-text:focus-visible,
-.compose-text:focus-visible {
+.fu-text:focus-visible {
   outline: 2px solid var(--wl-accent);
   outline-offset: 2px;
 }
@@ -916,7 +1019,8 @@ a:focus-visible {
   overflow: hidden;
 }
 /* The status is the word that matters: it never shrinks and never breaks; the repositories give way. */
-.card.boxed .status {
+.card.boxed .status,
+.card.boxed .status-icon {
   flex: none;
   white-space: nowrap;
 }
@@ -947,6 +1051,8 @@ a:focus-visible {
 #compose-copy {
   display: inline-grid;
   justify-items: center;
+  margin-inline-start: auto;
+  border-radius: var(--border-radius-full, 999px);
 }
 #compose-send .send-label,
 #compose-send::after,
@@ -987,6 +1093,8 @@ a:focus-visible {
 }
 .discuss .btn {
   display: inline-grid;
+  border-radius: var(--border-radius-full, 999px);
+  padding-inline: 14px;
   max-width: 100%;
   justify-items: center;
   text-align: center;

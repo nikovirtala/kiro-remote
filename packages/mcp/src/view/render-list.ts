@@ -373,6 +373,7 @@ export function renderList(refs: Refs, l: ListState, now: number): void {
   // The line about the box stands outside it, below the footer: it goes with the box.
   refs.composeNote.hidden = true;
   refs.status.hidden = true;
+  refs.statusIcon.hidden = true;
   refs.repos.hidden = true;
   refs.pr.root.hidden = true;
   refs.back.hidden = true;
