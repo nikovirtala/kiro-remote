@@ -374,7 +374,8 @@ const PILL_INNER = ".compose-text:focus-visible";
  */
 function pillDrawsRing(rules: Rule[]): boolean {
   return allRules(rules).some((r) => {
-    if (r.selector !== PILL_RING) {
+    // At the top level only: inside an at-rule the ring is drawn for some hosts and not for others.
+    if (r.selector !== PILL_RING || r.within.length > 0) {
       return false;
     }
     const get = (prop: string) => r.decls.find((d) => d.prop === prop)?.value;
@@ -394,7 +395,8 @@ export function checkFocusRing(css: string): Violation[] {
     const noRing = /:focus(?!-visible)/.test(selector) && !/:not\(VISIBLE\)/.test(selector);
     for (const d of rule.decls) {
       // The one box that may draw none: the composer's, while its pill draws the ring.
-      const innerOfPill = rule.selector === PILL_INNER && d.value === "none" && pill;
+      const innerOfPill =
+        rule.selector === PILL_INNER && rule.within.length === 0 && d.value === "none" && pill;
       if (
         d.prop === "outline" &&
         /^(none|0)\b/.test(d.value) &&
@@ -403,8 +405,12 @@ export function checkFocusRing(css: string): Violation[] {
       ) {
         found.push(violation("focus-ring", css, d.line, "the focus ring is removed"));
       }
-      const innerNone = rule.selector === PILL_INNER && d.value === "none" && pill;
-      if (focus && d.prop === "outline" && d.value !== "2px solid var(--wl-accent)" && !innerNone) {
+      if (
+        focus &&
+        d.prop === "outline" &&
+        d.value !== "2px solid var(--wl-accent)" &&
+        !innerOfPill
+      ) {
         found.push(
           violation(
             "focus-ring",
