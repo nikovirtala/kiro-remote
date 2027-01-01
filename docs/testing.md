@@ -914,7 +914,7 @@ the card's cumulative layout shift is 0.05 or more (at 390 and 680 pixels, light
 `theme.test.ts` checks that the card shows Wisteria Day or Night as the host's theme says
 (`data-theme` from `applyDocumentTheme`), whatever the system prefers, and that host variables give it
 fonts and no colors. `contact-sheet.test.ts` runs only with `KIRO_REMOTE_SCREENSHOTS=<folder>`: it
-writes the list, a running session, an ended turn, a failed session and the empty list, light and dark, at 390 and 680
+writes seven states (the list, a running session, an ended turn, a failed session, the empty list, and the pull request and delete disclosures open), light and dark, at 390 and 680
 pixels, into `<folder>/contact-sheet/`, with an `index.html` and one labelled `contact-sheet.png`. Its
 clock is fixed and its motion reduced, so two runs write the same files
 (`docs/design/session-view-design-spec.md`, section 9).

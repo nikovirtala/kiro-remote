@@ -1320,6 +1320,12 @@ describe.skipIf(reason !== undefined)("the pull requests in the plain host", () 
     expect(look.display).toBe("flex");
     expect(look.wrap).toBe("wrap");
     expect(look.text).not.toContain("\u00b7");
+    // Unlink and Stop waiting are pills: .btn must not take the corners back.
+    const radius = await view
+      .locator("#pulls .pull-act")
+      .first()
+      .evaluate((b) => getComputedStyle(b).borderTopLeftRadius);
+    expect(Number.parseFloat(radius)).toBeGreaterThanOrEqual(16);
     expect(look.chips.map((c) => c.icon)).toEqual(["branch", "check", "cross", null, null]);
     expect(look.chips.map((c) => c.svgs)).toEqual([1, 1, 1, 0, 0]);
     for (const c of look.chips) {

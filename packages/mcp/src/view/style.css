@@ -418,7 +418,8 @@ body {
   max-width: 100%;
 }
 /* A small pill. It never animates: it is pressed often. */
-.pull-act {
+/* .btn comes later with the same weight and would take the corners back: the pill needs the two classes. */
+.btn.pull-act {
   max-width: 100%;
   border-radius: var(--border-radius-full, 999px);
   padding-inline: 12px;
@@ -1216,6 +1217,10 @@ a:focus-visible {
 }
 #compose-send.confirming .send-label {
   visibility: hidden;
+}
+/* Send is aria-disabled (its text was just sent) and so dimmed; the check must be read, not dimmed. */
+#compose-send.confirming {
+  opacity: 1;
 }
 /* The two small motions of the card (spec section 8). Reduced motion shows the end states at once:
    the one block at the end of this file has the same weight as these, so they live only where motion

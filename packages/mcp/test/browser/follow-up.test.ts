@@ -566,6 +566,8 @@ describe.skipIf(reason !== undefined)("the follow-up box in the plain host", () 
     await pw(glyph).toHaveAttribute("aria-hidden", "true");
     const during = await geometry("#compose-send");
     expect(during.box).toEqual(before.box);
+    // Send is aria-disabled while the check shows, and must not be dimmed: the check is read at full contrast.
+    expect(await sendButton(view).evaluate((b) => getComputedStyle(b).opacity)).toBe("1");
     // The check adds no words: the button's text is the label's (which the send itself may change).
     expect(during.text).toMatch(/^Send /);
     // The label is hidden, not removed: the box keeps its words.
