@@ -546,6 +546,79 @@ describe.skipIf(reason !== undefined)("the follow-up box in the plain host", () 
     }
   }, 60_000);
 
+  it("shows a check in Send's own box for a moment after a send is accepted, and in Copy's after a copy, and moves nothing", async () => {
+    session("flash", { ended: true });
+    const { context, view } = await card("flash");
+    const geometry = (sel: string) =>
+      view.locator(sel).evaluate((b) => {
+        const r = b.getBoundingClientRect();
+        return {
+          box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+          text: b.textContent,
+          name: b.getAttribute("aria-label"),
+        };
+      });
+    const before = await geometry("#compose-send");
+    await box(view).fill("one more thing");
+    await sendButton(view).click();
+    const glyph = sendButton(view).locator(".confirm-glyph");
+    await pw(glyph).toHaveCount(1, { timeout: 10_000 });
+    await pw(glyph).toHaveAttribute("aria-hidden", "true");
+    const during = await geometry("#compose-send");
+    expect(during.box).toEqual(before.box);
+    // The check adds no words: the button's text is the label's (which the send itself may change).
+    expect(during.text).toMatch(/^Send /);
+    // The label is hidden, not removed: the box keeps its words.
+    expect(
+      await view
+        .locator("#compose-send .send-label")
+        .evaluate((l) => getComputedStyle(l).visibility),
+    ).toBe("hidden");
+    // Gone after its moment, and the label is back.
+    await pw(glyph).toHaveCount(0, { timeout: 4_000 });
+    expect(
+      await view
+        .locator("#compose-send .send-label")
+        .evaluate((l) => getComputedStyle(l).visibility),
+    ).toBe("visible");
+    const after = await geometry("#compose-send");
+    expect(after.box).toEqual(before.box);
+    expect(after.text).toBe(during.text);
+    // Typing takes it away at once.
+    await box(view).fill("and another");
+    await sendButton(view).click();
+    await pw(glyph).toHaveCount(1, { timeout: 10_000 });
+    await box(view).pressSequentially("x");
+    await pw(glyph).toHaveCount(0, { timeout: 1_000 });
+    await context.close();
+  }, 60_000);
+
+  it("keeps Copy's box through its check, and shows none for a text that is only selected", async () => {
+    session("flashcopy", { ended: true });
+    const { context, view } = await card("flashcopy");
+    await box(view).fill("half a sentence");
+    server.world.remove("flashcopy");
+    await view.getByRole("button", { name: "Refresh" }).click();
+    await pw(view.locator("#compose-copy")).toBeVisible({ timeout: 10_000 });
+    const rect = () =>
+      view.locator("#compose-copy").evaluate((b) => {
+        const r = b.getBoundingClientRect();
+        return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+      });
+    const before = await rect();
+    await view.locator("#compose-copy").click();
+    const button = view.getByRole("button", { name: /^(Copied|Selected)$/ });
+    await pw(button).toBeVisible();
+    expect(await rect()).toEqual(before);
+    const copied = (await button.textContent()) === "Copied";
+    await pw(view.locator("#compose-copy .confirm-glyph")).toHaveCount(copied ? 1 : 0);
+    // The check goes before the word does.
+    await pw(view.locator("#compose-copy .confirm-glyph")).toHaveCount(0, { timeout: 3_000 });
+    await pw(view.getByRole("button", { name: "Copy text" })).toBeVisible({ timeout: 4_000 });
+    expect(await rect()).toEqual(before);
+    await context.close();
+  }, 60_000);
+
   it("takes the box away when the session is deleted, and keeps what was typed to copy", async () => {
     session("kept", { ended: true });
     const { context, view } = await card("kept");

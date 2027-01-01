@@ -29,6 +29,7 @@ import {
   offered,
 } from "./actions/index.ts";
 import { el, focusedIn, keepFocus, setClass, setText, sync } from "./dom.ts";
+import { disclosureChevron } from "./render-pulls.ts";
 import type { ViewState } from "./state.ts";
 
 /** The elements of the delete part of the template. */
@@ -81,6 +82,7 @@ export function mountDelete(doc: Document): DeleteRefs {
     said: null,
   };
   setText(refs.summary, DELETE_LINE);
+  refs.summary.append(disclosureChevron(doc));
   // The part can take the focus when nothing in it can: see `keepFocus`.
   refs.root.tabIndex = -1;
   // Enter held down on the line changes nothing: only a new press toggles it.
