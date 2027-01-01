@@ -364,23 +364,47 @@ export function checkTokenOnlyColors(css: string): Violation[] {
 /** The rows inside a scrolling list (`.list`), whose ring is drawn inside them. */
 const INSET_RING = /^\.srow:focus-visible$/;
 
+/** The composer pill draws the ring for the box inside it: the box's own ring is then redundant. */
+const PILL_RING = ".compose-pill:has(.compose-text:focus-visible)";
+const PILL_INNER = ".compose-text:focus-visible";
+
+/**
+ * Whether the style sheet has a rule for the focused composer pill that draws the ring (2px solid
+ * --wl-accent, offset 2px), which is the one condition under which the box inside may draw none.
+ */
+function pillDrawsRing(rules: Rule[]): boolean {
+  return allRules(rules).some((r) => {
+    if (r.selector !== PILL_RING) {
+      return false;
+    }
+    const get = (prop: string) => r.decls.find((d) => d.prop === prop)?.value;
+    return get("outline") === "2px solid var(--wl-accent)" && get("outline-offset") === "2px";
+  });
+}
+
 /** Rule "focus ring": every focus rule draws 2px solid --wl-accent, 2px outside, and none removes it. */
 export function checkFocusRing(css: string): Violation[] {
   const found: Violation[] = [];
-  for (const rule of allRules(parseCss(css))) {
+  const parsed = parseCss(css);
+  const pill = pillDrawsRing(parsed);
+  for (const rule of allRules(parsed)) {
     // `:focus:not(:focus-visible)` is the one place where no ring is drawn: the ring is in `:focus-visible`.
     const selector = rule.selector.replace(/:not\(:focus-visible\)/g, ":not(VISIBLE)");
     const focus = /:focus-visible/.test(selector);
     const noRing = /:focus(?!-visible)/.test(selector) && !/:not\(VISIBLE\)/.test(selector);
     for (const d of rule.decls) {
+      // The one box that may draw none: the composer's, while its pill draws the ring.
+      const innerOfPill = rule.selector === PILL_INNER && d.value === "none" && pill;
       if (
         d.prop === "outline" &&
         /^(none|0)\b/.test(d.value) &&
-        !/:not\(VISIBLE\)/.test(selector)
+        !/:not\(VISIBLE\)/.test(selector) &&
+        !innerOfPill
       ) {
         found.push(violation("focus-ring", css, d.line, "the focus ring is removed"));
       }
-      if (focus && d.prop === "outline" && d.value !== "2px solid var(--wl-accent)") {
+      const innerNone = rule.selector === PILL_INNER && d.value === "none" && pill;
+      if (focus && d.prop === "outline" && d.value !== "2px solid var(--wl-accent)" && !innerNone) {
         found.push(
           violation(
             "focus-ring",

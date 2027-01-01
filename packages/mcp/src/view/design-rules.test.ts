@@ -349,6 +349,40 @@ describe("each rule fails on a snippet that breaks it", () => {
     failsAt(checkFocusRing(".a:focus {\n  color: inherit;\n}"), 1, ".a:focus");
   });
 
+  it("focus ring: the composer's box may draw none only while its pill draws the ring", () => {
+    const pill =
+      ".compose-pill:has(.compose-text:focus-visible) { outline: 2px solid var(--wl-accent); outline-offset: 2px; }";
+    const inner = ".compose-text:focus-visible {\n  outline: none;\n}";
+    expect(checkFocusRing(`${pill}\n${inner}`)).toEqual([]);
+    // Without the pill's ring, or with a thinner or offset one, the box's none is a removed ring.
+    failsAt(checkFocusRing(inner), 2, "outline: none", "focus-ring");
+    failsAt(
+      checkFocusRing(
+        `.compose-pill:has(.compose-text:focus-visible) { outline: 1px solid var(--wl-accent); outline-offset: 2px; }\n${inner}`,
+      ),
+      1,
+      "1px",
+    );
+    failsAt(
+      checkFocusRing(
+        `.compose-pill:has(.compose-text:focus-visible) { outline: 2px solid var(--wl-accent); }\n${inner}`,
+      ),
+      3,
+      "outline: none",
+    );
+    // Any other element, and :focus-within, are not on the list.
+    failsAt(
+      checkFocusRing(`${pill}\n.other:focus-visible {\n  outline: none;\n}`),
+      3,
+      "outline: none",
+    );
+    failsAt(
+      checkFocusRing(`${pill}\n.compose-pill:focus-within {\n  outline: none;\n}`),
+      3,
+      "outline: none",
+    );
+  });
+
   it("inline style: an attribute, setAttribute, a color, a write that is not listed", () => {
     expect(checkInlineStyles('<p class="a">x</p>', "template.html")).toEqual([]);
     failsAt(
