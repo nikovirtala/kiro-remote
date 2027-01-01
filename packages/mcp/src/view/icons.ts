@@ -85,6 +85,28 @@ export function dotIcon(doc: Document): SVGSVGElement {
   return svg(doc, solid(doc, "circle", { cx: "8", cy: "8", r: "2.5" }));
 }
 
+/** A tick: a step that completed. */
+export function checkIcon(doc: Document): SVGSVGElement {
+  return svg(doc, line(doc, "M3.5 8.5L6.75 11.75L12.5 4.75"));
+}
+
+/** A chevron that points left: the way back to the list. */
+export function chevronIcon(doc: Document): SVGSVGElement {
+  return svg(doc, line(doc, "M10 3.5L5.5 8L10 12.5"));
+}
+
+/** A branch: a turn that GitHub started. */
+export function branchIcon(doc: Document): SVGSVGElement {
+  return svg(
+    doc,
+    line(doc, "M5 4.5V11.5"),
+    line(doc, "M11 6.5C11 8.7 8.5 9 5 9.75"),
+    solid(doc, "circle", { cx: "5", cy: "3.75", r: "1.5" }),
+    solid(doc, "circle", { cx: "5", cy: "12.25", r: "1.5" }),
+    solid(doc, "circle", { cx: "11", cy: "5.25", r: "1.5" }),
+  );
+}
+
 /** The icons that a status can show. */
 export const ICON_KINDS = ["spark", "shield", "cross", "spinner", "dot"] as const;
 export type IconKind = (typeof ICON_KINDS)[number];
