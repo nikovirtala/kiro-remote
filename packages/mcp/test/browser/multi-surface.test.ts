@@ -362,6 +362,12 @@ describe.skipIf(reason !== undefined)("the card on four surfaces", () => {
           .locator("#log")
           .evaluate((e) => e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY);
         expect(scrolls).toBe("auto");
+        // The log that grew to fill the pane still shows its end.
+        expect(
+          await view
+            .locator("#log")
+            .evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 24),
+        ).toBe(true);
         // No frame of the host's own, and none of ours: the pane is the window.
         expect(l.shadow).toBe("none");
         expect((await toggleOf(view)).hidden).toBe(true);

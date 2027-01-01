@@ -1028,7 +1028,13 @@ export function fillHeight(refs: Refs): void {
   }
   // Written only when it differs, so that a call that finds the same room touches nothing.
   if (card.style.getPropertyValue("--fill-log") !== log) {
+    // A log that followed its end keeps following it when its height changes.
+    const stick = refs.stick;
     card.style.setProperty("--fill-log", log);
+    if (stick) {
+      refs.log.scrollTop = refs.log.scrollHeight;
+      refs.stick = true;
+    }
   }
   if (card.style.getPropertyValue("--fill-list") !== list) {
     card.style.setProperty("--fill-list", list);
