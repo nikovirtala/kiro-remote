@@ -12,7 +12,7 @@
 <body>
 <main id="card" class="card" aria-label="Kiro session">
   <header class="head">
-    <button id="back" class="btn back" type="button" hidden>&larr; All sessions</button>
+    <button id="back" class="btn back" type="button" hidden></button>
     <div id="title-slot" class="title-slot">
       <h1 id="title" class="title" tabindex="-1">Kiro session</h1>
       <!-- A title of more than two lines is cut where the box is laid out. This native disclosure, shown only then, opens the whole of it. -->
@@ -20,7 +20,7 @@
         <summary id="title-more-summary" class="title-more-summary"><span class="more-label"><span class="more-on">More</span><span class="more-off">Less</span><span class="sr-only"> of the title</span></span></summary>
       </details>
     </div>
-    <p class="meta"><span id="status" class="status" hidden></span><span id="repos" class="repos" hidden></span></p>
+    <p class="meta"><span id="status-icon" class="status-icon" aria-hidden="true" hidden></span><span id="status" class="status" hidden></span><span id="repos" class="repos" hidden></span></p>
   </header>
   <p id="notice" class="notice" role="status" hidden></p>
   <p id="announce" class="sr-only" role="status" aria-live="polite"></p>
@@ -36,12 +36,12 @@
   </div>
   <section id="compose" class="compose" aria-labelledby="compose-label" hidden>
     <label id="compose-label" class="compose-label" for="compose-text">Follow-up for Kiro</label>
-    <textarea id="compose-text" class="compose-text" rows="1" autocomplete="off" autocapitalize="sentences" spellcheck="true" aria-describedby="compose-hint compose-note"></textarea>
-    <div class="compose-bar">
-      <p id="compose-hint" class="compose-hint"></p>
+    <div class="compose-pill">
+      <textarea id="compose-text" class="compose-text" rows="1" autocomplete="off" autocapitalize="sentences" spellcheck="true" aria-describedby="compose-hint compose-note"></textarea>
       <button id="compose-send" class="btn primary" type="button" aria-disabled="true"><span id="compose-send-label" class="send-label">Send now</span></button>
       <button id="compose-copy" class="btn" type="button" hidden><span class="send-label">Copy text</span></button>
     </div>
+    <p id="compose-hint" class="compose-hint"></p>
   </section>
   <!-- The pull requests and the delete stand below the footer, so that nothing above the footer moves when they change. -->
   <footer class="foot">

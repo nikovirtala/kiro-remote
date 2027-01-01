@@ -16,6 +16,7 @@ import { DISCUSS_WORDS, type Discuss, type DiscussWord } from "./discuss.ts";
 import { el, focusedIn, growText, keepFocus, setClass, setText, sync } from "./dom.ts";
 import { askedWords, entryEnding, statusWords, turnSpan } from "./format.ts";
 import { type Badge, freshness } from "./fresh.ts";
+import { branchIcon, checkIcon, chevronIcon, type IconKind, statusIcon } from "./icons.ts";
 import { clearDelete, type DeleteRefs, mountDelete, renderDelete } from "./render-delete.ts";
 import { clearPulls, mountPulls, type PullRefs, renderPulls } from "./render-pulls.ts";
 import { isBusy, type StopReason, stopFor } from "./schedule.ts";
@@ -31,6 +32,8 @@ export interface Refs {
   /** Holds the title and, over its second line, the disclosure that opens a title of more than two lines. */
   titleSlot: HTMLElement;
   titleMore: HTMLDetailsElement;
+  /** The glyph of the status, drawn before the word, so that the word stays alone in `status`. */
+  statusIcon: HTMLElement;
   status: HTMLElement;
   repos: HTMLElement;
   /** Pull requests: the panel, the changes under way and the list. */
@@ -106,6 +109,7 @@ export function mount(doc: Document): Refs {
     title: need(doc, "title"),
     titleSlot: need(doc, "title-slot"),
     titleMore: need(doc, "title-more"),
+    statusIcon: need(doc, "status-icon"),
     status: need(doc, "status"),
     repos: need(doc, "repos"),
     pr: mountPulls(doc),
@@ -138,6 +142,10 @@ export function mount(doc: Document): Refs {
     moreFrom: null,
     discuss: null,
   };
+  // Back is a chevron and the words, made here so that the template holds no SVG.
+  const backIcon = el(doc, "span", "back-icon");
+  setIcon(backIcon, "chevron", doc);
+  refs.back.replaceChildren(backIcon, el(doc, "span", "back-text", "All sessions"));
   // Send is as high and as wide as its longest label, whichever it shows, so that nothing below it
   // moves when its label changes, at any text size: the longest is drawn, unseen, in the same cell.
   // Copy text, which stands where Send stood once the box is locked, takes the same room.
@@ -232,12 +240,76 @@ function stepTone(status: string): string {
   }
 }
 
-const STEP_MARK: Record<string, string> = {
-  ok: "\u2022",
-  bad: "\u2022",
-  active: "\u2026",
-  other: "\u2022",
+/** The glyph kinds of the card: the status icons, and the tick of a completed step. */
+type Glyph = IconKind | "check" | "chevron" | "branch";
+
+function glyph(doc: Document, kind: Glyph): SVGSVGElement {
+  switch (kind) {
+    case "check":
+      return checkIcon(doc);
+    case "chevron":
+      return chevronIcon(doc);
+    case "branch":
+      return branchIcon(doc);
+    default:
+      return statusIcon(doc, kind);
+  }
+}
+
+/** Put the glyph in `host`, replacing the one that is there only when its kind changed. */
+function setIcon(host: HTMLElement, kind: Glyph, doc: Document = host.ownerDocument): void {
+  if (host.dataset.icon !== kind) {
+    host.dataset.icon = kind;
+    host.replaceChildren(glyph(doc, kind));
+  }
+}
+
+const STEP_GLYPH: Record<string, Glyph> = {
+  ok: "check",
+  bad: "cross",
+  active: "spinner",
+  other: "dot",
 };
+
+/** The name that a screen reader gives the glyph of a step. Empty when the step has no status. */
+export function stepLabel(status: string): string {
+  switch (status) {
+    case "completed":
+      return "completed";
+    case "failed":
+      return "failed";
+    case "in_progress":
+      return "running";
+    default:
+      return status.replaceAll("_", " ");
+  }
+}
+
+/** The glyph kind of a header's status: a delete that is under way, and a deleted session, show the cross. */
+export function statusGlyph(status: string, deleting: boolean): IconKind {
+  if (deleting) {
+    return "cross";
+  }
+  switch (status) {
+    case "running":
+      return "spark";
+    case "awaiting_permission":
+      return "shield";
+    case "failed":
+    case "deleted":
+      return "cross";
+    case "provisioning":
+      return "spinner";
+    default:
+      return "dot";
+  }
+}
+
+function setAttr(node: Element, name: string, value: string): void {
+  if (node.getAttribute(name) !== value) {
+    node.setAttribute(name, value);
+  }
+}
 
 function drawRow(doc: Document, list: HTMLElement, rows: Row[]): void {
   // A text is keyed by its place among the texts of its turn, a step by its tool call's id.
@@ -254,7 +326,6 @@ function drawRow(doc: Document, list: HTMLElement, rows: Row[]): void {
       const li = el(doc, "li", `row ${r.row.kind}`);
       if (r.row.kind === "step") {
         li.append(el(doc, "span", "mark"), el(doc, "span", "what"), el(doc, "code", "cmd"));
-        li.querySelector(".mark")?.setAttribute("aria-hidden", "true");
       } else {
         li.append(el(doc, "p", "text"), el(doc, "span", "cut"));
       }
@@ -264,13 +335,19 @@ function drawRow(doc: Document, list: HTMLElement, rows: Row[]): void {
       if (row.kind === "step") {
         const tone = stepTone(row.status);
         setClass(li, `row step step-${tone}`);
-        setText(li.children[0] as HTMLElement, STEP_MARK[tone] ?? "·");
-        const what = li.children[1] as HTMLElement;
-        // The title and the status are two texts in one line: the status is the host's word for it.
-        const words = row.status
-          ? `${row.title || "Step"} (${row.status.replaceAll("_", " ")})`
-          : row.title || "Step";
-        setText(what, words);
+        // The status is a glyph with a name for a screen reader, and never words after the title.
+        const mark = li.children[0] as HTMLElement;
+        setIcon(mark, STEP_GLYPH[tone] ?? "dot", doc);
+        if (row.status) {
+          setAttr(mark, "role", "img");
+          setAttr(mark, "aria-label", stepLabel(row.status));
+          mark.removeAttribute("aria-hidden");
+        } else {
+          mark.removeAttribute("role");
+          mark.removeAttribute("aria-label");
+          setAttr(mark, "aria-hidden", "true");
+        }
+        setText(li.children[1] as HTMLElement, row.title || "Step");
         const cmd = li.children[2] as HTMLElement;
         setText(cmd, row.command ?? "");
         cmd.hidden = !row.command;
@@ -293,30 +370,51 @@ interface Moment {
   discuss: { sessionId: string; of: Discuss; now: number } | null;
 }
 
-const RUNNING = "Running";
-const RUNNING_NOT_LIVE = "Running, may be out of date";
+export const WORKING = "Kiro is working";
+export const WORKING_NOT_LIVE = "Running, may be out of date";
 
 function drawEntry(doc: Document, section: HTMLElement, entry: Entry, at: Moment): void {
   // The head: who began it and what was asked. GitHub's turns are marked.
   let head = section.querySelector<HTMLElement>(":scope > .turn-head");
   if (!head) {
     head = el(doc, "div", "turn-head");
-    head.append(el(doc, "span", "who"), el(doc, "span", "asked"), el(doc, "span", "live"));
+    const who = el(doc, "span", "who");
+    who.append(el(doc, "span", "who-icon"), el(doc, "span", "who-text"));
+    head.append(who, el(doc, "span", "asked"));
     const list = el(doc, "ol", "rows");
-    section.append(head, list);
+    // "Kiro is working" is the last line of a running turn, after its rows.
+    const live = el(doc, "div", "live");
+    live.append(el(doc, "span", "live-dots"), el(doc, "span", "live-text"));
+    live.firstElementChild?.setAttribute("aria-hidden", "true");
+    live.firstElementChild?.append(
+      el(doc, "span", "live-dot"),
+      el(doc, "span", "live-dot"),
+      el(doc, "span", "live-dot"),
+    );
+    section.append(head, list, live);
   }
   const list = section.querySelector<HTMLElement>(":scope > .rows") as HTMLElement;
   const ending = entryEnding(entry, at.sessionStatus);
   const running = !ending.over && ending.tone === "running";
 
+  // A person's turn names its author for a screen reader only: the bubble says the rest. A turn
+  // that GitHub started shows a pill with a branch glyph.
+  const github = entry.startedBy === "github";
   const whoEl = head.children[0] as HTMLElement;
-  setText(whoEl, entry.startedBy === "github" ? "GitHub" : "You");
-  setClass(whoEl, entry.startedBy === "github" ? "who github" : "who person");
+  const whoIcon = whoEl.children[0] as HTMLElement;
+  whoIcon.hidden = !github;
+  whoIcon.setAttribute("aria-hidden", "true");
+  if (github) {
+    setIcon(whoIcon, "branch", doc);
+  }
+  setText(whoEl.children[1] as HTMLElement, github ? "GitHub woke this session" : "You");
+  setClass(whoEl, github ? "who github" : "who person sr-only");
+  setClass(head, github ? "turn-head by-github" : "turn-head by-person");
   // A follow-up that is kept shows its whole text below, so the start of it is not said twice.
   const asked = head.children[1] as HTMLElement;
   setText(asked, askedWords(entry.asked));
   asked.hidden = entry.follow !== null;
-  const live = head.children[2] as HTMLElement;
+  const live = section.querySelector<HTMLElement>(":scope > .live") as HTMLElement;
   setLive(live, running, at.badge);
   setClass(section, `turn turn-${ending.tone}${entry.source === "queue" ? " queued" : ""}`);
 
@@ -467,13 +565,16 @@ function drawFollow(doc: Document, section: HTMLElement, follow: Follow | null):
 }
 
 /**
- * The badge of a running turn: "Running" with a pulse while the reads are on time and something
- * happens, "Running" without it while the turn is quiet or long, and "Running, may be out of date"
- * when the reads are late or failed.
+ * The line at the end of a running turn: "Kiro is working" with a wave of three dots while the
+ * reads are on time and something happens, the same words with still dots while the turn is quiet
+ * or long, and "Running, may be out of date" when the reads are late or failed.
  */
-function setLive(badge: HTMLElement, running: boolean, kind: Badge): void {
+export function setLive(badge: HTMLElement, running: boolean, kind: Badge): void {
   badge.hidden = !running;
-  setText(badge, running ? (kind === "stale" ? RUNNING_NOT_LIVE : RUNNING) : "");
+  setText(
+    badge.children[1] as HTMLElement,
+    running ? (kind === "stale" ? WORKING_NOT_LIVE : WORKING) : "",
+  );
   setClass(badge, running && kind !== "live" ? `live ${kind}` : "live");
 }
 
@@ -690,6 +791,9 @@ export function renderSession(refs: Refs, s: ViewState, now: number, on: Handler
   refs.status.hidden = status === "" || (s.notFound && !deleted);
   const tone = s.session ? statusTone(s.session.status, deleting) : "neutral";
   setClass(refs.status, `status tone-${tone}`);
+  refs.statusIcon.hidden = refs.status.hidden;
+  setClass(refs.statusIcon, `status-icon tone-${tone}`);
+  setIcon(refs.statusIcon, s.session ? statusGlyph(s.session.status, deleting) : "dot");
 
   const repos = s.record?.repos.join(", ") ?? "";
   setText(refs.repos, repos);
@@ -815,6 +919,7 @@ export function renderMessage(refs: Refs, title: string, message: string): void 
   setText(refs.title, title);
   fitTitle(refs);
   refs.status.hidden = true;
+  refs.statusIcon.hidden = true;
   refs.repos.hidden = true;
   refs.pr.root.hidden = true;
   refs.del.root.hidden = true;

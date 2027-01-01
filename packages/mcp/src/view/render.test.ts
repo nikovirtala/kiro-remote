@@ -10,7 +10,16 @@ import {
   pageStarted,
   rowTitle,
 } from "./list.ts";
-import { growText, noticeFor, noticeTone } from "./render.ts";
+import {
+  growText,
+  noticeFor,
+  noticeTone,
+  setLive,
+  statusGlyph,
+  stepLabel,
+  WORKING,
+  WORKING_NOT_LIVE,
+} from "./render.ts";
 import {
   followList,
   listFreshness,
@@ -338,5 +347,68 @@ describe("the tone of a notice (spec section 7.1: info, warn and bad on the page
     expect(noticeTone(retrying, { kind: "failed" })).toBe("bad");
     expect(noticeTone({ ...s, notFound: true }, undefined)).toBe("bad");
     expect(noticeTone({ ...s, notFound: true, failures: 3 }, undefined)).toBe("bad");
+  });
+});
+
+describe("the glyph of a step and the status in the header", () => {
+  it("names the glyph of a step without a parenthesis or words after the title", () => {
+    expect(stepLabel("completed")).toBe("completed");
+    expect(stepLabel("failed")).toBe("failed");
+    expect(stepLabel("in_progress")).toBe("running");
+    expect(stepLabel("waiting_for_input")).toBe("waiting for input");
+    for (const status of ["completed", "failed", "in_progress", "pending"]) {
+      expect(stepLabel(status)).not.toMatch(/[()]|\.\.\./);
+    }
+  });
+
+  it("gives each status of a session one glyph in the header, and the cross to a delete under way", () => {
+    expect(statusGlyph("running", false)).toBe("spark");
+    expect(statusGlyph("awaiting_permission", false)).toBe("shield");
+    expect(statusGlyph("failed", false)).toBe("cross");
+    expect(statusGlyph("deleted", false)).toBe("cross");
+    expect(statusGlyph("idle", true)).toBe("cross");
+    expect(statusGlyph("provisioning", false)).toBe("spinner");
+    expect(statusGlyph("idle", false)).toBe("dot");
+    expect(statusGlyph("something new", false)).toBe("dot");
+  });
+});
+
+describe("Kiro is working, at the end of a running turn", () => {
+  /** The part of the badge that setLive reads and writes: the badge and its text, which is its second child. */
+  function badge() {
+    const text = { textContent: "", className: "live-text" };
+    const node = { hidden: true, className: "live", children: [{}, text] };
+    return { node: node as never, text, state: node };
+  }
+
+  it("says Kiro is working while it is live, and the dots may move", () => {
+    const b = badge();
+    setLive(b.node, true, "live");
+    expect(b.text.textContent).toBe(WORKING);
+    expect(b.state.className).toBe("live");
+    expect(b.state.hidden).toBe(false);
+  });
+
+  it("keeps the words and stills the dots when the turn is quiet or long", () => {
+    const b = badge();
+    setLive(b.node, true, "still");
+    expect(b.text.textContent).toBe("Kiro is working");
+    expect(b.state.className).toBe("live still");
+  });
+
+  it("says that it may be out of date when the reads are late or failed", () => {
+    const b = badge();
+    setLive(b.node, true, "stale");
+    expect(b.text.textContent).toBe(WORKING_NOT_LIVE);
+    expect(WORKING_NOT_LIVE).toBe("Running, may be out of date");
+    expect(b.state.className).toBe("live stale");
+  });
+
+  it("is hidden and empty when the turn is not running", () => {
+    const b = badge();
+    setLive(b.node, true, "live");
+    setLive(b.node, false, "live");
+    expect(b.state.hidden).toBe(true);
+    expect(b.text.textContent).toBe("");
   });
 });
