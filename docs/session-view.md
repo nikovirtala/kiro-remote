@@ -32,16 +32,21 @@ Ask for it in plain words:
 
 The model calls `kiro_show_sessions`. Without a session id the card shows your sessions, newest
 first, with **Load more** at the bottom. With one it opens that session. Choose a session in the
-list to open it, and **← All sessions** to go back.
+list to open it, and **All sessions** (the button with a back chevron at the top) to go back.
 
 ![The list of sessions](./images/session-view-list.png)
 
 ## 2. Follow a turn
 
-An open session shows the steps and texts of each turn as Kiro works, and keeps reading by itself:
+An open session reads as a conversation. The header has the title and the session's status once,
+as a glyph and a word. Your prompt is a bubble at the right. Kiro's words are plain text at the left,
+and each tool step is a small line under them with a check (completed), a cross (failed) or a ring
+(running) in front of its title and the command below it in monospace. A running turn ends with
+three moving dots and **Kiro is working**; when the card cannot vouch for what it shows, that line
+says **Running, may be out of date** and the dots stand still. The card keeps reading by itself:
 every 3 seconds while a turn runs or a prompt waits, every 30 seconds when the session is at rest,
-and less often when nothing has changed for a while. A turn that GitHub started is marked
-**GitHub**, even if it began and ended between two reads.
+and less often when nothing has changed for a while. A turn that GitHub started shows a small pill with a branch
+glyph, **GitHub woke this session**, instead of a bubble, even if it began and ended between two reads.
 
 The card stops reading while it is scrolled out of sight, after an hour in which nothing changed and
 nobody touched it, and after two failed reads. **Refresh** reads at once and starts it again. A
@@ -49,7 +54,7 @@ session with more history than one read holds says **Earlier activity is in Kiro
 
 ## 3. Send a follow-up
 
-Type in **Follow-up for Kiro** below the log and press the send button (**Send now**, or **Send
+Type in **Follow-up for Kiro** below the log, in the rounded box that lights up while you type, and press the send button at its end (**Send now**, or **Send
 after the running turn** / **Send after the queued prompts** while Kiro is busy; on a keyboard,
 Enter sends and Shift+Enter adds a line). The text goes to Kiro word for word. If a turn is running,
 the follow-up waits in the session's queue and starts when the turn ends.

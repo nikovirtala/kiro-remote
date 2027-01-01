@@ -13,7 +13,9 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 
 **Landed:** PR 3. The inbox list (32px orbs, urgency edges, empty state) and the shared `icons.ts` (spark, shield, cross, spinner, dot).
 
-**Planned, not built.** PR 4 (thread, composer), PR 5 (chips, disclosures, micro-motion) and PR 6 (fullscreen, Antigravity) are planned. Do not assume a file or a test from a planned slice is there: `ls` it. When your PR lands a slice, mark it in spec section 11 and delete the "planned" notes here.
+**Landed:** PR 4. The detail view is a thread: header with a chevron Back and one status glyph and word (`#status-icon` before `#status`), a right-aligned user bubble, the GitHub wake pill, plain Kiro prose, indented traces with SVG glyphs, the "Kiro is working" dot-wave at the end of a running turn, a pill Discuss in chat, and the pill composer (`.compose-pill`). `icons.ts` has `check`, `chevron` and `branch`.
+
+**Planned, not built.** PR 5 (chips, disclosures, micro-motion) and PR 6 (fullscreen, Antigravity) are planned. Do not assume a file or a test from a planned slice is there: `ls` it. When your PR lands a slice, mark it in spec section 11 and delete the "planned" notes here.
 
 ## Tokens & Color Rules
 
@@ -46,7 +48,7 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 ## Anatomy & Multi-Surface Rules
 
 - List: inbox rows with a 32px status orb (Running spark with pulse, Waiting for permission amber shield, Failed cross, Starting spinner, Idle dot) plus the status word. Waiting and Failed are visibly more urgent than Idle. Empty state is inviting and honest, with a small spark.
-- Detail: header (back, one status, fullscreen toggle where allowed), thread (right-aligned user bubble, GitHub wake pill, Kiro prose, indented compact traces, "Kiro is working" dot-wave), Discuss in chat pill, pill composer, footer, then PR chips and expanding disclosures below the footer. (Planned, PR 4 and 5.)
+- Detail: header (back, one status, fullscreen toggle where allowed), thread (right-aligned user bubble, GitHub wake pill, Kiro prose, indented compact traces, "Kiro is working" dot-wave), Discuss in chat pill, pill composer, footer, then PR chips and expanding disclosures below the footer. (The header, thread and composer landed in PR 4; the chips and disclosures are planned, PR 5.)
 - Surfaces (planned, PR 6): inline 390px and 680px, Antigravity `aux_pane` (about 420 to 520px, full height, `hideFloatingComposer: true`), fullscreen and `global` (above 900px). No fixed heights that clip in a full-height container. Fullscreen only through `app.requestDisplayMode()` when `hostContext.availableDisplayModes` includes it. A change of a tool or resource metadata contract needs an ADR first (see the `adr` skill).
 
 ## Motion & Frequency Gates
@@ -70,7 +72,7 @@ Direction D1: a Conversation Native card (thread, inbox list, pill composer) in 
 ## Accessibility Checklist
 
 - [ ] Text contrast at least 4.5:1 in Light and Dark.
-- [ ] Visible focus ring (2px `--wl-accent`, offset 2px) on every focusable element.
+- [ ] Visible focus ring (2px `--wl-accent`, offset 2px) on every focusable element. The composer pill draws it for its textarea (`.compose-pill:has(.compose-text:focus-visible)`), the one pair that `checkFocusRing` lets draw `outline: none` inside.
 - [ ] Targets at least 44x44px on coarse pointers.
 - [ ] Color is never the only cue: glyph plus word.
 - [ ] Live changes announced through the one `#announce` region.
