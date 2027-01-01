@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  branchIcon,
+  checkIcon,
+  chevronIcon,
   crossIcon,
   dotIcon,
   ICON_KINDS,
@@ -58,6 +61,9 @@ const ALLOWED = new Set([
 ]);
 
 const ICONS = {
+  check: checkIcon,
+  chevron: chevronIcon,
+  branch: branchIcon,
   spark: sparkIcon,
   shield: shieldIcon,
   cross: crossIcon,
@@ -103,6 +109,18 @@ describe("the icons", () => {
       }
     },
   );
+
+  it("chevron points left, and the new icons are drawn by strokes and dots", () => {
+    const chevron = chevronIcon(fakeDocument()) as unknown as FakeNode;
+    const d = chevron.children[0]?.attrs.get("d") ?? "";
+    const xs = [...d.matchAll(/[ML]([\d.]+) /g)].map((m) => Number(m[1]));
+    // The tip is the middle point and is left of the ends.
+    expect(xs[1]).toBeLessThan(xs[0] as number);
+    expect(xs[1]).toBeLessThan(xs[2] as number);
+    expect(all(checkIcon(fakeDocument()) as unknown as FakeNode).length).toBe(2);
+    const branch = all(branchIcon(fakeDocument()) as unknown as FakeNode);
+    expect(branch.filter((n) => n.tag === "circle").length).toBe(3);
+  });
 
   it("makes a new node at each call, so that two rows never share one", () => {
     const doc = fakeDocument();
