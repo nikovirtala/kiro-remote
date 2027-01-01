@@ -318,7 +318,12 @@ export async function startFixtureServer(world = new World()): Promise<FixtureSe
       }
       return {
         contents: [
-          { uri: PAGE_URI, mimeType: APP_MIME, text: page, _meta: { ui: { prefersBorder: true } } },
+          {
+            uri: PAGE_URI,
+            mimeType: APP_MIME,
+            text: page,
+            _meta: { ui: { prefersBorder: false } },
+          },
         ],
       } as never;
     });

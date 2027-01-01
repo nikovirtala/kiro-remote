@@ -16,11 +16,20 @@ import { DISCUSS_WORDS, type Discuss, type DiscussWord } from "./discuss.ts";
 import { el, focusedIn, growText, keepFocus, setClass, setText, sync } from "./dom.ts";
 import { askedWords, entryEnding, statusWords, turnSpan } from "./format.ts";
 import { type Badge, freshness } from "./fresh.ts";
-import { branchIcon, checkIcon, chevronIcon, type IconKind, statusIcon } from "./icons.ts";
+import {
+  branchIcon,
+  checkIcon,
+  chevronIcon,
+  collapseIcon,
+  expandIcon,
+  type IconKind,
+  statusIcon,
+} from "./icons.ts";
 import { clearDelete, type DeleteRefs, mountDelete, renderDelete } from "./render-delete.ts";
 import { clearPulls, mountPulls, type PullRefs, renderPulls } from "./render-pulls.ts";
 import { isBusy, type StopReason, stopFor } from "./schedule.ts";
 import { cardOf, type Entry, type Follow, type Row, titleOf, type ViewState } from "./state.ts";
+import type { Surface } from "./surface.ts";
 
 export { el, growText, setClass, setText, sync } from "./dom.ts";
 
@@ -49,6 +58,8 @@ export interface Refs {
   refresh: HTMLButtonElement;
   /** The way back from a session to the list. */
   back: HTMLButtonElement;
+  /** Full screen and back, offered only where the host lists full screen. */
+  fullscreen: HTMLButtonElement;
   /** The list of sessions, and what goes with it. */
   sessions: HTMLElement;
   list: HTMLElement;
@@ -122,6 +133,7 @@ export function mount(doc: Document): Refs {
     earlier: need(doc, "earlier"),
     refresh: need(doc, "refresh"),
     back: need(doc, "back"),
+    fullscreen: need(doc, "fullscreen"),
     sessions: need(doc, "sessions"),
     list: need(doc, "list"),
     listNote: need(doc, "listnote"),
@@ -146,6 +158,7 @@ export function mount(doc: Document): Refs {
   const backIcon = el(doc, "span", "back-icon");
   setIcon(backIcon, "chevron", doc);
   refs.back.replaceChildren(backIcon, el(doc, "span", "back-text", "All sessions"));
+  setIcon(refs.fullscreen, "expand", doc);
   // Send is as high and as wide as its longest label, whichever it shows, so that nothing below it
   // moves when its label changes, at any text size: the longest is drawn, unseen, in the same cell.
   // Copy text, which stands where Send stood once the box is locked, takes the same room.
@@ -241,7 +254,7 @@ function stepTone(status: string): string {
 }
 
 /** The glyph kinds of the card: the status icons, and the tick of a completed step. */
-type Glyph = IconKind | "check" | "chevron" | "branch";
+type Glyph = IconKind | "check" | "chevron" | "branch" | "expand" | "collapse";
 
 function glyph(doc: Document, kind: Glyph): SVGSVGElement {
   switch (kind) {
@@ -251,6 +264,10 @@ function glyph(doc: Document, kind: Glyph): SVGSVGElement {
       return chevronIcon(doc);
     case "branch":
       return branchIcon(doc);
+    case "expand":
+      return expandIcon(doc);
+    case "collapse":
+      return collapseIcon(doc);
     default:
       return statusIcon(doc, kind);
   }
@@ -958,6 +975,64 @@ export function statusTone(status: string, deleting: boolean): string {
     return "warn";
   }
   return status === "running" || status === "provisioning" ? "running" : "neutral";
+}
+
+/** How long the card keeps the class of the one-shot expand, a little over its 200 ms. */
+export const EXPAND_MS = 260;
+
+/**
+ * Lay the card out for where the host shows it (`surface.ts`): the classes that let the log fill a
+ * container of its own height, and the header's toggle with the words and the icon of the mode it
+ * asks for. Each write happens only when the value differs, so a host context that repeats itself
+ * touches nothing.
+ */
+export function renderSurface(refs: Refs, surface: Surface): void {
+  const root = refs.card.ownerDocument.documentElement;
+  root.classList.toggle("full-height", surface.fullHeight);
+  refs.card.classList.toggle("full-height", surface.fullHeight);
+  refs.card.classList.toggle("fullscreen", surface.fullscreen);
+  refs.card.classList.toggle("has-fs", surface.toggle !== null);
+  refs.fullscreen.hidden = surface.toggle === null;
+  setIcon(refs.fullscreen, surface.fullscreen ? "collapse" : "expand");
+  const words = surface.fullscreen ? "Exit full screen" : "Expand to full screen";
+  if (refs.fullscreen.getAttribute("aria-label") !== words) {
+    refs.fullscreen.setAttribute("aria-label", words);
+  }
+  const pressed = String(surface.fullscreen);
+  if (refs.fullscreen.getAttribute("aria-pressed") !== pressed) {
+    refs.fullscreen.setAttribute("aria-pressed", pressed);
+  }
+}
+
+/**
+ * In a container of a fixed height (`full-height`): the height that the log, or the list, takes so
+ * that the footer stands at the container's bottom, as `--fill-log` and `--fill-list` on the card.
+ * It is measured from the parts above the footer only, so a part below it that opens or closes
+ * gives the same value, and a second call gives what the first did. Inline, both are removed.
+ */
+export function fillHeight(refs: Refs): void {
+  const card = refs.card;
+  let log = "";
+  let list = "";
+  const view = card.ownerDocument.defaultView;
+  const foot = card.querySelector("footer.foot");
+  if (card.classList.contains("full-height") && view && foot) {
+    const pad =
+      Number.parseFloat(view.getComputedStyle(card.ownerDocument.body).paddingBottom) || 0;
+    // Where the footer ends on the page, whatever the page has scrolled, against the container's bottom.
+    const slack = view.innerHeight - pad - (foot.getBoundingClientRect().bottom + view.scrollY);
+    const room = (part: HTMLElement) =>
+      part.getClientRects().length > 0 ? `${Math.floor(part.offsetHeight + slack)}px` : "";
+    log = room(refs.log);
+    list = room(refs.list);
+  }
+  // Written only when it differs, so that a call that finds the same room touches nothing.
+  if (card.style.getPropertyValue("--fill-log") !== log) {
+    card.style.setProperty("--fill-log", log);
+  }
+  if (card.style.getPropertyValue("--fill-list") !== list) {
+    card.style.setProperty("--fill-list", list);
+  }
 }
 
 /** Show one message in place of a session: before the page knows which, or when it has none. */
